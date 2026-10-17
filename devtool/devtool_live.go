@@ -18,7 +18,7 @@ func devtoolsPageTree(lv bennu.Ctx, d *devtools) (*livegen.Tree, error) {
 	style_qd2, names_qd3 := livegen.ClassAttr(lv, []any{/*line devtool.templ:19:59*/templ.KV("bennu-devtools-warned", d.Seen > 0)/*line devtool_live.go:18:158*/}...)
 	t_qd1.Set(0, style_qd2)
 	t_qd1.Set(1, livegen.Text(names_qd3))
-	t_qd1.Set(2, livegen.Text(livegen.On(lv, "devtools:Toggle", livegen.Method[func(bennu.Ctx)](/*line devtool.templ:19:119*/d.Toggle/*line devtool_live.go:21:162*/))))
+	t_qd1.Set(2, livegen.Text(livegen.On(lv, "Toggle", livegen.Method[func(bennu.Ctx)](/*line devtool.templ:19:119*/d.Toggle/*line devtool_live.go:21:153*/))))
 	t_qd1.Set(3, livegen.Text(/*line devtool.templ:19:132*/d.count()/*line devtool_live.go:22:96*/))
 	style_qd4, names_qd5 := livegen.ClassAttr(lv, []any{/*line devtool.templ:20:65*/templ.KV("bennu-devtools-open", d.Open)/*line devtool_live.go:23:152*/}...)
 	t_qd1.Set(4, style_qd4)
@@ -96,7 +96,7 @@ var devtoolsPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (d *devtools) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"devtools:Toggle": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Toggle": func(lv bennu.Ctx, _ livegen.Event) error {
 			d.Toggle(lv)
 			return nil
 		},

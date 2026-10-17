@@ -5,13 +5,13 @@ package generator
 import (
 	"fmt"
 	"maps"
+	"net/url"
 	"slices"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
-	"github.com/bilus/bennu/internal/transform"
 )
 
 // sourceElement is an element with livegen.On calls, or a conditional attribute's branch.
@@ -19,12 +19,17 @@ type sourceElement struct {
 	name   string
 	values map[string]phxValue
 	refs   []handlerRef
-	conds  [][2]sourceElement // the then and else branches of each conditional attribute
+	conds  []conditionalAttr
 	inputs []groupInput       // inputs records the form's checkboxes and radios
 }
 
+type conditionalAttr struct {
+	thenBranch sourceElement
+	elseBranch sourceElement
+}
+
 // newSourceElement rejects a phx-value key in two lists that may render together.
-func newSourceElement(name string, values map[string]phxValue, refs []handlerRef, conds [][2]sourceElement, inputs []groupInput) (sourceElement, error) {
+func newSourceElement(name string, values map[string]phxValue, refs []handlerRef, conds []conditionalAttr, inputs []groupInput) (sourceElement, error) {
 	at := sourceElement{name: name, values: values, refs: refs, conds: conds, inputs: inputs}
 	if _, err := at.valueKeys(); err != nil {
 		return sourceElement{}, err
@@ -36,9 +41,8 @@ func newSourceElement(name string, values map[string]phxValue, refs []handlerRef
 func (at sourceElement) handlers() []handlerRef {
 	refs := slices.Clone(at.refs)
 	for _, c := range at.conds {
-		for _, branch := range c {
-			refs = append(refs, branch.handlers()...)
-		}
+        refs = append(refs, c.thenBranch.handlers()...)
+        refs = append(refs, c.elseBranch.handlers()...)
 	}
 	return refs
 }
@@ -80,12 +84,11 @@ type handlerRef struct {
 	target                         *decodeTarget
 	recorded                       bool     // receiver recorded by the sugar under its id
 	typePath                       []string // fields from the state, with [] for element steps
-	ids                            []string // the literal WithID segments on lv, which prefix the event
 	call                           *handlerCall
 }
 
-func newHandlerRef(event, receiver, field, method string, target *decodeTarget, ids []string, call *handlerCall) handlerRef {
-	return handlerRef{event: event, receiver: receiver, field: field, method: method, target: target, ids: ids, call: call}
+func newHandlerRef(event, receiver, field, method string, target *decodeTarget, call *handlerCall) handlerRef {
+	return handlerRef{event: event, receiver: receiver, field: field, method: method, target: target, call: call}
 }
 
 // newRecordedHandlerRef creates a handler reference with a recorded receiver's field path and form.
@@ -112,72 +115,49 @@ func (r handlerRef) String() string {
 	return r.receiver + "." + r.field + "." + r.method
 }
 
-// parseHandlerCallArgs splits a livegen.On call's arguments: lv and
-// the method, with the key between them in a completed call.
+// parseHandlerCallArgs splits a livegen.On call's arguments: lv, the key and the method.
 //
-//	livegen.On(lv, c.Inc)              livegen.On(lv, "C:Inc", c.Inc)
-//	           ^^  ^^^^^                          ^^           ^^^^^
-//	           lv  method                         lv           method
-func parseHandlerCallArgs(call gosrc.Call) (lv, method string, ok bool) {
-	switch len(call.Args) {
-	case 2, 3:
-		return call.Args[0], call.Args[len(call.Args)-1], true
+//	livegen.On(lv, "Inc", c.Inc)
+//	           ^^   ^^^   ^^^^^
+//	           lv   key   method
+func parseHandlerCallArgs(call gosrc.Call) (lv, key, method string, ok bool) {
+	if len(call.Args) != 3 {
+		return "", "", "", false
 	}
-	return "", "", false
+	key, err := gosrc.ParseStringLiteral(call.Args[1])
+	if err != nil {
+		return "", "", "", false
+	}
+	return call.Args[0], key, call.Args[2], true
 }
 
 // handlerRefOf reads a livegen.On call's handler with its decode target.
 //
-//	livegen.On(lv, s.Profile.Changed)                    lv first; receiver s, field Profile, method Changed
-//	        ^^  ^ ^^^^^^^ ^^^^^^^
-//	livegen.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit)  recorded: a receiver variable first; r, Stats, Hit
-//	        ^^^^^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^
-func handlerRefOf(element, event string, attr *parser.ExpressionAttribute, lv string, target *decodeTarget) (handlerRef, error) {
+//	livegen.On(lv, "Changed", s.Profile.Changed)             lv first; receiver s, field Profile, method Changed
+//	           ^^             ^ ^^^^^^^ ^^^^^^^
+//	livegen.On(_lv_1.Target(&r.Stats), "Hit", r.Stats.Hit)   recorded: a receiver's lv first; r, Stats, Hit
+//	           ^^^^^^^^^^^^^^^^^^^^^^         ^^^^^^^^^^^
+func handlerRefOf(event string, attr *parser.ExpressionAttribute, lv string, target *decodeTarget) (handlerRef, error) {
 	expr := attr.Expression.Value
 	call, err := gosrc.ParseCall(expr)
-	first, method, ok := parseHandlerCallArgs(call)
+	first, key, method, ok := parseHandlerCallArgs(call)
 	if err != nil || !strings.HasSuffix(call.Fun, ".On") || !ok {
-		return handlerRef{}, fmt.Errorf("%s: internal error: want a livegen.On(%s, method) call", expr, lv)
+		return handlerRef{}, fmt.Errorf("%s: internal error: want a livegen.On(%s, key, method) call", expr, lv)
 	}
-	on := newHandlerCall(attr, first, method)
-	first, ids := literalIDs(first)
-	if first != lv && (len(ids) > 0 || !transform.IsReceiverVar(first)) {
-		return handlerRef{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
-	}
+	on := newHandlerCall(first, key, newExcerpt(method, attr.Expression.Range.From))
 	sel, err := gosrc.ParseSelector(method)
 	if err != nil || sel.Ptr {
-		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state, of a form field in it, or of a loop's element", expr)
+		return handlerRef{}, fmt.Errorf("%s: internal error: want a method selector", expr)
 	}
 	own := newDecodeTarget(sel.Path[0], strings.Join(sel.Path[1:], "."))
-	decodeInto, err := decodeTargetFor(element, event, own, target)
+	decodeInto, err := decodeTargetFor(key, own, target)
 	if err != nil {
 		return handlerRef{}, fmt.Errorf("%s: %w", expr, err)
 	}
 	if first != lv {
 		return newRecordedHandlerRef(event, own.receiver, own.field, sel.Sel, decodeInto, on), nil
 	}
-	return newHandlerRef(event, own.receiver, own.field, sel.Sel, decodeInto, ids, on), nil
-}
-
-// literalIDs separates the WithID calls with a literal id from the lv they extend.
-//
-//	lv.WithID("Billing")          lv, ids Billing
-//	lv.WithID(livegen.RowID(…))   the call itself, no ids: an id from an expression
-func literalIDs(first string) (string, []string) {
-	var ids []string
-	for {
-		call, err := gosrc.ParseCall(first)
-		if err != nil || len(call.Args) != 1 {
-			return first, ids
-		}
-		base, isWithID := strings.CutSuffix(call.Fun, ".WithID")
-		id, err := gosrc.ParseStringLiteral(call.Args[0])
-		if !isWithID || err != nil {
-			return first, ids
-		}
-		ids = append([]string{id}, ids...)
-		first = base
-	}
+	return newHandlerRef(event, own.receiver, own.field, sel.Sel, decodeInto, on), nil
 }
 
 // decodeTarget is the state field for a form event's decoded inputs.
@@ -189,15 +169,15 @@ func newDecodeTarget(receiver, field string) decodeTarget {
 
 // decodeTargetOf reads the form field out of the livegen.For call the sugar wrote.
 //
-//	livegen.For(lv, &t.Edit, _form.Sync)                         receiver t, field Edit
+//	livegen.For(lv, &t.Edit, _form.Sync)        receiver t, field Edit
 //	            ^^   ^ ^^^^
-//	livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync)   receiver s, field Profile, with an id on lv
+//	livegen.For(lv, &s.Profile, _form.Sync)     receiver s, field Profile
 func decodeTargetOf(expr, lv string) (decodeTarget, error) {
 	call, err := gosrc.ParseCall(expr)
 	if err != nil || !isFormCall(expr) || len(call.Args) != 3 {
 		return decodeTarget{}, fmt.Errorf("%s: internal error: want a livegen.For(%s, &field, sync) call", expr, lv)
 	}
-	if base, _ := literalIDs(call.Args[0]); base != lv {
+	if call.Args[0] != lv {
 		return decodeTarget{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
 	}
 	sel, err := gosrc.ParseSelector(call.Args[1])
@@ -225,7 +205,7 @@ func (at sourceElement) valueKeys() (map[string]bool, error) {
 	}
 	for _, c := range at.conds {
 		inCond := map[string]bool{}
-		for _, branch := range c {
+		for _, branch := range []sourceElement{c.thenBranch, c.elseBranch} {
 			branchKeys, err := branch.valueKeys()
 			if err != nil {
 				return nil, err
@@ -242,25 +222,26 @@ func (at sourceElement) valueKeys() (map[string]bool, error) {
 	return keys, nil
 }
 
-// decodeTargetFor is the field for a form event's inputs, nil for other events.
+// decodeTargetFor reads the field a form event decodes from the key's for, nil without one:
+// the field that for names, or else the method's own.
 //
-//	<form for={ livegen.For(lv, &s.MyForm, _form.Sync) } phx-submit={ livegen.On(lv, s.Save) }>   target, from for: s.MyForm
-//	 ^^^^                                      ^^^^^^
-//	<form phx-change={ livegen.On(lv, s.MyForm.Validate) }>                       own, the method's field: s.MyForm
-//	 ^^^^     ^^^^^^               ^^^^^^^^
-//	<button phx-click={ livegen.On(lv, s.MyForm.Validate) }>                      nil, not a form's change or submit
-func decodeTargetFor(element, event string, own decodeTarget, target *decodeTarget) (*decodeTarget, error) {
-	if element != "form" || (event != "change" && event != "submit") {
+//	livegen.On(lv, "Save?for=MyForm", s.Save)                 under for={ livegen.For(lv, &s.MyForm, _form.Sync) }: s.MyForm
+//	livegen.On(lv, "Validate?for=MyForm", s.MyForm.Validate)  own, the method's field: s.MyForm
+//	livegen.On(lv, "Validate", s.MyForm.Validate)             nil, no for in the key
+func decodeTargetFor(key string, own decodeTarget, target *decodeTarget) (*decodeTarget, error) {
+	_, query, _ := strings.Cut(key, "?")
+	params, err := url.ParseQuery(query)
+	if err != nil {
+		return nil, fmt.Errorf("internal error: the key %s: %w", key, err)
+	}
+	field := params.Get("for")
+	switch {
+	case field == "":
 		return nil, nil
-	}
-	if target != nil && own.field != "" && own.field != target.field {
-		return nil, fmt.Errorf("for names %s, but the handler is a method of %s", target.field, own.field)
-	}
-	if target != nil {
+	case target != nil && target.field == field:
 		return target, nil
+	case own.field == field:
+		return &own, nil
 	}
-	if own.field == "" {
-		return nil, nil
-	}
-	return &own, nil
+	return nil, fmt.Errorf("internal error: the key %s decodes %s, the field of neither for nor the method", key, field)
 }

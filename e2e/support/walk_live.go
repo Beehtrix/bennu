@@ -15,7 +15,7 @@ var _ = bennu_walk
 func walkPageTree(lv bennu.Ctx, w *walk) (*livegen.Tree, error) {
 	lv.Target(w)
 	t_qd1 := livegen.New(walkPageTreeStatics[0])
-	child_qd2, err_qd3 := remote.PanelTree(/*line walk.templ:12:17*/lv.WithID("Hand"), &w.Hand/*line walk_live.go:18:120*/)
+	child_qd2, err_qd3 := remote.PanelTree(/*line walk.templ:12:17*/lv.WithField("Hand"), &w.Hand/*line walk_live.go:18:123*/)
 	if err_qd3 != nil {
 		return nil, err_qd3
 	}

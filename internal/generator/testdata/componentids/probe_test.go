@@ -87,9 +87,6 @@ func TestProbe(t *testing.T) {
 			errs = append(errs, err.Error())
 			continue
 		}
-		if name, ok := repeated(names); ok {
-			errs = append(errs, fmt.Sprintf("with On %v two components share the event %s", on, name))
-		}
 		earlier := slices.Clone(events)
 		for _, name := range names {
 			if !slices.Contains(earlier, name) {
@@ -134,18 +131,6 @@ func pageEvents(t *testing.T, srv *httptest.Server, on bool) ([]string, error) {
 		return nil, fmt.Errorf("with On %v the dead render has %v and the live tree %v", on, dead, inTree)
 	}
 	return dead, nil
-}
-
-// repeated returns the first name that appears twice in the list.
-func repeated(names []string) (string, bool) {
-	seen := map[string]bool{}
-	for _, name := range names {
-		if seen[name] {
-			return name, true
-		}
-		seen[name] = true
-	}
-	return "", false
 }
 
 // eventsIn returns the unescaped event names in the markup, in order.

@@ -27,8 +27,11 @@ type Ctx struct {
 
 	connected bool
 
-	// id is the component id, built by WithID.
+	// id is the component id, built by WithID and the path's steps.
 	id ID
+
+	// paths holds the text of the ids the current render builds.
+	paths *strings.Builder
 
 	// refs counts the refs of the page's streams.
 	refs *int
@@ -69,7 +72,7 @@ func Connect(lv Ctx) Ctx {
 	return newCtx(lv.Context, lv.URL, lv.pathValues, lv.session, lv.id, true)
 }
 
-// newCtx creates a context with fresh stream refs, warnings and targets.
+// newCtx creates a context with fresh stream refs, warnings, targets and paths.
 func newCtx(
 	ctx context.Context,
 	u *url.URL,
@@ -77,13 +80,15 @@ func newCtx(
 	id ID,
 	connected bool,
 ) Ctx {
+	paths := &strings.Builder{}
 	return Ctx{
 		Context:    ctx,
 		URL:        u,
 		pathValues: pathValues,
 		session:    session,
 		connected:  connected,
-		id:         id,
+		id:         ID{text: id.text, buf: paths},
+		paths:      paths,
 		refs:       new(int),
 		warnings:   newWarnings(connected),
 		targets:    newTargets(connected),
@@ -119,10 +124,100 @@ func segments(path string) []string {
 	return strings.Split(strings.Trim(path, "/"), "/")
 }
 
-// WithID returns the Ctx of the nested component with the id.
+// WithID returns the Ctx of the component at the path, qualified by the escaped id, as in Panel#x.
 func (c Ctx) WithID(id string) Ctx {
-	c.id = c.id.Plus(MustID(id))
+	c.id = c.id.extend(func(b *strings.Builder) {
+		b.WriteByte('#')
+		writeEscaped(b, id, stepChars)
+	})
 	return c
+}
+
+// WithField returns the Ctx of the component at the field, a step of the path.
+//
+//	templ grid(lv bennu.Ctx, s *S) {
+//		for _, r := range s.Rows {
+//			<div key={ r.ID }>
+//				for _, c := range r.Cells {
+//					<i key={ c.ID }>@cell(lv, c)</i>
+//				}
+//			</div>
+//		}
+//	}
+//
+// The bennu CLI writes this call for each cell, whose id reads Rows[1].Cells[7]:
+//
+//	cellTree(lv.WithField("Rows").WithKey(_key1_5).WithField("Cells").WithKey(_key3_7), c)
+func (c Ctx) WithField(name string) Ctx {
+	dot := !c.id.IsEmpty()
+	c.id = c.id.extend(func(b *strings.Builder) {
+		if dot {
+			b.WriteByte('.')
+		}
+		writeEscaped(b, name, stepChars)
+	})
+	return c
+}
+
+// WithCall returns the Ctx of the component at the method's result, a step of the path.
+//
+//	templ visible(lv bennu.Ctx, s *S) {
+//		for _, c := range s.Visible() {
+//			<i key={ c.ID }>@cell(lv, c)</i>
+//		}
+//	}
+//
+// The bennu CLI writes this call for each cell, whose id reads Visible()[3]:
+//
+//	cellTree(lv.WithCall("Visible").WithKey(_key1_5), c)
+func (c Ctx) WithCall(name string) Ctx {
+	dot := !c.id.IsEmpty()
+	c.id = c.id.extend(func(b *strings.Builder) {
+		if dot {
+			b.WriteByte('.')
+		}
+		writeEscaped(b, name, stepChars)
+		b.WriteString("()")
+	})
+	return c
+}
+
+// WithKey returns the Ctx of the component at the element with the key, a step of the path.
+//
+//	templ list(lv bennu.Ctx, l *L) {
+//		for _, c := range *l {
+//			<i key={ c.ID }>@cell(lv, c)</i>
+//		}
+//	}
+//
+// The keys transform declares the key, and the first key's id reads .[3]:
+//
+//	_key1_5 := c.ID
+//	cellTree(lv.WithKey(_key1_5), c)
+func (c Ctx) WithKey(key any) Ctx {
+	first := c.id.IsEmpty()
+	c.id = c.id.extend(func(b *strings.Builder) {
+		if first {
+			b.WriteByte('.')
+		}
+		b.WriteByte('[')
+		writeKey(b, key)
+		b.WriteByte(']')
+	})
+	return c
+}
+
+// Within returns lv as the Ctx of the component at id.
+func Within(lv Ctx, id ID) Ctx {
+	lv.id = id
+	return lv
+}
+
+// resetPaths starts a new array for the ids of the next render.
+func (c Ctx) resetPaths() {
+	if c.paths != nil {
+		c.paths.Reset()
+	}
 }
 
 // ID returns the component id, the page's own for a Ctx without WithID.

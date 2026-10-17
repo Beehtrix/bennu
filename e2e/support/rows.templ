@@ -27,7 +27,7 @@ templ rowsPage(lv bennu.Ctx, r *rows) {
 			}
 		</ul>
 		<ul id="owned">
-			for _, it := range r.Items {
+			for _, it := range r.Owned {
 				{{ if it.Owner == nil { continue } }}
 				<li key={ it.Owner.Name }>
 					@rowCounter(lv, &it.Counter)
@@ -52,8 +52,8 @@ templ rowsPage(lv bennu.Ctx, r *rows) {
 		<button id="reverse" phx-click={ r.Reverse }>reverse</button>
 		<button id="remove-last" phx-click={ r.RemoveLast }>remove last</button>
 		<button id="filter" phx-click={ r.ToggleFilter }>filter</button>
-		<button id="stale" phx-click="Items[999]/counter:Inc">stale</button>
-		<button id="hidden" phx-click="Items[2]/counter:Inc">hidden</button>
+		<button id="stale" phx-click="Items[999]:Inc">stale</button>
+		<button id="hidden" phx-click="Items[2]:Inc">hidden</button>
 		<p>hits <span id="stats">{ strconv.Itoa(r.Stats.Hits) }</span></p>
 		<button id="stats-hit" phx-click={ r.Stats.Hit }>hit</button>
 	</div>

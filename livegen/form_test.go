@@ -36,7 +36,7 @@ func TestForSyncsTheForm(t *testing.T) {
 	}
 }
 
-// TestForWarnsWhenItCannotSync checks that For warns on each failed sync and still names the form.
+// TestForWarnsWhenItCannotSync checks that For warns on each failed sync and still gives lv's id.
 func TestForWarnsWhenItCannotSync(t *testing.T) {
 	var logs bytes.Buffer
 	defaultLogger := slog.Default()
@@ -51,7 +51,7 @@ func TestForWarnsWhenItCannotSync(t *testing.T) {
 		livegen.For(lv, &f, form.Sync),
 		livegen.For[person, form.Struct](lv, &p, nil),
 	}
-	if want := []string{"person", "profile", "person"}; !slices.Equal(names, want) {
+	if want := []string{"", "", ""}; !slices.Equal(names, want) {
 		t.Fatalf("For gave %q, want %q", names, want)
 	}
 	if n := strings.Count(logs.String(), "livegen.For cannot sync the form"); n != 3 {
@@ -59,39 +59,15 @@ func TestForWarnsWhenItCannotSync(t *testing.T) {
 	}
 }
 
-// box is a form of a generic type.
-type box[T any] struct {
-	form.Form
-	Item T
-}
-
-// TestForDropsTheTypeArguments checks a form of a generic type.
-func TestForDropsTheTypeArguments(t *testing.T) {
-	lv := livectx.New(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
-	var b box[int]
-	if got := livegen.For(lv, &b, form.Sync); got != "box" {
-		t.Fatalf("For gave %q, want box", got)
-	}
-}
-
-// TestForGivesAnUnnamedTypeTheID checks a form of an unnamed struct type.
-func TestForGivesAnUnnamedTypeTheID(t *testing.T) {
-	lv := livectx.New(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
-	var anon struct{ form.Form }
-	if got := livegen.For(lv.WithID("form1"), &anon, form.Sync); got != "form1" {
-		t.Fatalf("For gave %q, want form1", got)
-	}
-}
-
-// TestForNamesTheFieldType checks =For= names a field by its type.
-func TestForNamesTheFieldType(t *testing.T) {
+// TestForGivesTheID checks =For= gives lv's id, the page's empty one included.
+func TestForGivesTheID(t *testing.T) {
 	lv := livectx.New(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
 	var f profile
 	noSync := func(*profile) error { return nil }
-	if got := livegen.For(lv, &f, noSync); got != "profile" {
-		t.Fatalf("For gave %q, want profile", got)
+	if got := livegen.For(lv, &f, noSync); got != "" {
+		t.Fatalf("For gave %q on the page, want the empty id", got)
 	}
-	if got := livegen.For(lv.WithID("form1"), &f, noSync); got != "form1/profile" {
-		t.Fatalf("For under an id gave %q, want form1/profile", got)
+	if got := livegen.For(lv.WithField("form1"), &f, noSync); got != "form1" {
+		t.Fatalf("For under an id gave %q, want form1", got)
 	}
 }

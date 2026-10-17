@@ -9,7 +9,7 @@
   want: |-
     import "github.com/bilus/bennu/livegen"
 
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Inc) }>x</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, "Inc", c.Inc) }>x</b> }
 - name: |-
     lv by another name
   state: |-
@@ -19,7 +19,7 @@
   want: |-
     import "github.com/bilus/bennu/livegen"
 
-    templ p(l bennu.Ctx, c *C) { <b phx-click={ livegen.On(l, c.Inc) }>x</b> }
+    templ p(l bennu.Ctx, c *C) { <b phx-click={ livegen.On(l, "Inc", c.Inc) }>x</b> }
 - name: |-
     a handler on a form field gains lv
   state: |-
@@ -29,7 +29,7 @@
   want: |-
     import "github.com/bilus/bennu/livegen"
 
-    templ p(lv bennu.Ctx, s *S) { <form phx-change={ livegen.On(lv, s.MyForm.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ livegen.On(lv, "Validate?for=MyForm", s.MyForm.Validate) }></form> }
 - name: |-
     a phx-value attribute stays as written
   state: |-
@@ -69,7 +69,7 @@
   template: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }
   want: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left"), &b.Left)</div> }
 - name: |-
     a nested field names the component by its path
   state: |-
@@ -77,7 +77,7 @@
   template: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left.Inner)</div> }
   want: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left.Inner"), &b.Left.Inner)</div> }
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left").WithField("Inner"), &b.Left.Inner)</div> }
 - name: |-
     the path is the one the call writes
   state: |-
@@ -85,7 +85,7 @@
   template: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Base.Inner)</div> }
   want: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Base.Inner"), &b.Base.Inner)</div> }
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Base").WithField("Inner"), &b.Base.Inner)</div> }
 - name: |-
     a field in parentheses names the component by its path
   state: |-
@@ -93,7 +93,7 @@
   template: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &(b.Left))</div> }
   want: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &(b.Left))</div> }
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left"), &(b.Left))</div> }
 - name: |-
     two fields with the same last name get two ids
   state: |-
@@ -101,71 +101,55 @@
   template: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left.Inner)</div><div>@child(lv, &b.Right.Inner)</div> }
   want: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left.Inner"), &b.Left.Inner)</div><div>@child(lv.WithID("Right.Inner"), &b.Right.Inner)</div> }
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left").WithField("Inner"), &b.Left.Inner)</div><div>@child(lv.WithField("Right").WithField("Inner"), &b.Right.Inner)</div> }
 - name: |-
-    a method call gives its text as the id
-  state: |-
-
-  template: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }
-  want: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Cell()"), b.Cell())</div> }
-- name: |-
-    the state itself gives the callee's name
+    the state itself keeps the caller's id
   state: |-
 
   template: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b)</div> }
   want: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("@child"), b)</div> }
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b)</div> }
 - name: |-
-    an argument from elsewhere gives the callee's name
+    a slice of a field names the component by the field
   state: |-
 
   template: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, pick(b))</div> }
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.Items[1:])</div> }
   want: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("@child"), pick(b))</div> }
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Items"), b.Items[1:])</div> }
 - name: |-
-    an element of a slice gives its text
-  state: |-
-
-  template: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Items[0])</div> }
-  want: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Items[0]"), &b.Items[0])</div> }
-- name: |-
-    a repeated id gets a count
+    a repeated call shares its path
   state: |-
 
   template: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left)</div><div>@child(lv, &b.Left)</div> }
   want: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Left~2"), &b.Left)</div> }
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left"), &b.Left)</div><div>@child(lv.WithField("Left"), &b.Left)</div> }
 - name: |-
-    a written id gets a # in front
+    a written id qualifies the state's path
   state: |-
 
   template: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }
   want: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("#Left"), &b.Left)</div> }
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left").WithID("Left"), &b.Left)</div> }
 - name: |-
-    an empty written id stays as written
+    an empty written id follows the state's path
   state: |-
 
   template: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID(""), &b.Left)</div> }
   want: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID(""), &b.Left)</div> }
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left").WithID(""), &b.Left)</div> }
 - name: |-
-    an id from an expression gets a # in front
+    an id from an expression qualifies the state's path
   state: |-
 
   template: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID(b.Key), &b.Left)</div> }
   want: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("#" + b.Key), &b.Left)</div> }
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left").WithID(b.Key), &b.Left)</div> }
 - name: |-
     a written id never equals the id of a field
   state: |-
@@ -173,7 +157,7 @@
   template: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Right)</div><div>@child(lv, &b.Left)</div> }
   want: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("#Left"), &b.Right)</div><div>@child(lv.WithID("Left"), &b.Left)</div> }
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Right").WithID("Left"), &b.Right)</div><div>@child(lv.WithField("Left"), &b.Left)</div> }
 - name: |-
     a written id never equals the path of a field
   state: |-
@@ -181,7 +165,7 @@
   template: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left.Inner"), &b.Right)</div><div>@child(lv, &b.Left.Inner)</div> }
   want: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("#Left.Inner"), &b.Right)</div><div>@child(lv.WithID("Left.Inner"), &b.Left.Inner)</div> }
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Right").WithID("Left.Inner"), &b.Right)</div><div>@child(lv.WithField("Left").WithField("Inner"), &b.Left.Inner)</div> }
 - name: |-
     a call of a template without lv stays as written
   state: |-
@@ -197,7 +181,7 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) { <div>@other(lv, &b.Left)</div> }
   want: |-
-    templ p(lv bennu.Ctx, b *B) { <div>@other(lv.WithID("Left"), &b.Left)</div> }
+    templ p(lv bennu.Ctx, b *B) { <div>@other(lv.WithField("Left"), &b.Left)</div> }
 - name: |-
     a call with lv alone is the method
   state: |-
@@ -207,7 +191,7 @@
   want: |-
     import "github.com/bilus/bennu/livegen"
 
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Inc) }>x</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, "Inc", c.Inc) }>x</b> }
 - name: |-
     a call in a loop gets a row id
   state: |-
@@ -226,11 +210,11 @@
     	for _, it := range b.Items {
     		{{ _key3_5 := it.ID }}
     		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
-    		<li>@cell(lv.WithID(livegen.RowID("Items", _key3_5)), it)</li>
+    		<li>@cell(lv.WithField("Items").WithKey(_key3_5), it)</li>
     	}
     }
 - name: |-
-    a second loop over the collection
+    a second loop over the collection shares its rows' path
   state: |-
 
   template: |-
@@ -251,12 +235,261 @@
     	for _, it := range b.Items {
     		{{ _key3_5 := it.ID }}
     		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
-    		<li>@cell(lv.WithID(livegen.RowID("Items", _key3_5)), it)</li>
+    		<li>@cell(lv.WithField("Items").WithKey(_key3_5), it)</li>
     	}
     	for _, it := range b.Items {
     		{{ _key6_5 := it.ID }}
     		{{ /* dead render only */ if err := _keys6_5.Add(_key6_5); err != nil { return err } }}
-    		<li>@cell(lv.WithID(livegen.RowID("Items~2", _key6_5)), it)</li>
+    		<li>@cell(lv.WithField("Items").WithKey(_key6_5), it)</li>
+    	}
+    }
+- name: |-
+    one key under two variable names
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID }>@cell(lv, it)</li>
+    	}
+    	for _, x := range b.Items {
+    		<li key={ x.ID }>@cell(lv, x)</li>
+    	}
+    }
+  want: |-
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, b *B) {
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
+    	{{ /* dead render only */ _keys6_5 := livegen.NewKeys() }}
+    	for _, it := range b.Items {
+    		{{ _key3_5 := it.ID }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+    		<li>@cell(lv.WithField("Items").WithKey(_key3_5), it)</li>
+    	}
+    	for _, x := range b.Items {
+    		{{ _key6_5 := x.ID }}
+    		{{ /* dead render only */ if err := _keys6_5.Add(_key6_5); err != nil { return err } }}
+    		<li>@cell(lv.WithField("Items").WithKey(_key6_5), x)</li>
+    	}
+    }
+- name: |-
+    a loop over part of the collection reads through to its field
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range b.Items[1:] {
+    		<li key={ it.ID }>@cell(lv, it)</li>
+    	}
+    }
+  want: |-
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, b *B) {
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
+    	for _, it := range b.Items[1:] {
+    		{{ _key3_5 := it.ID }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+    		<li>@cell(lv.WithField("Items").WithKey(_key3_5), it)</li>
+    	}
+    }
+- name: |-
+    nested loops chain the inner collection's field
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, r := range b.Rows {
+    		<div key={ r.ID }>
+    			for _, c := range r.Cells {
+    				<i key={ c.ID }>@cell(lv, c)</i>
+    			}
+    		</div>
+    	}
+    }
+  want: |-
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, b *B) {
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
+    	for _, r := range b.Rows {
+    		{{ _key3_5 := r.ID }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+    		<div>
+    			{{ /* dead render only */ _keys5_7 := livegen.NewKeys() }}
+    			for _, c := range r.Cells {
+    				{{ _key5_7 := c.ID }}
+    				{{ /* dead render only */ if err := _keys5_7.Add(_key5_7); err != nil { return err } }}
+    				<i>@cell(lv.WithField("Rows").WithKey(_key3_5).WithField("Cells").WithKey(_key5_7), c)</i>
+    			}
+    		</div>
+    	}
+    }
+- name: |-
+    sibling inner loops keep their own fields
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, r := range b.Rows {
+    		<div key={ r.ID }>
+    			for _, c := range r.Cells {
+    				<i key={ c.ID }>@cell(lv, c)</i>
+    			}
+    			for _, o := range r.Others {
+    				<u key={ o.ID }>@cell(lv, o)</u>
+    			}
+    		</div>
+    	}
+    }
+  want: |-
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, b *B) {
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
+    	for _, r := range b.Rows {
+    		{{ _key3_5 := r.ID }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+    		<div>
+    			{{ /* dead render only */ _keys5_7 := livegen.NewKeys() }}
+    			{{ /* dead render only */ _keys8_7 := livegen.NewKeys() }}
+    			for _, c := range r.Cells {
+    				{{ _key5_7 := c.ID }}
+    				{{ /* dead render only */ if err := _keys5_7.Add(_key5_7); err != nil { return err } }}
+    				<i>@cell(lv.WithField("Rows").WithKey(_key3_5).WithField("Cells").WithKey(_key5_7), c)</i>
+    			}
+    			for _, o := range r.Others {
+    				{{ _key8_7 := o.ID }}
+    				{{ /* dead render only */ if err := _keys8_7.Add(_key8_7); err != nil { return err } }}
+    				<u>@cell(lv.WithField("Rows").WithKey(_key3_5).WithField("Others").WithKey(_key8_7), o)</u>
+    			}
+    		</div>
+    	}
+    }
+- name: |-
+    a loop over the state itself starts with its key
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, l *L) {
+    	for _, it := range *l {
+    		<li key={ it.ID }>@cell(lv, it)</li>
+    	}
+    }
+  want: |-
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, l *L) {
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
+    	for _, it := range *l {
+    		{{ _key3_5 := it.ID }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+    		<li>@cell(lv.WithKey(_key3_5), it)</li>
+    	}
+    }
+- name: |-
+    two loops over the state itself share their rows' path
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, l *L) {
+    	for _, it := range *l {
+    		<li key={ it.ID }>@cell(lv, it)</li>
+    	}
+    	for _, it := range *l {
+    		<li key={ it.ID }>@cell(lv, it)</li>
+    	}
+    }
+  want: |-
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, l *L) {
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
+    	{{ /* dead render only */ _keys6_5 := livegen.NewKeys() }}
+    	for _, it := range *l {
+    		{{ _key3_5 := it.ID }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+    		<li>@cell(lv.WithKey(_key3_5), it)</li>
+    	}
+    	for _, it := range *l {
+    		{{ _key6_5 := it.ID }}
+    		{{ /* dead render only */ if err := _keys6_5.Add(_key6_5); err != nil { return err } }}
+    		<li>@cell(lv.WithKey(_key6_5), it)</li>
+    	}
+    }
+- name: |-
+    two loops over an outer element share their rows' path
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for i := range b.Grid {
+    		<div key={ i }>
+    			for _, c := range b.Grid[i] {
+    				<i key={ c.ID }>@cell(lv, c)</i>
+    			}
+    			for _, c := range b.Grid[i] {
+    				<u key={ c.ID }>@cell(lv, c)</u>
+    			}
+    		</div>
+    	}
+    }
+  want: |-
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, b *B) {
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
+    	for i := range b.Grid {
+    		{{ _key3_5 := i }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+    		<div>
+    			{{ /* dead render only */ _keys5_7 := livegen.NewKeys() }}
+    			{{ /* dead render only */ _keys8_7 := livegen.NewKeys() }}
+    			for _, c := range b.Grid[i] {
+    				{{ _key5_7 := c.ID }}
+    				{{ /* dead render only */ if err := _keys5_7.Add(_key5_7); err != nil { return err } }}
+    				<i>@cell(lv.WithField("Grid").WithKey(_key3_5).WithKey(_key5_7), c)</i>
+    			}
+    			for _, c := range b.Grid[i] {
+    				{{ _key8_7 := c.ID }}
+    				{{ /* dead render only */ if err := _keys8_7.Add(_key8_7); err != nil { return err } }}
+    				<u>@cell(lv.WithField("Grid").WithKey(_key3_5).WithKey(_key8_7), c)</u>
+    			}
+    		</div>
+    	}
+    }
+- name: |-
+    a handler in a loop over the state inside a loop over part of another
+  state: |-
+    type C struct{ ID int }; func (c *C) Inc(lv bennu.Ctx) {}; type R struct{ ID int }; type B struct{ Rows []*R; Items []*C }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, r := range b.Rows[1:] {
+    		<div key={ r.ID }>
+    			for _, it := range b.Items {
+    				<i key={ it.ID } phx-click={ it.Inc }>x</i>
+    			}
+    		</div>
+    	}
+    }
+  want: |-
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, b *B) {
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
+    	for _, r := range b.Rows[1:] {
+    		{{ _key3_5 := r.ID }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+    		<div>
+    			{{ /* dead render only */ _keys5_7 := livegen.NewKeys() }}
+    			for _, it := range b.Items {
+    				{{ _key5_7 := it.ID }}
+    				{{ /* dead render only */ if err := _keys5_7.Add(_key5_7); err != nil { return err } }}
+    				{{ /* row lv */ _lv_1 := lv.WithField("Items").WithKey(_key5_7) }}
+    				<i phx-click={ livegen.On(_lv_1.Target(it), "Inc", it.Inc) }>x</i>
+    			}
+    		</div>
     	}
     }
 - name: |-
@@ -269,8 +502,8 @@
     import "github.com/bilus/bennu/livegen"
 
     templ p(lv bennu.Ctx, b *B) {
-    	{{ _lv_Stats := lv.WithID("Stats") }}
-    	<b phx-click={ livegen.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>x</b>
+    	{{ _lv_1 := lv.WithField("Stats") }}
+    	<b phx-click={ livegen.On(_lv_1.Target(&b.Stats), "Hit", b.Stats.Hit) }>x</b>
     }
 - name: |-
     a second handler on the field reuses its lv
@@ -282,8 +515,8 @@
     import "github.com/bilus/bennu/livegen"
 
     templ p(lv bennu.Ctx, b *B) {
-    	{{ _lv_Stats := lv.WithID("Stats") }}
-    	<b phx-click={ livegen.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>x</b><i phx-click={ livegen.On(_lv_Stats, b.Stats.Reset) }>y</i>
+    	{{ _lv_1 := lv.WithField("Stats") }}
+    	<b phx-click={ livegen.On(_lv_1.Target(&b.Stats), "Hit", b.Stats.Hit) }>x</b><i phx-click={ livegen.On(_lv_1, "Reset", b.Stats.Reset) }>y</i>
     }
 - name: |-
     a handler in a branch records in the branch
@@ -300,11 +533,11 @@
     import "github.com/bilus/bennu/livegen"
 
     templ p(lv bennu.Ctx, b *B) {
-    	{{ _lv_Stats := lv.WithID("Stats") }}
+    	{{ _lv_1 := lv.WithField("Stats") }}
     	if b.On {
-    		<b phx-click={ livegen.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>x</b>
+    		<b phx-click={ livegen.On(_lv_1.Target(&b.Stats), "Hit", b.Stats.Hit) }>x</b>
     	}
-    	<i phx-click={ livegen.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>y</i>
+    	<i phx-click={ livegen.On(_lv_1.Target(&b.Stats), "Hit", b.Stats.Hit) }>y</i>
     }
 - name: |-
     a pointer field records its value
@@ -316,8 +549,8 @@
     import "github.com/bilus/bennu/livegen"
 
     templ p(lv bennu.Ctx, b *B) {
-    	{{ _lv_Stats := lv.WithID("Stats") }}
-    	<b phx-click={ livegen.On(_lv_Stats.Target(b.Stats), b.Stats.Hit) }>x</b>
+    	{{ _lv_1 := lv.WithField("Stats") }}
+    	<b phx-click={ livegen.On(_lv_1.Target(b.Stats), "Hit", b.Stats.Hit) }>x</b>
     }
 - name: |-
     a handler on a loop's element
@@ -337,8 +570,8 @@
     	for _, it := range b.Items {
     		{{ _key3_5 := it.ID }}
     		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
-    		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
-    		<li phx-click={ livegen.On(_lv_Items.Target(it), it.Bump) }>x</li>
+    		{{ /* row lv */ _lv_1 := lv.WithField("Items").WithKey(_key3_5) }}
+    		<li phx-click={ livegen.On(_lv_1.Target(it), "Bump", it.Bump) }>x</li>
     	}
     }
 - name: |-
@@ -359,9 +592,9 @@
     	for _, it := range b.Items {
     		{{ _key3_5 := it.ID }}
     		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
-    		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
-    		{{ /* row lv */ _lv_Items_Owner := _lv_Items.WithID("Owner") }}
-    		<li phx-click={ livegen.On(_lv_Items_Owner.Target(it.Owner), it.Owner.Promote) }>x</li>
+    		{{ /* row lv */ _lv_1 := lv.WithField("Items").WithKey(_key3_5) }}
+    		{{ /* row lv */ _lv_2 := _lv_1.WithField("Owner") }}
+    		<li phx-click={ livegen.On(_lv_2.Target(it.Owner), "Promote", it.Owner.Promote) }>x</li>
     	}
     }
 - name: |-
@@ -382,8 +615,8 @@
     	for _, it := range b.Items {
     		{{ _key3_5 := it.ID }}
     		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
-    		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
-    		<li phx-click={ livegen.On(_lv_Items.Target(it), it.Add) } phx-value-n={ 2 }>x</li>
+    		{{ /* row lv */ _lv_1 := lv.WithField("Items").WithKey(_key3_5) }}
+    		<li phx-click={ livegen.On(_lv_1.Target(it), "Add", it.Add) } phx-value-n={ 2 }>x</li>
     	}
     }
 - name: |-
@@ -404,7 +637,49 @@
     	for _, it := range b.Items {
     		{{ _key3_5 := it.ID }}
     		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
-    		<li>@cell(lv.WithID(livegen.RowID("Items", _key3_5)).WithID("Counter"), &it.Counter)</li>
+    		<li>@cell(lv.WithField("Items").WithKey(_key3_5).WithField("Counter"), &it.Counter)</li>
+    	}
+    }
+- name: |-
+    a state field in a row gets its own path
+  state: |-
+    type C struct{ ID int }; type B struct{ Items []*C; Total C }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID }>@child(lv, &b.Total)</li>
+    	}
+    }
+  want: |-
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, b *B) {
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
+    	for _, it := range b.Items {
+    		{{ _key3_5 := it.ID }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+    		<li>@child(lv.WithField("Total"), &b.Total)</li>
+    	}
+    }
+- name: |-
+    the state itself in a row keeps the caller's id
+  state: |-
+    type C struct{ ID int }; type B struct{ Items []*C; Total C }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID }>@child(lv, b)</li>
+    	}
+    }
+  want: |-
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, b *B) {
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
+    	for _, it := range b.Items {
+    		{{ _key3_5 := it.ID }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+    		<li>@child(lv, b)</li>
     	}
     }
 - name: |-
@@ -416,7 +691,7 @@
   want: |-
     import "github.com/bilus/bennu/livegen"
 
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.On) } phx-value-n={ 1 }>x</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, "On", c.On) } phx-value-n={ 1 }>x</b> }
 - name: |-
     a call without arguments is the method
   state: |-
@@ -426,7 +701,7 @@
   want: |-
     import "github.com/bilus/bennu/livegen"
 
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Inc) }>x</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, "Inc", c.Inc) }>x</b> }
 - name: |-
     an argument becomes a phx-value attribute
   state: |-
@@ -436,7 +711,7 @@
   want: |-
     import "github.com/bilus/bennu/livegen"
 
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Set) } phx-value-n={ 345 }>x</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, "Set", c.Set) } phx-value-n={ 345 }>x</b> }
 - name: |-
     an argument may be an expression
   state: |-
@@ -446,7 +721,7 @@
   want: |-
     import "github.com/bilus/bennu/livegen"
 
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Inc) } phx-value-by={ c.By }>x</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, "Inc", c.Inc) } phx-value-by={ c.By }>x</b> }
 - name: |-
     two arguments name two parameters
   state: |-
@@ -456,7 +731,7 @@
   want: |-
     import "github.com/bilus/bennu/livegen"
 
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Move) } phx-value-x={ 1 } phx-value-y={ 2 }>x</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, "Move", c.Move) } phx-value-x={ 1 } phx-value-y={ 2 }>x</b> }
 - name: |-
     a handler without lv takes its values the same way
   state: |-
@@ -466,7 +741,7 @@
   want: |-
     import "github.com/bilus/bennu/livegen"
 
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Set) } phx-value-n={ 345 }>x</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, "Set", c.Set) } phx-value-n={ 345 }>x</b> }
 - name: |-
     a handler on a form field takes a value
   state: |-
@@ -476,7 +751,10 @@
   want: |-
     import "github.com/bilus/bennu/livegen"
 
-    templ p(lv bennu.Ctx, s *S) { <form phx-submit={ livegen.On(lv, s.MyForm.Save) } phx-value-n={ 1 }></form> }
+    templ p(lv bennu.Ctx, s *S) {
+    	{{ _lv_1 := lv.WithField("MyForm") }}
+    	<form phx-submit={ livegen.On(_lv_1.Target(&s.MyForm), "Save?for=MyForm", s.MyForm.Save) } phx-value-n={ 1 }></form>
+    }
 - name: |-
     a call in a conditional attribute gives its branch the value
   state: |-
@@ -486,9 +764,9 @@
   want: |-
     import "github.com/bilus/bennu/livegen"
 
-    templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ livegen.On(lv, c.Set) } phx-value-n={ 345 } } else { class="off" }>x</b> }
+    templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ livegen.On(lv, "Set", c.Set) } phx-value-n={ 345 } } else { class="off" }>x</b> }
 - name: |-
-    a form's for gets its field's id, and so do its handlers
+    a form's for and its handlers keep lv
   state: |-
     type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}
   template: |-
@@ -498,7 +776,7 @@
 
     import _form "github.com/bilus/bennu/form"
 
-    templ p(lv bennu.Ctx, s *S) { <form for={ livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync) } phx-submit={ livegen.On(lv.WithID("Profile"), s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ livegen.For(lv, &s.Profile, _form.Sync) } phx-submit={ livegen.On(lv, "Save?for=Profile", s.Save) }></form> }
 - name: |-
     an input's value reads the form's text
   state: |-
@@ -510,7 +788,7 @@
 
     import _form "github.com/bilus/bennu/form"
 
-    templ p(lv bennu.Ctx, s *S) { <form for={ livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync) }><input name="age" value={ s.Profile.Text("age") }/></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ livegen.For(lv, &s.Profile, _form.Sync) }><input name="age" value={ s.Profile.Text("age") }/></form> }
 - name: |-
     a radio's value stays as written
   state: |-
@@ -523,7 +801,7 @@
     import _form "github.com/bilus/bennu/form"
 
     templ p(lv bennu.Ctx, s *S) {
-    	<form for={ livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync) }><input type="hidden" name="age" value=""/><input type="radio" name="age" value={ s.Profile.Age }/></form>
+    	<form for={ livegen.For(lv, &s.Profile, _form.Sync) }><input type="hidden" name="age" value=""/><input type="radio" name="age" value={ s.Profile.Age }/></form>
     }
 - name: |-
     a row's form keeps the template's lv
@@ -545,8 +823,8 @@
     	for _, r := range s.Items {
     		{{ _key3_5 := r.ID }}
     		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
-    		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
-    		<form for={ livegen.For(lv, &r.Edit, _form.Sync) } phx-submit={ livegen.On(_lv_Items.Target(r), r.Save) }><input name="title" value={ r.Edit.Text("title") }/></form>
+    		{{ /* row lv */ _lv_1 := lv.WithField("Items").WithKey(_key3_5) }}
+    		<form for={ livegen.For(lv, &r.Edit, _form.Sync) } phx-submit={ livegen.On(_lv_1.Target(r), "Save?for=Edit", r.Save) }><input name="title" value={ r.Edit.Text("title") }/></form>
     	}
     }
 - name: |-
@@ -564,7 +842,7 @@
 
     import f "github.com/bilus/bennu/form"
 
-    templ p(lv bennu.Ctx, s *S) { <form for={ livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ livegen.For(lv, &s.Profile, _form.Sync) }></form> }
 - name: |-
     a labels for stays as written
   state: |-

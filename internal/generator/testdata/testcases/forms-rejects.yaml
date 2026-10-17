@@ -19,12 +19,6 @@
   rejects: |-
     whose type embeds form.Form
 - name: |-
-    two form fields of one type
-  template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.MyForm.Validate }></form> <form id="form2" phx-change={ s.Other.Validate }></form> }
-  rejects: |-
-    two form fields of type Profile
-- name: |-
     a box whose name no field tags
   template: |-
     templ p(lv bennu.Ctx, s *S) { <form for={ s.Finish } phx-submit={ s.Save }><input type="checkbox" name="sizes[]" value="s"/></form> }
@@ -67,39 +61,8 @@
   rejects: |-
     reference an object with embedded form.Form, for={ s.MyForm }
 - name: |-
-    one method bound on two forms of a row
-  template: |-
-    templ p(lv bennu.Ctx, s *S) {
-    	for _, r := range s.Items {
-    		<div key={ r.ID }><form for={ r.Edit } phx-submit={ r.Save }></form><form for={ r.Draft } phx-submit={ r.Save }></form></div>
-    	}
-    }
-  rejects: |-
-    bound on two forms
-- name: |-
     a hand-written On with a form's id
   template: |-
     templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> }
   rejects: |-
     On belongs to generated code
-- name: |-
-    one method bound on a form and on a button
-  template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.MyForm.Validate }></form> <button phx-click={ s.MyForm.Validate }>check</button> }
-  rejects: |-
-    bound on a form and on another element
-- name: |-
-    one element method on a form and on a button in two templates
-  template: |-
-    templ p(lv bennu.Ctx, s *S) {
-    	for _, r := range s.Items {
-    		<form key={ r.ID } for={ r.Edit } phx-submit={ r.Save }></form>
-    	}
-    }
-    templ q(lv bennu.Ctx, s *S) {
-    	for _, r := range s.Items {
-    		<button key={ r.ID } phx-click={ r.Save }>x</button>
-    	}
-    }
-  rejects: |-
-    the event Row:Save has another handler in p

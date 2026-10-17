@@ -130,7 +130,7 @@ with a value receiver on a form struct. Every =Form= method has a
 pointer receiver for the same reason. To avoid a copy, =livegen.For=
 also takes the form's address: the sugar transform rewrites
 =for={ s.Profile }= as
-=livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync)=.
+=livegen.For(lv, &s.Profile, _form.Sync)=.
 
 Two idioms remain valid because =go vet= treats neither as a copy:
 resetting with a composite literal, =s.Profile = profile{}=, and

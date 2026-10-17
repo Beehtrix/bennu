@@ -315,9 +315,9 @@ func inlineOrText(n parser.Node) bool {
 
 // parseDecodeTarget reads the decode target from a form's for attribute, nil without one.
 //
-//	<form id="add" for={ livegen.For(lv.WithID("NewUser"), &u.NewUser, _form.Sync) }>
-//	                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the for attribute's livegen.For call
-//	                                                        ^ ^^^^^^^   the target: receiver u, field NewUser
+//	<form id="add" for={ livegen.For(lv, &u.NewUser, _form.Sync) }>
+//	                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the for attribute's livegen.For call
+//	                                      ^ ^^^^^^^   the target: receiver u, field NewUser
 func (mp *markupParser) parseDecodeTarget(e *parser.Element) (*decodeTarget, error) {
 	if e.Name != "form" {
 		return nil, nil
@@ -363,7 +363,7 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts in
 func (mp *markupParser) doConsumeAttrs(e *parser.Element, attrs []parser.Attribute, target* decodeTarget, styles []int) (sourceElement, error) {
 	values := phxValues{}
 	var refs []handlerRef
-	var conds [][2]sourceElement
+	var conds []conditionalAttr
 	for _, a := range attrs {
 		switch a := a.(type) {
 		case *parser.ConstantAttribute:
@@ -388,7 +388,7 @@ func (mp *markupParser) doConsumeAttrs(e *parser.Element, attrs []parser.Attribu
 				}
 			case strings.HasPrefix(key, "phx-"):
 				event := strings.TrimPrefix(key, "phx-")
-				ref, err := mp.handlerRef(e.Name, event, a, target)
+				ref, err := mp.handlerRef(event, a, target)
 				if err != nil {
 					return sourceElement{}, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
 				}
@@ -697,27 +697,27 @@ func caseList(clause parser.Expression) excerpt {
 }
 
 // consumeCondAttr opens a cond slot for an if among the attributes, returning its bindings.
-func (mp *markupParser) consumeCondAttr(e *parser.Element, a *parser.ConditionalAttribute, target *decodeTarget) ([2]sourceElement, error) {
+func (mp *markupParser) consumeCondAttr(e *parser.Element, a *parser.ConditionalAttribute, target *decodeTarget) (conditionalAttr, error) {
 	f, err := gosrc.ParseIf(a.Expression.Value)
 	if err != nil {
-		return [2]sourceElement{}, err
+		return conditionalAttr{}, err
 	}
 	for _, v := range f.Vars {
 		if v == mp.state || v == mp.lv {
-			return [2]sourceElement{}, fmt.Errorf("<%s> if %s: the name %s shadows the template's parameter", e.Name, a.Expression.Value, v)
+			return conditionalAttr{}, fmt.Errorf("<%s> if %s: the name %s shadows the template's parameter", e.Name, a.Expression.Value, v)
 		}
 	}
 	locals := append(slices.Clone(mp.locals), f.Vars...)
 	then, thenBindings, err := mp.attrBranch(e, excerptOf(a.Expression), a.Then, locals, target)
 	if err != nil {
-		return [2]sourceElement{}, err
+		return conditionalAttr{}, err
 	}
 	orElse, elseBindings, err := mp.attrBranch(e, excerpt{}, a.Else, locals, target)
 	if err != nil {
-		return [2]sourceElement{}, err
+		return conditionalAttr{}, err
 	}
 	mp.openSlot(newCondSlot([]condBranch{then}, orElse))
-	return [2]sourceElement{thenBindings, elseBindings}, nil
+	return conditionalAttr{thenBindings, elseBindings}, nil
 }
 
 // attrBranch parses a branch's attributes with its own parser, returning its bindings too.

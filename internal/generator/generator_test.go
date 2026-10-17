@@ -185,7 +185,7 @@ func TestAnotherFileOwnsTheTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(owner), `"C:Dec"`) {
+	if !strings.Contains(string(owner), `"Dec"`) {
 		t.Fatalf("a_live.go lacks the entry of p:\n%s", owner)
 	}
 }
@@ -298,7 +298,7 @@ func TestCompileContract(t *testing.T) {
 
 // TestPromotedHandlerCompiles compiles the promoted fixture. Its handler =Reset=
 // takes no =lv= and reaches =T= from the embedded =base=, so the bennu CLI finds the
-// method on =base=, calls it without =lv=, and keys the entry =base:Reset=, the
+// method on =base=, calls it without =lv=, and keys the entry =Reset=, the
 // name =livegen.On= renders.
 func TestPromotedHandlerCompiles(t *testing.T) {
 	if out := compileFixture(t, "promoted"); out != "" {

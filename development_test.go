@@ -164,13 +164,13 @@ func TestDevtoolsShowsACrash(t *testing.T) {
 	next(t, conn, devTopic)
 	topic := joinProbe(t, srv, conn)
 	next(t, conn, topic)
-	click(t, conn, topic, "DevProbe:Boom")
+	click(t, conn, topic, "Boom")
 	if f := next(t, conn, topic); f.Event != "phx_error" {
 		t.Fatalf("the crash answered %s, want phx_error", f.Event)
 	}
 	f := next(t, conn, devTopic)
 	if p := string(f.Payload); f.Event != "diff" || !strings.Contains(p, "panic: boom") ||
-		!strings.Contains(p, "DevProbe:Boom") || !strings.Contains(p, "fixtures.go") {
+		!strings.Contains(p, "Boom") || !strings.Contains(p, "fixtures.go") {
 		t.Fatalf("devtools got %s %s, want a diff with the crash report", f.Event, f.Payload)
 	}
 }
@@ -244,7 +244,7 @@ func TestDevtoolsShowsAnInvalidEvent(t *testing.T) {
 	next(t, conn, devTopic)
 	topic := joinProbe(t, srv, conn)
 	next(t, conn, topic)
-	send(t, conn, fmt.Sprintf(`["2","3",%q,"event",{"type":"form","event":"DevProbe:Warn","value":"%%zz"}]`, topic))
+	send(t, conn, fmt.Sprintf(`["2","3",%q,"event",{"type":"form","event":"Warn","value":"%%zz"}]`, topic))
 	if f := next(t, conn, topic); f.Event != "phx_error" {
 		t.Fatalf("the invalid event answered %s, want phx_error", f.Event)
 	}

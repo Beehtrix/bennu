@@ -1,32 +1,26 @@
 # Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
 - description: |-
-    no colon
+    a slash in a method
   name: |-
     Left/cell
   expectedError: |-
-    want Type:Method
+    slash
 - description: |-
-    no type
+    a method that is not an identifier
   name: |-
-    :Inc
+    Left:In.c
   expectedError: |-
     must be an identifier
 - description: |-
-    no method
-  name: |-
-    cell:
-  expectedError: |-
-    a method name cannot be empty
-- description: |-
-    an empty id segment
-  name: |-
-    Left//cell:Inc
-  expectedError: |-
-    an id cannot be empty
-- description: |-
     a second colon
   name: |-
-    cell:Inc:x
+    Left:Inc:x
   expectedError: |-
     colon
+- description: |-
+    a malformed parameter
+  name: |-
+    Save?for=%zz
+  expectedError: |-
+    invalid URL escape

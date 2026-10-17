@@ -17,27 +17,28 @@ var _ = bennu_boxes
 func checkboxPlacesPageTree(lv bennu.Ctx, s *checkboxPlaces) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(checkboxPlacesPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line boxes.templ:12:25*/livegen.For(lv.WithID("Prefs"), &s.Prefs, _form.Sync)/*line boxes_live.go:20:136*/))
-	t_qd1.Set(1, livegen.Text(livegen.On(lv.WithID("Prefs"), "prefs:Changed", livegen.Method[func(bennu.Ctx)](/*line boxes.templ:12:48*/s.Prefs.Changed/*line boxes_live.go:21:178*/))))
-	t_qd1.Set(2, livegen.Text(/*line boxes.templ:13:42*/s.Prefs.Text("note")/*line boxes_live.go:22:103*/))
-	if/*line boxes.templ:14:76*/s.Locked/*line boxes_live.go:23:66*/{
+	/*line boxes.templ:11:7*/_lv_1 := lv.WithField("Prefs")/*line boxes_live.go:20:85*/
+	t_qd1.Set(0, livegen.Text(/*line boxes.templ:12:25*/livegen.For(lv, &s.Prefs, _form.Sync)/*line boxes_live.go:21:120*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(_lv_1.Target(&s.Prefs), "Changed?for=Prefs", livegen.Method[func(bennu.Ctx)](/*line boxes.templ:12:48*/s.Prefs.Changed/*line boxes_live.go:22:186*/))))
+	t_qd1.Set(2, livegen.Text(/*line boxes.templ:13:42*/s.Prefs.Text("note")/*line boxes_live.go:23:103*/))
+	if/*line boxes.templ:14:76*/s.Locked/*line boxes_live.go:24:66*/{
 		branch_qd2 := livegen.New(checkboxPlacesPageTreeStatics[1])
 		t_qd1.Set(3, branch_qd2)
 	} else {
 		branch_qd3 := livegen.New(checkboxPlacesPageTreeStatics[2])
 		t_qd1.Set(3, branch_qd3)
 	}
-	t_qd1.Set(4, livegen.If(/*line boxes.templ:14:57*/s.Prefs.Agree/*line boxes_live.go:30:93*/, " checked"))
-	if/*line boxes.templ:14:76*/s.Locked/*line boxes_live.go:31:66*/{
+	t_qd1.Set(4, livegen.If(/*line boxes.templ:14:57*/s.Prefs.Agree/*line boxes_live.go:31:93*/, " checked"))
+	if/*line boxes.templ:14:76*/s.Locked/*line boxes_live.go:32:66*/{
 		branch_qd4 := livegen.New(checkboxPlacesPageTreeStatics[3])
 		t_qd1.Set(5, branch_qd4)
 	} else {
 		branch_qd5 := livegen.New(checkboxPlacesPageTreeStatics[4])
 		t_qd1.Set(5, branch_qd5)
 	}
-	t_qd1.Set(6, livegen.If(/*line boxes.templ:16:68*/s.Prefs.News/*line boxes_live.go:38:92*/, " checked"))
-	t_qd1.Set(7, livegen.Text(/*line boxes.templ:17:18*/strconv.FormatBool(s.Prefs.Agree)/*line boxes_live.go:39:116*/))
-	t_qd1.Set(8, livegen.Text(/*line boxes.templ:18:17*/strconv.FormatBool(s.Prefs.News)/*line boxes_live.go:40:115*/))
+	t_qd1.Set(6, livegen.If(/*line boxes.templ:16:68*/s.Prefs.News/*line boxes_live.go:39:92*/, " checked"))
+	t_qd1.Set(7, livegen.Text(/*line boxes.templ:17:18*/strconv.FormatBool(s.Prefs.Agree)/*line boxes_live.go:40:116*/))
+	t_qd1.Set(8, livegen.Text(/*line boxes.templ:18:17*/strconv.FormatBool(s.Prefs.News)/*line boxes_live.go:41:115*/))
 	return t_qd1, nil
 }
 
@@ -53,17 +54,17 @@ var checkboxPlacesPageTreeStatics = [][]string{
 
 // DispatchTable maps event names of checkboxPlacesPage to the functions that
 // bind their values and call their methods.
-func (s *checkboxPlaces) DispatchTable() livegen.DispatchTable {
+func (p *prefs) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"Prefs/prefs:Changed": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
-			if err_qd2 := form.Decode(&s.Prefs, e_qd1); err_qd2 != nil {
+		"Changed?for=Prefs": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+			if err_qd2 := form.Decode(p, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
-			if err_qd3 := form.Validate(&s.Prefs); err_qd3 != nil {
+			if err_qd3 := form.Validate(p); err_qd3 != nil {
 				return err_qd3
 			}
-			return form.Update(&s.Prefs, func() {
-				s.Prefs.Changed(lv)
+			return form.Update(p, func() {
+				p.Changed(lv)
 			})
 		},
 	}

@@ -10,128 +10,37 @@ package transform
 import "fmt"
 
 //line sugar_qudy.go:9
-import (
-	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/bennu/internal/gosrc"
-	"github.com/bilus/bennu/internal/templsrc"
-)
+import "github.com/bilus/bennu/internal/templsrc"
 
-// desugarOnCall returns the livegen.On call for a method value.
-func desugarOnCall(lv, method string) string {
+// desugarOnCall returns the livegen.On call for a method value, with its key.
+func desugarOnCall(lv, key, method string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar_qudy.go:17
+//line sugar_qudy.go:13
 	return qudyCapture(func() {
-//line sugar_qudy.go:18
-		qudyOut(`%v.On(%v, %v)`, templsrc.LivegenPkgName, lv, method)
-//line sugar_qudy.go:19
-	})
-}
-
-// desugarWithID gives a live call its derived id, or marks the written one.
-func desugarWithID(expr string, t liveTemplate) string {
-	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar_qudy.go:24
-	return gosrc.EditCallArg(expr, 0, func(call gosrc.Call, first string) string {
-		if first != t.lv {
-			return desugarExplicitID(first, t.lv)
-		}
-		if len(call.Args) < 2 {
-			return first
-		}
-		id := t.generateUniqueID(call.Fun, call.Args[1])
-		return qudyCapture(func() {
-//line sugar_qudy.go:33
-			qudyOut(`%v.WithID(%q)`, t.lv, fmt.Sprint(id))
-//line sugar_qudy.go:34
-		})
-	})
-}
-
-// desugarRowID rewrites a row call's context with its row id and any element field path.
-func desugarRowID(expr string, t liveTemplate, loops []*parser.ForExpression) string {
-	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar_qudy.go:40
-	return gosrc.EditCallArg(expr, 0, func(call gosrc.Call, first string) string {
-		if first != t.lv {
-			return desugarExplicitID(first, t.lv)
-		}
-		row, path := loops[len(loops)-1], ""
-		if len(call.Args) > 1 {
-			if k, fields, ok := t.elementPath(call.Args[1], loops); ok {
-				row, path = loops[k], fields
-			}
-		}
-		rowID := t.rowIDCall(row, loops)
-		return qudyCapture(func() {
-//line sugar_qudy.go:52
-			qudyOut(`%v.WithID(%v)`, t.lv, rowID)
-//line sugar_qudy.go:53
-			if path != "" {
-//line sugar_qudy.go:54
-				qudyOut(`.WithID(%q)`, fmt.Sprint(path))
-//line sugar_qudy.go:55
-			}
-		})
-	})
-}
-
-// desugarExplicitID puts # in front of an lv.WithID call's id, literal or not.
-func desugarExplicitID(expr, lv string) string {
-	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar_qudy.go:62
-	return gosrc.EditCallArg(expr, 0, func(call gosrc.Call, arg string) string {
-		if call.Fun != lv+".WithID" || len(call.Args) != 1 {
-			return arg
-		}
-		id, err := gosrc.ParseStringLiteral(arg)
-		isStringLiteral := err == nil
-		if isStringLiteral && id == "" {
-			return arg
-		}
-		return qudyCapture(func() {
-			if isStringLiteral {
-				hashed := "#" + id
-//line sugar_qudy.go:74
-				qudyOut(`%q`, fmt.Sprint(hashed))
-//line sugar_qudy.go:75
-			} else {
-//line sugar_qudy.go:76
-				qudyOut(`"#" + %v`, arg)
-//line sugar_qudy.go:77
-			}
-		})
+//line sugar_qudy.go:14
+		qudyOut(`%v.On(%v, %q, %v)`, templsrc.LivegenPkgName, lv, fmt.Sprint(key), method)
+//line sugar_qudy.go:15
 	})
 }
 
 // desugarForCall returns the livegen.For call of a form's field, with the form's sync.
 func desugarForCall(lv, field string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar_qudy.go:84
+//line sugar_qudy.go:20
 	return qudyCapture(func() {
-//line sugar_qudy.go:85
+//line sugar_qudy.go:21
 		qudyOut(`%v.For(%v, &%v, %v.Sync)`, templsrc.LivegenPkgName, lv, field, formPkgName)
-//line sugar_qudy.go:86
-	})
-}
-
-// formWithID returns lv with the id of a form's field.
-func formWithID(lv, id string) string {
-	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar_qudy.go:91
-	return qudyCapture(func() {
-//line sugar_qudy.go:92
-		qudyOut(`%v.WithID(%q)`, lv, fmt.Sprint(id))
-//line sugar_qudy.go:93
+//line sugar_qudy.go:22
 	})
 }
 
 // desugarTextCall returns the form's Text call for an input name.
 func desugarTextCall(field, name string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar_qudy.go:98
+//line sugar_qudy.go:28
 	return qudyCapture(func() {
-//line sugar_qudy.go:99
+//line sugar_qudy.go:29
 		qudyOut(`%v.Text(%q)`, field, fmt.Sprint(name))
-//line sugar_qudy.go:100
+//line sugar_qudy.go:30
 	})
 }

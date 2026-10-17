@@ -24,12 +24,12 @@ func listPageTree(lv bennu.Ctx, l *list) (*livegen.Tree, error) {
 		root_qd4 := livegen.NewRoot(listPageTreeStatics[2])
 		root_qd4.Set(0, livegen.Text(/*line list.templ:18:28*/it.Title/*line list_live.go:25:92*/))
 		root_qd4.Set(1, livegen.Text(/*line list.templ:19:26*/strconv.Itoa(n)/*line list_live.go:26:99*/))
-		root_qd4.Set(2, livegen.Text(livegen.On(lv, "list:Churn", livegen.Method[func(bennu.Ctx)](/*line list.templ:20:38*/l.Churn/*line list_live.go:27:153*/))))
-		root_qd4.Set(3, livegen.Text(livegen.On(lv, "list:Shout", livegen.Method[func(bennu.Ctx, int)](/*line list.templ:21:40*/l.Shout/*line list_live.go:28:158*/))))
+		root_qd4.Set(2, livegen.Text(livegen.On(lv, "Churn", livegen.Method[func(bennu.Ctx)](/*line list.templ:20:38*/l.Churn/*line list_live.go:27:148*/))))
+		root_qd4.Set(3, livegen.Text(livegen.On(lv, "Shout", livegen.Method[func(bennu.Ctx, int)](/*line list.templ:21:40*/l.Shout/*line list_live.go:28:153*/))))
 		root_qd4.Set(4, livegen.Text(livegen.Arg[int](/*line list.templ:21:52*/it.ID/*line list_live.go:29:107*/)))
-		root_qd4.Set(5, livegen.Text(livegen.On(lv, "list:Remove", livegen.Method[func(bennu.Ctx, int)](/*line list.templ:22:41*/l.Remove/*line list_live.go:30:160*/))))
+		root_qd4.Set(5, livegen.Text(livegen.On(lv, "Remove", livegen.Method[func(bennu.Ctx, int)](/*line list.templ:22:41*/l.Remove/*line list_live.go:30:155*/))))
 		root_qd4.Set(6, livegen.Text(livegen.Arg[int](/*line list.templ:22:54*/it.ID/*line list_live.go:31:107*/)))
-		root_qd4.Set(7, livegen.Text(livegen.On(lv, "list:Tag", livegen.Method[func(bennu.Ctx, int)](/*line list.templ:23:38*/l.Tag/*line list_live.go:32:154*/))))
+		root_qd4.Set(7, livegen.Text(livegen.On(lv, "Tag", livegen.Method[func(bennu.Ctx, int)](/*line list.templ:23:38*/l.Tag/*line list_live.go:32:149*/))))
 		root_qd4.Set(8, livegen.Text(livegen.Arg[int](/*line list.templ:23:48*/twice/*line list_live.go:33:107*/)))
 		row_qd2.Set(0, root_qd4)
 		if err_qd5 := row_qd2.Add(_key13_7); err_qd5 != nil {
@@ -43,7 +43,7 @@ func listPageTree(lv bennu.Ctx, l *list) (*livegen.Tree, error) {
 		/*line list.templ:29:15*/_key27_7 := it.ID/*line list_live.go:43:72*/
 		row_qd6.Set(0, livegen.Text(/*line list.templ:29:25*/it.Title/*line list_live.go:44:91*/))
 		row_qd6.Set(1, livegen.Text(/*line list.templ:30:39*/"pair-"+strconv.Itoa(it.ID)/*line list_live.go:45:111*/))
-		row_qd6.Set(2, livegen.Text(livegen.On(lv, "list:Reverse", livegen.Method[func(bennu.Ctx)](/*line list.templ:30:83*/l.Reverse/*line list_live.go:46:156*/))))
+		row_qd6.Set(2, livegen.Text(livegen.On(lv, "Reverse", livegen.Method[func(bennu.Ctx)](/*line list.templ:30:83*/l.Reverse/*line list_live.go:46:151*/))))
 		if err_qd8 := row_qd6.Add(_key27_7); err_qd8 != nil {
 			return nil, err_qd8
 		}
@@ -62,14 +62,14 @@ func listPageTree(lv bennu.Ctx, l *list) (*livegen.Tree, error) {
 	}
 	t_qd1.Set(2, rows_qd10)
 	t_qd1.Set(3, livegen.Text(/*line list.templ:38:33*/strconv.Itoa(l.Tagged)/*line list_live.go:64:103*/))
-	t_qd1.Set(4, livegen.Text(livegen.On(lv, "list:Add", livegen.Method[func(bennu.Ctx)](/*line list.templ:39:32*/l.Add/*line list_live.go:65:145*/))))
-	t_qd1.Set(5, livegen.Text(livegen.On(lv, "list:AddFirst", livegen.Method[func(bennu.Ctx)](/*line list.templ:40:38*/l.AddFirst/*line list_live.go:66:155*/))))
-	t_qd1.Set(6, livegen.Text(livegen.On(lv, "list:RemoveLast", livegen.Method[func(bennu.Ctx)](/*line list.templ:41:40*/l.RemoveLast/*line list_live.go:67:159*/))))
-	t_qd1.Set(7, livegen.Text(livegen.On(lv, "list:Clear", livegen.Method[func(bennu.Ctx)](/*line list.templ:42:34*/l.Clear/*line list_live.go:68:149*/))))
-	t_qd1.Set(8, livegen.Text(livegen.On(lv, "list:Reverse", livegen.Method[func(bennu.Ctx)](/*line list.templ:43:36*/l.Reverse/*line list_live.go:69:153*/))))
-	t_qd1.Set(9, livegen.Text(livegen.On(lv, "list:Rotate", livegen.Method[func(bennu.Ctx)](/*line list.templ:44:35*/l.Rotate/*line list_live.go:70:151*/))))
-	t_qd1.Set(10, livegen.Text(livegen.On(lv, "list:Rename", livegen.Method[func(bennu.Ctx)](/*line list.templ:45:35*/l.Rename/*line list_live.go:71:152*/))))
-	t_qd1.Set(11, livegen.Text(livegen.On(lv, "list:RotateRename", livegen.Method[func(bennu.Ctx)](/*line list.templ:46:42*/l.RotateRename/*line list_live.go:72:164*/))))
+	t_qd1.Set(4, livegen.Text(livegen.On(lv, "Add", livegen.Method[func(bennu.Ctx)](/*line list.templ:39:32*/l.Add/*line list_live.go:65:140*/))))
+	t_qd1.Set(5, livegen.Text(livegen.On(lv, "AddFirst", livegen.Method[func(bennu.Ctx)](/*line list.templ:40:38*/l.AddFirst/*line list_live.go:66:150*/))))
+	t_qd1.Set(6, livegen.Text(livegen.On(lv, "RemoveLast", livegen.Method[func(bennu.Ctx)](/*line list.templ:41:40*/l.RemoveLast/*line list_live.go:67:154*/))))
+	t_qd1.Set(7, livegen.Text(livegen.On(lv, "Clear", livegen.Method[func(bennu.Ctx)](/*line list.templ:42:34*/l.Clear/*line list_live.go:68:144*/))))
+	t_qd1.Set(8, livegen.Text(livegen.On(lv, "Reverse", livegen.Method[func(bennu.Ctx)](/*line list.templ:43:36*/l.Reverse/*line list_live.go:69:148*/))))
+	t_qd1.Set(9, livegen.Text(livegen.On(lv, "Rotate", livegen.Method[func(bennu.Ctx)](/*line list.templ:44:35*/l.Rotate/*line list_live.go:70:146*/))))
+	t_qd1.Set(10, livegen.Text(livegen.On(lv, "Rename", livegen.Method[func(bennu.Ctx)](/*line list.templ:45:35*/l.Rename/*line list_live.go:71:147*/))))
+	t_qd1.Set(11, livegen.Text(livegen.On(lv, "RotateRename", livegen.Method[func(bennu.Ctx)](/*line list.templ:46:42*/l.RotateRename/*line list_live.go:72:159*/))))
 	return t_qd1, nil
 }
 
@@ -88,23 +88,23 @@ var listPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (l *list) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"list:Add": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Add": func(lv bennu.Ctx, _ livegen.Event) error {
 			l.Add(lv)
 			return nil
 		},
-		"list:AddFirst": func(lv bennu.Ctx, _ livegen.Event) error {
+		"AddFirst": func(lv bennu.Ctx, _ livegen.Event) error {
 			l.AddFirst(lv)
 			return nil
 		},
-		"list:Churn": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Churn": func(lv bennu.Ctx, _ livegen.Event) error {
 			l.Churn(lv)
 			return nil
 		},
-		"list:Clear": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Clear": func(lv bennu.Ctx, _ livegen.Event) error {
 			l.Clear(lv)
 			return nil
 		},
-		"list:Remove": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Remove": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			id_qd2, err_qd3 := livegen.Param[int](e_qd1, "id")
 			if err_qd3 != nil {
 				return err_qd3
@@ -112,27 +112,27 @@ func (l *list) DispatchTable() livegen.DispatchTable {
 			l.Remove(lv, id_qd2)
 			return nil
 		},
-		"list:RemoveLast": func(lv bennu.Ctx, _ livegen.Event) error {
+		"RemoveLast": func(lv bennu.Ctx, _ livegen.Event) error {
 			l.RemoveLast(lv)
 			return nil
 		},
-		"list:Rename": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Rename": func(lv bennu.Ctx, _ livegen.Event) error {
 			l.Rename(lv)
 			return nil
 		},
-		"list:Reverse": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Reverse": func(lv bennu.Ctx, _ livegen.Event) error {
 			l.Reverse(lv)
 			return nil
 		},
-		"list:Rotate": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Rotate": func(lv bennu.Ctx, _ livegen.Event) error {
 			l.Rotate(lv)
 			return nil
 		},
-		"list:RotateRename": func(lv bennu.Ctx, _ livegen.Event) error {
+		"RotateRename": func(lv bennu.Ctx, _ livegen.Event) error {
 			l.RotateRename(lv)
 			return nil
 		},
-		"list:Shout": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Shout": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			id_qd2, err_qd3 := livegen.Param[int](e_qd1, "id")
 			if err_qd3 != nil {
 				return err_qd3
@@ -140,7 +140,7 @@ func (l *list) DispatchTable() livegen.DispatchTable {
 			l.Shout(lv, id_qd2)
 			return nil
 		},
-		"list:Tag": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Tag": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")
 			if err_qd3 != nil {
 				return err_qd3

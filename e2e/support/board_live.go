@@ -15,7 +15,7 @@ func cellPanelTree(lv bennu.Ctx, c *cell) (*livegen.Tree, error) {
 	lv.Target(c)
 	t_qd1 := livegen.New(cellPanelTreeStatics[0])
 	t_qd1.Set(0, livegen.Text(/*line board.templ:8:24*/c.Count/*line board_live.go:17:88*/))
-	t_qd1.Set(1, livegen.Text(livegen.On(lv, "cell:Inc", livegen.Method[func(bennu.Ctx)](/*line board.templ:9:22*/c.Inc/*line board_live.go:18:146*/))))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](/*line board.templ:9:22*/c.Inc/*line board_live.go:18:141*/))))
 	return t_qd1, nil
 }
 
@@ -29,7 +29,7 @@ var cellPanelTreeStatics = [][]string{
 // bind their values and call their methods.
 func (c *cell) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"cell:Inc": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Inc": func(lv bennu.Ctx, _ livegen.Event) error {
 			c.Inc(lv)
 			return nil
 		},
@@ -39,12 +39,12 @@ func (c *cell) DispatchTable() livegen.DispatchTable {
 func boardPageTree(lv bennu.Ctx, b *board) (*livegen.Tree, error) {
 	lv.Target(b)
 	t_qd1 := livegen.New(boardPageTreeStatics[0])
-	child_qd2, err_qd3 := cellPanelTree(/*line board.templ:15:15*/lv.WithID("Left"), &b.Left/*line board_live.go:42:119*/)
+	child_qd2, err_qd3 := cellPanelTree(/*line board.templ:15:15*/lv.WithField("Left"), &b.Left/*line board_live.go:42:122*/)
 	if err_qd3 != nil {
 		return nil, err_qd3
 	}
 	t_qd1.Set(0, child_qd2)
-	child_qd4, err_qd5 := cellPanelTree(/*line board.templ:18:15*/lv.WithID("Right"), &b.Right/*line board_live.go:47:121*/)
+	child_qd4, err_qd5 := cellPanelTree(/*line board.templ:18:15*/lv.WithField("Right"), &b.Right/*line board_live.go:47:124*/)
 	if err_qd5 != nil {
 		return nil, err_qd5
 	}

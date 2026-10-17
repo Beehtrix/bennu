@@ -52,6 +52,8 @@ func main() {
 	mux.Handle(app.Handler("/input-events", inputEventsPageTree, mountInputEvents))
 	mux.Handle(app.Handler("/chores", choresPageTree, mountChores))
 	mux.Handle(app.Handler("/form-value", formValuePageTree, mountFormValue))
+	mux.Handle(app.Handler("/escaped-ids", escapedIDsPageTree, mountEscapedIDs))
+	mux.Handle(app.Handler("/paths", pathsPageTree, mountPaths))
 	mux.Handle(app.Handler("/dev/probe", devProbePageTree, mountDevProbe))
 	mux.Handle(app.Handler("/dev/crash", devProbePageTree, mountDevCrash))
 	mux.Handle(app.Handler("/dev/join-crash", devProbePageTree, mountDevJoinCrash))

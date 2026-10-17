@@ -141,26 +141,26 @@ test('rows: a panicking key behind a guard does not break routing', async ({ pag
   expect(await page.locator('#owned .count').allTextContents()).toEqual(['0', '1']);
 });
 
-// Two loops over one collection give their rows distinct ids, and a click in
-// one loop changes the shared item in both.
-test('rows: two loops over one collection route separately', async ({ page }) => {
+// Two loops over one collection with one key give an item one name, and a
+// click in one loop changes the shared item in both.
+test('rows: two loops over one collection share their rows\' names', async ({ page }) => {
   await page.goto('/rows');
   await syncLV(page);
   const first = page.locator('#first li').nth(0).locator('.inc');
   const second = page.locator('#second li').nth(0).locator('.inc');
-  expect(await first.getAttribute('phx-click')).not.toBe(await second.getAttribute('phx-click'));
+  expect(await first.getAttribute('phx-click')).toBe(await second.getAttribute('phx-click'));
   await second.click();
   await syncLV(page);
   await expect(page.locator('#first li').nth(0).locator('.count')).toHaveText('1');
   await expect(page.locator('#second li').nth(0).locator('.count')).toHaveText('1');
 });
 
-// A loop inside a nested component prefixes its rows with the component's id.
+// A loop inside a nested component continues the component's path.
 test('rows: a loop inside a nested component routes', async ({ page }) => {
   await page.goto('/rows');
   await syncLV(page);
   const inc = page.locator('#panel li').nth(0).locator('.inc');
-  expect(await inc.getAttribute('phx-click')).toMatch(/^Panel\//);
+  expect(await inc.getAttribute('phx-click')).toMatch(/^Panel\.Items\[/);
   await inc.click();
   await syncLV(page);
   await expect(page.locator('#panel li').nth(0).locator('.count')).toHaveText('1');

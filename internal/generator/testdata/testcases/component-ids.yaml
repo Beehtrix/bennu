@@ -17,7 +17,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div> }
   events: |-
-    Left/C:Inc
+    Left:Inc
   routes: |-
     Left
   rejects: |-
@@ -29,7 +29,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("L"), &b.Left)</div> }
   events: |-
-    #L/C:Inc
+    Left#L:Inc
   routes: |-
     Left
   rejects: |-
@@ -41,7 +41,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@other(lv, &b.Far)</div> }
   events: |-
-    Far/O:Inc
+    Far:Inc
   routes: |-
     Far
   rejects: |-
@@ -53,7 +53,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@ui.Counter(lv, &b.UI)</div> }
   events: |-
-    UI/Tally:Inc
+    UI:Inc
   routes: |-
     UI
   rejects: |-
@@ -65,7 +65,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left) { <i>x</i> }</div> }
   events: |-
-    Left/C:Inc
+    Left:Inc
   routes: |-
     Left
   rejects: |-
@@ -77,7 +77,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.LP.Inner)</div> }
   events: |-
-    LP.Inner/C:Inc
+    LP.Inner:Inc
   routes: |-
     LP.Inner
   rejects: |-
@@ -89,7 +89,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, b.Ptr)</div> }
   events: |-
-    Ptr/C:Inc
+    Ptr:Inc
   routes: |-
     Ptr
   rejects: |-
@@ -101,7 +101,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Inner)</div> }
   events: |-
-    Inner/C:Inc
+    Inner:Inc
   routes: |-
     Base.Inner
   rejects: |-
@@ -113,7 +113,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Base.Inner)</div> }
   events: |-
-    Base.Inner/C:Inc
+    Base.Inner:Inc
   routes: |-
     Base.Inner
   rejects: |-
@@ -125,7 +125,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.C)</div> }
   events: |-
-    C/C:Inc
+    C:Inc
   routes: |-
     C
   rejects: |-
@@ -137,11 +137,11 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, b.Cell())</div> }
   events: |-
-    Cell()/C:Inc
-  routes: |-
-    Left
-  rejects: |-
 
+  routes: |-
+
+  rejects: |-
+    not a field path
   skip: |-
 
 - name: |-
@@ -149,11 +149,11 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Items[0])</div> }
   events: |-
-    Items[0]/C:Inc
-  routes: |-
-    Items.0
-  rejects: |-
 
+  routes: |-
+
+  rejects: |-
+    not a field path
   skip: |-
 
 - name: |-
@@ -161,7 +161,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &(b.Left))</div> }
   events: |-
-    Left/C:Inc
+    Left:Inc
   routes: |-
     Left
   rejects: |-
@@ -173,11 +173,11 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, b.M["k"])</div> }
   events: |-
-    M["k"]/C:Inc
-  routes: |-
-    M.k
-  rejects: |-
 
+  routes: |-
+
+  rejects: |-
+    not a field path
   skip: |-
 
 - name: |-
@@ -185,9 +185,21 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <main phx-click={ b.Save }><div>@summary(lv, b)</div></main> }
   events: |-
-    B:Save, @summary/B:Save
+    Save, Save
   routes: |-
     b, b
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    two calls on the page's own state
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <main phx-click={ b.Save }><div>@summary(lv, b)</div><div>@summary(lv, b)</div></main> }
+  events: |-
+    Save, Save, Save
+  routes: |-
+    b, b, b
   rejects: |-
 
   skip: |-
@@ -197,7 +209,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <button phx-click={ b.Clear }>clear</button> }
   events: |-
-    Base:Clear
+    Clear
   routes: |-
     Base
   rejects: |-
@@ -209,11 +221,11 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID(""), &b.Left)</div> }
   events: |-
-
+    Left#%:Inc
   routes: |-
-
+    Left
   rejects: |-
-    empty
+
   skip: |-
 
 - name: |-
@@ -221,11 +233,11 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("a/b"), &b.Left)</div> }
   events: |-
-
+    Left#a%2Fb:Inc
   routes: |-
-
+    Left
   rejects: |-
-    slash
+
   skip: |-
 
 - name: |-
@@ -233,11 +245,11 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("a:b"), &b.Left)</div> }
   events: |-
-
+    Left#a%3Ab:Inc
   routes: |-
-
+    Left
   rejects: |-
-    colon
+
   skip: |-
 
 - name: |-
@@ -245,7 +257,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID(b.Key), &b.Left)</div> }
   events: |-
-    #k/C:Inc
+    Left#k:Inc
   routes: |-
     Left
   rejects: |-
@@ -269,7 +281,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@cell(lv, &b.Right)</div> }
   events: |-
-    Left/C:Inc, Right/C:Inc
+    Left:Inc, Right:Inc
   routes: |-
     Left, Right
   rejects: |-
@@ -281,7 +293,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.LP.Inner)</div><div>@cell(lv, &b.RP.Inner)</div> }
   events: |-
-    LP.Inner/C:Inc, RP.Inner/C:Inc
+    LP.Inner:Inc, RP.Inner:Inc
   routes: |-
     LP.Inner, RP.Inner
   rejects: |-
@@ -293,7 +305,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Inner)</div><div>@cell(lv, &b.Base.Inner)</div> }
   events: |-
-    Inner/C:Inc, Base.Inner/C:Inc
+    Inner:Inc, Base.Inner:Inc
   routes: |-
     Base.Inner, Base.Inner
   rejects: |-
@@ -305,7 +317,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@view(lv, &b.Left)</div> }
   events: |-
-    Left/C:Inc, Left~2/C:Inc
+    Left:Inc, Left:Inc
   routes: |-
     Left, Left
   rejects: |-
@@ -317,7 +329,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@view(lv, &b.Right)</div> }
   events: |-
-    Left/C:Inc, Right/C:Inc
+    Left:Inc, Right:Inc
   routes: |-
     Left, Right
   rejects: |-
@@ -329,7 +341,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@cell(lv, &b.Left)</div> }
   events: |-
-    Left/C:Inc, Left~2/C:Inc
+    Left:Inc, Left:Inc
   routes: |-
     Left, Left
   rejects: |-
@@ -341,7 +353,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("Left"), &b.Right)</div><div>@cell(lv, &b.Left)</div> }
   events: |-
-    #Left/C:Inc, Left/C:Inc
+    Right#Left:Inc, Left:Inc
   routes: |-
     Right, Left
   rejects: |-
@@ -353,7 +365,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("LP.Inner"), &b.Right)</div><div>@cell(lv, &b.LP.Inner)</div> }
   events: |-
-    #LP.Inner/C:Inc, LP.Inner/C:Inc
+    Right#LP%2EInner:Inc, LP.Inner:Inc
   routes: |-
     Right, LP.Inner
   rejects: |-
@@ -365,11 +377,11 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@cell(lv, b.Cell())</div> }
   events: |-
-    Left/C:Inc, Cell()/C:Inc
-  routes: |-
-    Left, Left
-  rejects: |-
 
+  routes: |-
+
+  rejects: |-
+    not a field path
   skip: |-
 
 - name: |-
@@ -377,11 +389,11 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, b.Cell())</div><div>@cell(lv, b.Other())</div> }
   events: |-
-    Cell()/C:Inc, Other()/C:Inc
-  routes: |-
-    Left, Right
-  rejects: |-
 
+  routes: |-
+
+  rejects: |-
+    not a field path
   skip: |-
 
 - name: |-
@@ -389,11 +401,11 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, b.Cell())</div><div>@dee(lv, b.Dee())</div> }
   events: |-
-    Cell()/C:Inc, Dee()/D:Dec
-  routes: |-
-    Left, Down
-  rejects: |-
 
+  routes: |-
+
+  rejects: |-
+    not a field path
   skip: |-
 
 - name: |-
@@ -401,11 +413,11 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.C)</div><div>@cell(lv, b.Cell())</div> }
   events: |-
-    C/C:Inc, Cell()/C:Inc
-  routes: |-
-    C, Left
-  rejects: |-
 
+  routes: |-
+
+  rejects: |-
+    not a field path
   skip: |-
 
 - name: |-
@@ -413,7 +425,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@mid(lv, &b.LP)</div><div>@mid(lv, &b.RP)</div> }
   events: |-
-    LP/Inner/C:Inc, RP/Inner/C:Inc
+    LP.Inner:Inc, RP.Inner:Inc
   routes: |-
     LP.Inner, RP.Inner
   rejects: |-
@@ -425,7 +437,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@mid(lv, &b.LP)</div><div>@cell(lv, &b.LP.Inner)</div> }
   events: |-
-    LP/Inner/C:Inc, LP.Inner/C:Inc
+    LP.Inner:Inc, LP.Inner:Inc
   routes: |-
     LP.Inner, LP.Inner
   rejects: |-
@@ -437,47 +449,23 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@mid(lv, b.Pairs())</div><div>@cell(lv, &b.Inner)</div> }
   events: |-
-    Pairs()/Inner/C:Inc, Inner/C:Inc
-  routes: |-
-    LP.Inner, Base.Inner
-  rejects: |-
 
+  routes: |-
+
+  rejects: |-
+    not a field path
   skip: |-
 
 - name: |-
-    parent and child by method
+    a child on a method's result inside a parent
   template: |-
-    templ page(lv bennu.Ctx, b *B) { <div>@midT(lv, b.Pairs())</div> }
+    templ page(lv bennu.Ctx, b *B) { <div>@midT(lv, &b.LP)</div> }
   events: |-
-    Pairs()/InnerPtr()/C:Inc
+
   routes: |-
-    LP.Inner
+
   rejects: |-
-
-  skip: |-
-
-- name: |-
-    parent and child by method, sibling by method
-  template: |-
-    templ page(lv bennu.Ctx, b *B) { <div>@midT(lv, b.Pairs())</div><div>@cell(lv, b.Cell())</div> }
-  events: |-
-    Pairs()/InnerPtr()/C:Inc, Cell()/C:Inc
-  routes: |-
-    LP.Inner, Left
-  rejects: |-
-
-  skip: |-
-
-- name: |-
-    parent by field, child and sibling by method
-  template: |-
-    templ page(lv bennu.Ctx, b *B) { <div>@midT(lv, &b.LP)</div><div>@cell(lv, b.Cell())</div> }
-  events: |-
-    LP/InnerPtr()/C:Inc, Cell()/C:Inc
-  routes: |-
-    LP.Inner, Left
-  rejects: |-
-
+    p.InnerPtr() is not a field path from p
   skip: |-
 
 - name: |-
@@ -485,7 +473,7 @@
   template: |-
     templ page(lv bennu.Ctx, b *B) { <div>@ui.Pair(lv, &b.Duo)</div> }
   events: |-
-    Duo/Inner/Tally:Inc
+    Duo.Inner:Inc
   routes: |-
     Duo.Inner
   rejects: |-
@@ -501,7 +489,7 @@
     	}
     }
   events: |-
-    Left/C:Inc
+    Left:Inc
   routes: |-
     Left
   rejects: |-
@@ -521,7 +509,7 @@
   events: |-
 
   routes: |-
-    Left, Left
+    Left
   rejects: |-
 
   skip: |-
@@ -540,7 +528,7 @@
   events: |-
 
   routes: |-
-    Left, Left
+    Left
   rejects: |-
 
   skip: |-
@@ -554,9 +542,25 @@
     	}
     }
   events: |-
-    Items[0]/C:Inc, Items[1]/C:Inc
+    Items[0]:Inc, Items[1]:Inc
   routes: |-
     Items.0, Items.1
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    a state field in a row
+  template: |-
+    templ page(lv bennu.Ctx, b *B) {
+    	for i := range b.Items {
+    		<div key={ i }>@cell(lv, &b.Left)</div>
+    	}
+    }
+  events: |-
+    Left:Inc, Left:Inc
+  routes: |-
+    Left, Left
   rejects: |-
 
   skip: |-
@@ -574,7 +578,7 @@
     	}
     }
   events: |-
-    Grid[0][0]/C:Inc, Grid[0][1]/C:Inc, Grid[1][0]/C:Inc, Grid[1][1]/C:Inc
+    Grid[0][0]:Inc, Grid[0][1]:Inc, Grid[1][0]:Inc, Grid[1][1]:Inc
   routes: |-
     Grid.0.0, Grid.0.1, Grid.1.0, Grid.1.1
   rejects: |-
@@ -591,7 +595,7 @@
     	}
     }
   events: |-
-    Items[1]/C:Inc
+    Items[1]:Inc
   routes: |-
     Items.1
   rejects: |-
@@ -605,10 +609,10 @@
     	for i := range b.Items {
     		<div key={ i }>@cell(lv, &b.Items[i])</div>
     	}
-    	<button phx-click="Items[9]/C:Inc">stale</button>
+    	<button phx-click="Items[9]:Inc">stale</button>
     }
   events: |-
-    Items[0]/C:Inc, Items[1]/C:Inc, Items[9]/C:Inc
+    Items[0]:Inc, Items[1]:Inc, Items[9]:Inc
   routes: |-
     Items.0, Items.1, none
   rejects: |-
@@ -624,7 +628,7 @@
     	}
     }
   events: |-
-    Items[0]/C:Inc, Items[1]/C:Inc
+    Items[0]:Inc, Items[1]:Inc
   routes: |-
     Items.0, Items.1
   rejects: |-
@@ -640,7 +644,7 @@
     	}
     }
   events: |-
-    Items[0]/C:Inc, Items[1]/C:Inc
+    Items[0]:Inc, Items[1]:Inc
   routes: |-
     Items.0, Items.1
   rejects: |-
@@ -656,7 +660,7 @@
     	}
     }
   events: |-
-    Items[0]/C:Inc, Items[1]/C:Inc
+    Items[0]:Inc, Items[1]:Inc
   routes: |-
     Items.0, Items.1
   rejects: |-

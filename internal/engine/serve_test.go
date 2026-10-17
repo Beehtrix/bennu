@@ -160,7 +160,7 @@ func TestServeKeepsEveryValueOfAFormKey(t *testing.T) {
 	topic, payload := joinOf(t, e, "/recorder", "http://example.com/recorder")
 	sock.in <- fmt.Appendf(nil, `["1","1",%q,"phx_join",%s]`, topic, payload)
 	sink.next(t)
-	sock.in <- fmt.Appendf(nil, `["1","2",%q,"event",{"type":"form","event":"Recorder:Save","value":"agree=false&agree=on&_unused_age=&colors%%5B%%5D=red&colors%%5B%%5D=blue&_csrf_token=x"}]`, topic)
+	sock.in <- fmt.Appendf(nil, `["1","2",%q,"event",{"type":"form","event":"Save","value":"agree=false&agree=on&_unused_age=&colors%%5B%%5D=red&colors%%5B%%5D=blue&_csrf_token=x"}]`, topic)
 
 	select {
 	case ev := <-events:

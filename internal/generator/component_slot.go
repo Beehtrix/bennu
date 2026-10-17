@@ -12,10 +12,10 @@ type componentSlot struct {
 	excerpt
 	callee   string
 	id       bennu.ComponentID
-	key      string // an id from an expression, as Go source: "#" + b.Key
+	key      string // an id from an expression, as Go source: lv.WithField("Left").WithID(b.Key)
 	state    string
 	children bool        // the call passes children
-	rowName  string      // the row id's name for a call in a row: Items
+	row      string      // the row's chain of With calls, for a call in a row
 	loops    []loopScope // the loops around a call in a row, the outermost first
 }
 
@@ -24,8 +24,8 @@ func newComponentSlot(callee string, id bennu.ComponentID, key, state string, ch
 }
 
 // newRowComponentSlot returns the slot of a call in a row, under its row id.
-func newRowComponentSlot(callee, rowName string, loops []loopScope, state string, children bool, args excerpt) componentSlot {
-	return componentSlot{excerpt: args, callee: callee, rowName: rowName, loops: loops, state: state, children: children}
+func newRowComponentSlot(callee, row string, loops []loopScope, state string, children bool, args excerpt) componentSlot {
+	return componentSlot{excerpt: args, callee: callee, row: row, loops: loops, state: state, children: children}
 }
 
 // componentSlots lists the template's component calls in tree order, the rows' included.

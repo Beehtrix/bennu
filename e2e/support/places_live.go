@@ -16,25 +16,26 @@ var _ = bennu_places
 func radioPlacesPageTree(lv bennu.Ctx, s *radioPlaces) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(radioPlacesPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line places.templ:8:26*/livegen.For(lv.WithID("Choice"), &s.Choice, _form.Sync)/*line places_live.go:19:139*/))
-	t_qd1.Set(1, livegen.Text(livegen.On(lv.WithID("Choice"), "places:Changed", livegen.Method[func(bennu.Ctx)](/*line places.templ:8:50*/s.Choice.Changed/*line places_live.go:20:182*/))))
-	t_qd1.Set(2, livegen.Text(/*line places.templ:9:42*/s.Choice.Text("note")/*line places_live.go:21:105*/))
-	if/*line places.templ:10:6*/s.Show/*line places_live.go:22:65*/{
+	/*line places.templ:7:7*/_lv_1 := lv.WithField("Choice")/*line places_live.go:19:87*/
+	t_qd1.Set(0, livegen.Text(/*line places.templ:8:26*/livegen.For(lv, &s.Choice, _form.Sync)/*line places_live.go:20:122*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(_lv_1.Target(&s.Choice), "Changed?for=Choice", livegen.Method[func(bennu.Ctx)](/*line places.templ:8:50*/s.Choice.Changed/*line places_live.go:21:190*/))))
+	t_qd1.Set(2, livegen.Text(/*line places.templ:9:42*/s.Choice.Text("note")/*line places_live.go:22:105*/))
+	if/*line places.templ:10:6*/s.Show/*line places_live.go:23:65*/{
 		branch_qd2 := livegen.New(radioPlacesPageTreeStatics[1])
-		branch_qd2.Set(0, livegen.If(/*line places.templ:11:69*/s.Choice.Shade == "light"/*line places_live.go:24:114*/, " checked"))
-		branch_qd2.Set(1, livegen.If(/*line places.templ:12:68*/s.Choice.Shade == "dark"/*line places_live.go:25:113*/, " checked"))
+		branch_qd2.Set(0, livegen.If(/*line places.templ:11:69*/s.Choice.Shade == "light"/*line places_live.go:25:114*/, " checked"))
+		branch_qd2.Set(1, livegen.If(/*line places.templ:12:68*/s.Choice.Shade == "dark"/*line places_live.go:26:113*/, " checked"))
 		t_qd1.Set(3, branch_qd2)
 	} else {
 		branch_qd3 := livegen.New(radioPlacesPageTreeStatics[2])
 		t_qd1.Set(3, branch_qd3)
 	}
-	t_qd1.Set(4, livegen.If(/*line places.templ:16:64*/s.Choice.Size == "s"/*line places_live.go:31:103*/, " checked"))
-	t_qd1.Set(5, livegen.If(/*line places.templ:17:64*/s.Choice.Size == "l"/*line places_live.go:32:103*/, " checked"))
-	t_qd1.Set(6, livegen.If(/*line places.templ:19:74*/s.Choice.Fit == "slim"/*line places_live.go:33:105*/, " checked"))
-	t_qd1.Set(7, livegen.If(/*line places.templ:20:75*/s.Choice.Fit == "loose"/*line places_live.go:34:106*/, " checked"))
-	t_qd1.Set(8, livegen.Text(/*line places.templ:22:18*/s.Choice.Shade/*line places_live.go:35:98*/))
-	t_qd1.Set(9, livegen.Text(/*line places.templ:23:17*/s.Choice.Size/*line places_live.go:36:97*/))
-	t_qd1.Set(10, livegen.Text(/*line places.templ:24:16*/s.Choice.Fit/*line places_live.go:37:97*/))
+	t_qd1.Set(4, livegen.If(/*line places.templ:16:64*/s.Choice.Size == "s"/*line places_live.go:32:103*/, " checked"))
+	t_qd1.Set(5, livegen.If(/*line places.templ:17:64*/s.Choice.Size == "l"/*line places_live.go:33:103*/, " checked"))
+	t_qd1.Set(6, livegen.If(/*line places.templ:19:74*/s.Choice.Fit == "slim"/*line places_live.go:34:105*/, " checked"))
+	t_qd1.Set(7, livegen.If(/*line places.templ:20:75*/s.Choice.Fit == "loose"/*line places_live.go:35:106*/, " checked"))
+	t_qd1.Set(8, livegen.Text(/*line places.templ:22:18*/s.Choice.Shade/*line places_live.go:36:98*/))
+	t_qd1.Set(9, livegen.Text(/*line places.templ:23:17*/s.Choice.Size/*line places_live.go:37:97*/))
+	t_qd1.Set(10, livegen.Text(/*line places.templ:24:16*/s.Choice.Fit/*line places_live.go:38:97*/))
 	return t_qd1, nil
 }
 
@@ -48,17 +49,17 @@ var radioPlacesPageTreeStatics = [][]string{
 
 // DispatchTable maps event names of radioPlacesPage to the functions that
 // bind their values and call their methods.
-func (s *radioPlaces) DispatchTable() livegen.DispatchTable {
+func (p *places) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"Choice/places:Changed": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
-			if err_qd2 := form.Decode(&s.Choice, e_qd1); err_qd2 != nil {
+		"Changed?for=Choice": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+			if err_qd2 := form.Decode(p, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
-			if err_qd3 := form.Validate(&s.Choice); err_qd3 != nil {
+			if err_qd3 := form.Validate(p); err_qd3 != nil {
 				return err_qd3
 			}
-			return form.Update(&s.Choice, func() {
-				s.Choice.Changed(lv)
+			return form.Update(p, func() {
+				p.Changed(lv)
 			})
 		},
 	}

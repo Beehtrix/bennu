@@ -82,8 +82,11 @@ func (v *View) Event(tb testing.TB, handler func(lv bennu.Ctx)) bool {
 
 // render renders the page over a fresh templ context, after clearing recorded components.
 func (v *View) render() (*livegen.Tree, error) {
-	livectx.ResetTargets(v.lv)
+	livectx.ResetRender(v.lv)
 	t, err := v.page(v.lv.WithContext(templ.InitializeContext(v.lv)))
+	if err == nil {
+		err = livectx.RenderError(v.lv)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("render: %w", err)
 	}

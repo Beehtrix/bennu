@@ -42,7 +42,7 @@ test('devtools: an event for a missing component lists a warning', async ({ page
   await page.click('#bennu-devtools-badge');
   const warnings = page.locator('#bennu-devtools-warnings');
   await expect(warnings).toContainText('did not include');
-  await expect(warnings).toContainText('event=Items[999]/counter:Inc');
+  await expect(warnings).toContainText('event=Items[999]:Inc');
 });
 
 test('devtools: the warnings panel keeps the last 100 warnings', async ({ page }) => {
@@ -63,7 +63,7 @@ test('devtools: a panic opens the crash panel', async ({ page }) => {
   await page.click('#probe-boom');
   const crash = page.locator('#bennu-devtools-crash');
   await expect(crash).toContainText('boom');
-  await expect(crash).toContainText('devProbe:Boom');
+  await expect(crash).toContainText('Boom');
   await expect(crash).toContainText('devprobe.go');
 });
 

@@ -14,7 +14,7 @@ func (s handlerSlot) source() excerpt { return s.call.method }
 // set writes the event name's statement.
 //
 //	<button phx-click={ c.Set(345) }>set</button>    Set(lv bennu.Ctx, n int)
-//	root_qd2.Set(0, livegen.Text(livegen.On(lv, "C:Set", livegen.Method[func(bennu.Ctx, int)](c.Set))))
+//	root_qd2.Set(0, livegen.Text(livegen.On(lv, "Set", livegen.Method[func(bennu.Ctx, int)](c.Set))))
 //	                                        ^^  ^^^^^^^                 ^^^^^^^^^^^^^^^^^^^^  ^^^^^
 //	                                        lv  key                     sig                   the method, between its line directives
 func (s handlerSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }

@@ -20,13 +20,13 @@ test('counter: a click increments the count', async ({ page }) => {
   expect(resp.status()).toBe(200);
   await syncLV(page);
 
-  await page.click('#counter button[phx-click="counter:Inc"]');
+  await page.click('#counter button[phx-click="Inc"]');
   await syncLV(page);
   await expect(page.locator('#counter .count')).toHaveText('1');
 
   // Back to zero: the second diff exists only if the first render
   // became the baseline, so a stale baseline leaves the DOM at 1.
-  await page.click('#counter button[phx-click="counter:Dec"]');
+  await page.click('#counter button[phx-click="Dec"]');
   await syncLV(page);
   await expect(page.locator('#counter .count')).toHaveText('0');
 

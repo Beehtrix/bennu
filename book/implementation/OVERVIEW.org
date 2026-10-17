@@ -65,7 +65,7 @@ In both forms, the content describes the same state. The extra structure in
 the tree lets the server compare the count independently of the markup
 around it.
 
-Generation supplies an event dispatch table too. An entry for =counter:Inc=
+Generation supplies an event dispatch table too. An entry for =Inc=
 calls =Inc= on the counter state. The runtime uses that table as an interface;
 [[#code-generation-part][Code generation]] explains how the bennu CLI obtains the
 renderers and dispatch entries from the template and Go source.
@@ -131,7 +131,7 @@ for the next update.
 
 ** An event produces a difference
 
-A click on =+= makes the client send =counter:Inc=. The connection delivers
+A click on =+= makes the client send =Inc=. The connection delivers
 the event to the page process, and the interpreter performs the complete
 state-to-update sequence:
 

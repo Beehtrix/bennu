@@ -16,29 +16,30 @@ var _ = bennu_chores
 func choresPageTree(lv bennu.Ctx, s *chores) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(choresPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line chores.templ:8:23*/livegen.For(lv.WithID("New"), &s.New, _form.Sync)/*line chores_live.go:19:133*/))
-	t_qd1.Set(1, livegen.Text(livegen.On(lv.WithID("New"), "choreForm:Changed", livegen.Method[func(bennu.Ctx)](/*line chores.templ:8:44*/s.New.Changed/*line chores_live.go:20:179*/))))
-	t_qd1.Set(2, livegen.Text(livegen.On(lv.WithID("New"), "chores:Add", livegen.Method[func(bennu.Ctx)](/*line chores.templ:8:73*/s.Add/*line chores_live.go:21:164*/))))
-	t_qd1.Set(3, livegen.Text(/*line chores.templ:9:31*/s.New.Text("title")/*line chores_live.go:22:103*/))
-	t_qd1.Set(4, livegen.Text(/*line chores.templ:10:22*/s.New.Error("title")/*line chores_live.go:23:105*/))
-	t_qd1.Set(5, livegen.Text(livegen.On(lv, "chores:Reverse", livegen.Method[func(bennu.Ctx)](/*line chores.templ:12:35*/s.Reverse/*line chores_live.go:24:159*/))))
+	/*line chores.templ:7:7*/_lv_1 := lv.WithField("New")/*line chores_live.go:19:84*/
+	t_qd1.Set(0, livegen.Text(/*line chores.templ:8:23*/livegen.For(lv, &s.New, _form.Sync)/*line chores_live.go:20:119*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(_lv_1.Target(&s.New), "Changed?for=New", livegen.Method[func(bennu.Ctx)](/*line chores.templ:8:44*/s.New.Changed/*line chores_live.go:21:181*/))))
+	t_qd1.Set(2, livegen.Text(livegen.On(lv, "Add?for=New", livegen.Method[func(bennu.Ctx)](/*line chores.templ:8:73*/s.Add/*line chores_live.go:22:151*/))))
+	t_qd1.Set(3, livegen.Text(/*line chores.templ:9:31*/s.New.Text("title")/*line chores_live.go:23:103*/))
+	t_qd1.Set(4, livegen.Text(/*line chores.templ:10:22*/s.New.Error("title")/*line chores_live.go:24:105*/))
+	t_qd1.Set(5, livegen.Text(livegen.On(lv, "Reverse", livegen.Method[func(bennu.Ctx)](/*line chores.templ:12:35*/s.Reverse/*line chores_live.go:25:152*/))))
 	rows_qd3 := livegen.NewList(choresPageTreeStatics[1])
-	for/*line chores.templ:14:7*/_, t := range s.Items/*line chores_live.go:26:81*/{
+	for/*line chores.templ:14:7*/_, t := range s.Items/*line chores_live.go:27:81*/{
 		row_qd2 := livegen.NewRow(rows_qd3)
-		/*line chores.templ:15:14*/_key13_6 := t.ID/*line chores_live.go:28:75*/
-		/*line chores.templ:14:7*//* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key13_6))/*line chores_live.go:29:128*/
-		/*line chores.templ:14:7*//* row lv */ _lv_Items_Edit := _lv_Items.WithID("Edit")/*line chores_live.go:30:114*/
+		/*line chores.templ:15:14*/_key13_6 := t.ID/*line chores_live.go:29:75*/
+		/*line chores.templ:14:7*//* row lv */ _lv_2 := lv.WithField("Items").WithKey(_key13_6)/*line chores_live.go:30:120*/
+		/*line chores.templ:14:7*//* row lv */ _lv_3 := _lv_2.WithField("Edit")/*line chores_live.go:31:104*/
 		root_qd4 := livegen.NewRoot(choresPageTreeStatics[2])
-		root_qd4.Set(0, livegen.Text(/*line chores.templ:15:26*/"chore-"+t.ID/*line chores_live.go:32:102*/))
-		root_qd4.Set(1, livegen.Text(/*line chores.templ:16:27*/t.Title/*line chores_live.go:33:95*/))
-		root_qd4.Set(2, livegen.Text(/*line chores.templ:17:16*/"edit-"+t.ID/*line chores_live.go:34:101*/))
-		root_qd4.Set(3, livegen.Text(/*line chores.templ:17:39*/livegen.For(lv, &t.Edit, _form.Sync)/*line chores_live.go:35:125*/))
-		root_qd4.Set(4, livegen.Text(livegen.On(_lv_Items_Edit.Target(&t.Edit), "choreForm:Changed", livegen.Method[func(bennu.Ctx)](/*line chores.templ:17:61*/t.Edit.Changed/*line chores_live.go:36:199*/))))
-		root_qd4.Set(5, livegen.Text(livegen.On(_lv_Items.Target(t), "chore:Save", livegen.Method[func(bennu.Ctx)](/*line chores.templ:17:91*/t.Save/*line chores_live.go:37:173*/))))
-		root_qd4.Set(6, livegen.Text(/*line chores.templ:18:34*/t.Edit.Text("title")/*line chores_live.go:38:109*/))
-		root_qd4.Set(7, livegen.Text(/*line chores.templ:19:25*/t.Edit.Error("title")/*line chores_live.go:39:110*/))
-		root_qd4.Set(8, livegen.Text(livegen.On(lv, "chores:Delete", livegen.Method[func(bennu.Ctx, string)](/*line chores.templ:21:40*/s.Delete/*line chores_live.go:40:169*/))))
-		root_qd4.Set(9, livegen.Text(livegen.Arg[string](/*line chores.templ:21:49*/t.ID/*line chores_live.go:41:113*/)))
+		root_qd4.Set(0, livegen.Text(/*line chores.templ:15:26*/"chore-"+t.ID/*line chores_live.go:33:102*/))
+		root_qd4.Set(1, livegen.Text(/*line chores.templ:16:27*/t.Title/*line chores_live.go:34:95*/))
+		root_qd4.Set(2, livegen.Text(/*line chores.templ:17:16*/"edit-"+t.ID/*line chores_live.go:35:101*/))
+		root_qd4.Set(3, livegen.Text(/*line chores.templ:17:39*/livegen.For(lv, &t.Edit, _form.Sync)/*line chores_live.go:36:125*/))
+		root_qd4.Set(4, livegen.Text(livegen.On(_lv_3.Target(&t.Edit), "Changed?for=Edit", livegen.Method[func(bennu.Ctx)](/*line chores.templ:17:61*/t.Edit.Changed/*line chores_live.go:37:189*/))))
+		root_qd4.Set(5, livegen.Text(livegen.On(_lv_2.Target(t), "Save?for=Edit", livegen.Method[func(bennu.Ctx)](/*line chores.templ:17:91*/t.Save/*line chores_live.go:38:172*/))))
+		root_qd4.Set(6, livegen.Text(/*line chores.templ:18:34*/t.Edit.Text("title")/*line chores_live.go:39:109*/))
+		root_qd4.Set(7, livegen.Text(/*line chores.templ:19:25*/t.Edit.Error("title")/*line chores_live.go:40:110*/))
+		root_qd4.Set(8, livegen.Text(livegen.On(lv, "Delete", livegen.Method[func(bennu.Ctx, string)](/*line chores.templ:21:40*/s.Delete/*line chores_live.go:41:162*/))))
+		root_qd4.Set(9, livegen.Text(livegen.Arg[string](/*line chores.templ:21:49*/t.ID/*line chores_live.go:42:113*/)))
 		row_qd2.Set(0, root_qd4)
 		if err_qd5 := row_qd2.Add(_key13_6); err_qd5 != nil {
 			return nil, err_qd5
@@ -60,18 +61,7 @@ var choresPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (s *chores) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"New/choreForm:Changed": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
-			if err_qd2 := form.Decode(&s.New, e_qd1); err_qd2 != nil {
-				return err_qd2
-			}
-			if err_qd3 := form.Validate(&s.New); err_qd3 != nil {
-				return err_qd3
-			}
-			return form.Update(&s.New, func() {
-				s.New.Changed(lv)
-			})
-		},
-		"New/chores:Add": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Add?for=New": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&s.New, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -82,7 +72,7 @@ func (s *chores) DispatchTable() livegen.DispatchTable {
 				s.Add(lv)
 			})
 		},
-		"chores:Delete": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Delete": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			id_qd2, err_qd3 := livegen.Param[string](e_qd1, "id")
 			if err_qd3 != nil {
 				return err_qd3
@@ -90,7 +80,7 @@ func (s *chores) DispatchTable() livegen.DispatchTable {
 			s.Delete(lv, id_qd2)
 			return nil
 		},
-		"chores:Reverse": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Reverse": func(lv bennu.Ctx, _ livegen.Event) error {
 			s.Reverse(lv)
 			return nil
 		},
@@ -101,7 +91,7 @@ func (s *chores) DispatchTable() livegen.DispatchTable {
 // bind their values and call their methods.
 func (c *chore) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"chore:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Save?for=Edit": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&c.Edit, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -119,7 +109,18 @@ func (c *chore) DispatchTable() livegen.DispatchTable {
 // bind their values and call their methods.
 func (c *choreForm) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"choreForm:Changed": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Changed?for=Edit": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+			if err_qd2 := form.Decode(c, e_qd1); err_qd2 != nil {
+				return err_qd2
+			}
+			if err_qd3 := form.Validate(c); err_qd3 != nil {
+				return err_qd3
+			}
+			return form.Update(c, func() {
+				c.Changed(lv)
+			})
+		},
+		"Changed?for=New": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(c, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}

@@ -47,7 +47,7 @@
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }
   want: |-
-    "C:Inc": func(lv bennu.Ctx, _ livegen.Event) error {
+    "Inc": func(lv bennu.Ctx, _ livegen.Event) error {
 - name: |-
     a handler without lv
   state: |-
@@ -55,7 +55,7 @@
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Tick() }>hi</b> }
   want: |-
-    "C:Tick": func(lv bennu.Ctx, _ livegen.Event) error {
+    "Tick": func(lv bennu.Ctx, _ livegen.Event) error {
     			c.Tick()
 - name: |-
     a sugared call binds its value
@@ -113,7 +113,7 @@
   template: |-
     templ p(lv bennu.Ctx, c *C) { <div>@child(lv.WithID("Left"), &c.Left)</div> }
   want: |-
-    p.templ:5:43*/lv.WithID("#Left"), &c.Left/*line
+    p.templ:5:43*/lv.WithField("Left").WithID("Left"), &c.Left/*line
 - name: |-
     an expression is left to the compiler
   state: |-
@@ -129,7 +129,7 @@
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ c.Inc } }>hi</b> }
   want: |-
-    "C:Inc": func(lv bennu.Ctx, _ livegen.Event) error {
+    "Inc": func(lv bennu.Ctx, _ livegen.Event) error {
 - name: |-
     a value in a conditional attribute gets a witness
   state: |-

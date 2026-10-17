@@ -21,3 +21,21 @@ test('form value: a form field\'s method gets the form and the value', async ({ 
   // Then the page reads "Ada 5"
   await expect(page.locator('#top-saved')).toHaveText('Ada 5');
 });
+
+test('form value: a form in a component calls its field\'s method with the value', async ({ page }) => {
+  // When the user types "Grace" in the box's inner form and submits it
+  await page.fill('#inner input[name=name]', 'Grace');
+  await page.press('#inner input[name=name]', 'Enter');
+  await syncLV(page);
+  // Then the box reads "Grace 7"
+  await expect(page.locator('#inner-saved')).toHaveText('Grace 7');
+});
+
+test('form value: a form in a component calls the component\'s method', async ({ page }) => {
+  // When the user types "Lin" in the box's note form and submits it
+  await page.fill('#note input[name=name]', 'Lin');
+  await page.press('#note input[name=name]', 'Enter');
+  await syncLV(page);
+  // Then the box keeps "Lin"
+  await expect(page.locator('#kept')).toHaveText('Lin');
+});

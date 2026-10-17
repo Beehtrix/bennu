@@ -39,6 +39,7 @@ type panel struct{ Items []*item }
 // rows is the page state of /rows.
 type rows struct {
 	Items  []*item
+	Owned  []*item // the items again, under a key of their own
 	Panel  panel
 	Stats  stats
 	Limit  int
@@ -52,12 +53,14 @@ type stats struct{ Hits int }
 func (s *stats) Hit(lv bennu.Ctx) { s.Hits++ }
 
 func mountRows(bennu.Ctx) (*rows, error) {
+	items := []*item{
+		{ID: 1, Title: "a", Owner: &owner{Name: "ann"}},
+		{ID: 2, Title: "b", Hidden: true},
+		{ID: 3, Title: "c", Owner: &owner{Name: "cid"}},
+	}
 	return &rows{
-		Items: []*item{
-			{ID: 1, Title: "a", Owner: &owner{Name: "ann"}},
-			{ID: 2, Title: "b", Hidden: true},
-			{ID: 3, Title: "c", Owner: &owner{Name: "cid"}},
-		},
+		Items: items,
+		Owned: items,
 		Panel: panel{Items: []*item{{ID: 1, Title: "p"}}},
 		Limit: 1,
 	}, nil

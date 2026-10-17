@@ -9,4 +9,16 @@ templ formValuePage(lv bennu.Ctx, s *formValue) {
 		<input name="name" value={ s.Top.Name }/>
 	</form>
 	<p id="top-saved">{ s.Top.Saved }</p>
+	@stampBoxView(lv, &s.Box)
+}
+
+templ stampBoxView(lv bennu.Ctx, b *stampBox) {
+	<form id="inner" for={ b.Inner } phx-submit={ b.Inner.Submit(lv, 7) }>
+		<input name="name" value={ b.Inner.Name }/>
+	</form>
+	<p id="inner-saved">{ b.Inner.Saved }</p>
+	<form id="note" for={ b.Note } phx-submit={ b.Keep }>
+		<input name="name" value={ b.Note.Name }/>
+	</form>
+	<p id="kept">{ b.Kept }</p>
 }

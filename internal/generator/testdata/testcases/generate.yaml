@@ -92,25 +92,25 @@
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }
   want: |-
-    livegen.Text(livegen.On(lv, "C:Inc", livegen.Method[func(bennu.Ctx)](c.Inc)))
+    livegen.Text(livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](c.Inc)))
 - name: |-
     lv by another name
   template: |-
     templ p(l bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }
   want: |-
-    livegen.Text(livegen.On(l, "C:Inc", livegen.Method[func(bennu.Ctx)](c.Inc)))
+    livegen.Text(livegen.On(l, "Inc", livegen.Method[func(bennu.Ctx)](c.Inc)))
 - name: |-
     a sugared handler gets lv
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }
   want: |-
-    livegen.Text(livegen.On(lv, "C:Inc", livegen.Method[func(bennu.Ctx)](c.Inc)))
+    livegen.Text(livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](c.Inc)))
 - name: |-
     a component call gets the field's id
   template: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }
   want: |-
-    childTree(lv.WithID("Left"), &b.Left)
+    childTree(lv.WithField("Left"), &b.Left)
 - name: |-
     the dispatch table
   template: |-
@@ -122,11 +122,11 @@
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>a</b><b phx-click={ c.Dec }>b</b><b phx-click={ c.Inc }>c</b> }
   want: |-
-    "C:Dec": func(lv bennu.Ctx, _ livegen.Event) error {
+    "Dec": func(lv bennu.Ctx, _ livegen.Event) error {
     			c.Dec(lv)
     			return nil
     		},
-    		"C:Inc": func(
+    		"Inc": func(
 - name: |-
     an attribute expression opens a slot inside the quotes
   template: |-
@@ -305,7 +305,7 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }
   want: |-
-    child_qd2, err_qd3 := childTree(lv.WithID("#Left"), &b.Left)
+    child_qd2, err_qd3 := childTree(lv.WithField("Left").WithID("Left"), &b.Left)
     	if err_qd3 != nil {
     		return nil, err_qd3
     	}
@@ -315,43 +315,31 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left, "title")</div> }
   want: |-
-    childTree(lv.WithID("#Left"), &b.Left, "title")
+    childTree(lv.WithField("Left").WithID("Left"), &b.Left, "title")
 - name: |-
-    a state argument with a function literal
+    an argument with a function literal
   template: |-
-    templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), b.Pick(func() *C { return &b.Left }))</div> }
+    templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left, b.Pick(func() *C { return &b.Left }))</div> }
   want: |-
-    childTree(lv.WithID("#Left"), b.Pick(func() *C { return &b.Left }))
+    childTree(lv.WithField("Left"), &b.Left, b.Pick(func() *C { return &b.Left }))
 - name: |-
-    a method call as the state gets its text as the id
-  template: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }
-  want: |-
-    child_qd2, err_qd3 := childTree(lv.WithID("Cell()"), b.Cell())
-- name: |-
-    two method calls of one type get two ids
-  template: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.Cell())</div><div>@child(lv, b.Other())</div> }
-  want: |-
-    childTree(lv.WithID("Other()"), b.Other())
-- name: |-
-    one call twice gets a count
+    one call twice shares its id
   template: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left)</div><div>@child(lv, &b.Left)</div> }
   want: |-
-    childTree(lv.WithID("Left~2"), &b.Left)
+    child_qd4, err_qd5 := childTree(lv.WithField("Left"), &b.Left)
 - name: |-
     a nested field's path names the component
   template: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left.Inner)</div> }
   want: |-
-    childTree(lv.WithID("Left.Inner"), &b.Left.Inner)
+    childTree(lv.WithField("Left").WithField("Inner"), &b.Left.Inner)
 - name: |-
     a written id and a field's id side by side
   template: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Right)</div><div>@child(lv, &b.Left)</div> }
   want: |-
-    childTree(lv.WithID("Left"), &b.Left)
+    childTree(lv.WithField("Left"), &b.Left)
 - name: |-
     two templates on one state type share one table
   template: |-
@@ -361,54 +349,36 @@
     // bind their values and call their methods.
     func (c *C) DispatchTable() livegen.DispatchTable {
     	return livegen.DispatchTable{
-    		"C:Inc": func(lv bennu.Ctx, _ livegen.Event) error {
+    		"Inc": func(lv bennu.Ctx, _ livegen.Event) error {
     			c.Inc(lv)
     			return nil
     		},
-    		"C:Dec": func(lv bennu.Ctx, _ livegen.Event) error {
+    		"Dec": func(lv bennu.Ctx, _ livegen.Event) error {
     			c.Dec(lv)
 - name: |-
     a field in parentheses gets the field's id
   template: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &(b.Left))</div> }
   want: |-
-    childTree(lv.WithID("Left"), &(b.Left))
+    childTree(lv.WithField("Left"), &(b.Left))
 - name: |-
-    an id from an expression passes as written
+    an id from an expression qualifies the path
   template: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID(b.Name), &b.Left)</div> }
   want: |-
-    childTree(lv.WithID("#"+b.Name), &b.Left)
+    childTree(lv.WithField("Left").WithID(b.Name), &b.Left)
 - name: |-
     a call with children to a template of the file
   template: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left) { <i>y</i> }</div> }
   want: |-
-    childTree(lv.WithID("Left"), &b.Left)
-- name: |-
-    a state from a function call
-  template: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, pick(b))</div> }
-  want: |-
-    childTree(lv.WithID("@child"), pick(b))
-- name: |-
-    a state from a code block
-  template: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { {{ l := &b.Left }} <div>@child(lv, l)</div> }
-  want: |-
-    childTree(lv.WithID("@child"), l)
-- name: |-
-    a state from another parameter
-  template: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }
-  want: |-
-    childTree(lv.WithID("@child"), extra)
+    childTree(lv.WithField("Left"), &b.Left)
 - name: |-
     a template from another package keeps its package
   template: |-
     templ p(lv bennu.Ctx, b *B) { <div>@ui.Counter(lv, &b.UI)</div> }
   want: |-
-    ui.CounterTree(lv.WithID("UI"), &b.UI)
+    ui.CounterTree(lv.WithField("UI"), &b.UI)
 - name: |-
     a plain call renders the callee's markup
   template: |-

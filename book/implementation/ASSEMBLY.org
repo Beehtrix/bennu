@@ -59,23 +59,13 @@
 #+begin_src go :tangle internal/livectx/id_test.go :noweb yes :exports none
 <<component-id-test-imports>>
 
-<<TestPlusNestsTheRightID>>
-
-<<TestNewIDRejects>>
+<<TestParseIDRejects>>
 #+end_src
 
 #+begin_src go :tangle livegen/keys.go :noweb yes :exports none
 <<live-keys-imports>>
 
 <<live-keys>>
-
-<<live-row-id>>
-#+end_src
-
-#+begin_src go :tangle livegen/keys_test.go :noweb yes :exports none
-<<live-keys-test-imports>>
-
-<<TestRowIDEscapesEachKey>>
 #+end_src
 
 #+begin_src go :tangle e2e/support/hello.templ :noweb yes :exports none
@@ -429,13 +419,23 @@ package tree
 
 <<TestPathValue>>
 
-<<TestWithIDJoinsTheIDs>>
+<<TestWithIDQualifiesThePath>>
 
 <<TestWithIDKeepsSiblingsApart>>
 
-<<TestWithIDRejectsAnEmptyID>>
+<<TestWithinReplacesTheID>>
 
-<<TestWithIDRejectsASeparator>>
+<<TestWithIDEscapesTheID>>
+
+<<TestWithIDKeepsEveryIDApart>>
+
+<<TestWithIDEscapesControlsAndInvalidBytes>>
+
+<<TestWithFieldWritesThePath>>
+
+<<TestWithFieldKeepsEveryPathApart>>
+
+<<TestASiblingKeepsItsText>>
 
 <<TestNextStreamRefCountsPerPage>>
 #+end_src
@@ -527,11 +527,7 @@ package tree
 
 <<TestForWarnsWhenItCannotSync>>
 
-<<TestForDropsTheTypeArguments>>
-
-<<TestForGivesAnUnnamedTypeTheID>>
-
-<<TestForNamesTheFieldType>>
+<<TestForGivesTheID>>
 #+end_src
 
 #+begin_src go :tangle internal/interpreter/interpreter.go :noweb yes :exports none
@@ -753,7 +749,7 @@ package tree
 
 <<TestParamReadsWhatTheTreeRenders>>
 
-<<TestOnNamesTheReceiverType>>
+<<TestOnNamesTheMethod>>
 #+end_src
 
 #+begin_src go :tangle internal/interpreter/interpreter_test.go :noweb yes :exports none
@@ -1126,6 +1122,54 @@ package tree
 <<source-e2e-tests-form-value-spec-js>>
 
 <<form-value-spec>>
+#+end_src
+
+#+begin_src go :tangle e2e/support/escaped_ids.go :noweb yes :exports none
+<<source-e2e-support-escaped-ids-go>>
+
+<<escaped-ids-state>>
+#+end_src
+
+#+begin_src go :tangle e2e/support/escaped_ids.templ :noweb yes :exports none
+<<source-e2e-support-escaped-ids-templ>>
+
+<<escaped-ids-templ>>
+#+end_src
+
+#+begin_src go :tangle e2e/support/escaped_ids_test.go :noweb yes :exports none
+<<source-e2e-support-escaped-ids-test-go>>
+
+<<TestEscapedIDsTreeMatchesRender>>
+#+end_src
+
+#+begin_src js :tangle e2e/tests/escaped-ids.spec.js :noweb yes :exports none
+<<source-e2e-tests-escaped-ids-spec-js>>
+
+<<escaped-ids-spec>>
+#+end_src
+
+#+begin_src go :tangle e2e/support/paths.go :noweb yes :exports none
+<<source-e2e-support-paths-go>>
+
+<<paths-state>>
+#+end_src
+
+#+begin_src go :tangle e2e/support/paths.templ :noweb yes :exports none
+<<source-e2e-support-paths-templ>>
+
+<<paths-templ>>
+#+end_src
+
+#+begin_src go :tangle e2e/support/paths_test.go :noweb yes :exports none
+<<source-e2e-support-paths-test-go>>
+
+<<TestPathsTreeMatchesRender>>
+#+end_src
+
+#+begin_src js :tangle e2e/tests/paths.spec.js :noweb yes :exports none
+<<source-e2e-tests-paths-spec-js>>
+
+<<paths-spec>>
 #+end_src
 
 #+begin_src go :tangle internal/read/read.go :noweb yes :exports none

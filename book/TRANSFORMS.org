@@ -67,7 +67,7 @@ and gives every loop the check of its rows' keys.
 
 DRAFT: The checkbox transform and the radio transform run last. They add hidden inputs, which no earlier transform needs to see.
 
-DRAFT: The transforms insert calls to =livegen.NewKeys= and =livegen.RowID=, and templ's generator copies these calls into the file of the dead render. A template imports =bennu= alone, so =ApplyAll= ends with =importLivegen=, which adds the =livegen= import to a file that needs it. =importLivegen= writes the transformed file as templ's formatter would, and =templsrc.NamesLivegen= looks for the package's name followed by a dot. If the name occurs and =templsrc.Imports= finds no import of the package, =importLivegen= puts the import before the file's other Go blocks.
+DRAFT: The transforms insert calls to =livegen.NewKeys=, =livegen.On= and =livegen.For=, and templ's generator copies these calls into the file of the dead render. A template imports =bennu= alone, so =ApplyAll= ends with =importLivegen=, which adds the =livegen= import to a file that needs it. =importLivegen= writes the transformed file as templ's formatter would, and =templsrc.NamesLivegen= looks for the package's name followed by a dot. If the name occurs and =templsrc.Imports= finds no import of the package, =importLivegen= puts the import before the file's other Go blocks.
 
 =ApplyAll= receives the package's form structs along with its Go
 declarations, because the bennu CLI reads them once per package with
@@ -811,9 +811,9 @@ func TestRadioHiddenInput(t *testing.T) {
 :CUSTOM_ID: sugar
 :END:
 
-A live template binds a handler by naming the method alone: =phx-click={ c.Inc }=. Before anything reads the tree, the sugar transform wraps the method in a =livegen.On= call, using the template's first parameter as =lv=: =phx-click={ livegen.On(lv, c.Inc) }=. The =templ= generator also reads this rewritten tree, so the =templ= HTML renderer and the bennu CLI's tree renderer evaluate the same expressions.
+A live template binds a handler by naming the method alone: =phx-click={ c.Inc }=. Before anything reads the tree, the sugar transform wraps the method in a =livegen.On= call, using the template's first parameter as =lv=: =phx-click={ livegen.On(lv, "Inc", c.Inc) }=. The =templ= generator also reads this rewritten tree, so the =templ= HTML renderer and the bennu CLI's tree renderer evaluate the same expressions.
 
-The sugar leaves the =livegen.On= call incomplete. Before writing any file, the bennu CLI finds the method in the package and inserts its key between =lv= and the method: =livegen.On(lv, "C:Inc", c.Inc)=. Both the page and the dispatch table derive the event name from this single key.
+The sugar inserts the method's key between =lv= and the method: ="Inc"= in =livegen.On(lv, "Inc", c.Inc)=. For a form's change or submit event, it also includes the form field that the event decodes, as in ="Save?for=Profile"=. The bennu CLI reads the key from the call, giving the page and the dispatch table a single key from which to derive the event name.
 
 A handler on another receiver gets that receiver's own =lv=, and the
 render records the receiver for dispatch (see [[#receivers][A handler's receiver]]).
@@ -823,32 +823,13 @@ A handler attribute is a =phx-*= expression attribute other than
 
 The transform rejects expressions that call =On= from =bennu= or =livegen= and reports the attribute to use instead. For =phx-click={ bennu.On(lv, c.Inc) }=, it suggests =phx-click={ c.Inc }=. Like =For=, =On= belongs in generated code. The transform leaves every attribute unchanged in a template whose first parameter is not =bennu.Ctx=.
 
-A component call always writes =lv= itself, so =@cellPanel(lv, &b.Left)= is a
-live call in any file, package or module. A call without =lv= is a plain
-templ call, and its template can use no live features. A live call whose
-first argument is =lv= alone gets an id from its state argument: the argument's text
-after the state parameter and its dot, formatted by gofmt, without =&= and
-parentheses. So =&b.Left= gives =lv.WithID("Left")=, =&b.Left.Inner= gives
-=lv.WithID("Left.Inner")=, and =b.Cell()= gives =lv.WithID("Cell()")=. A
-field path joins the field names with dots, so two fields with the same last
-name get different ids, and a slash still separates a component from a
-component inside it. A state argument that is the state parameter itself, or
-starts elsewhere, gives =@= and the callee's name, =lv.WithID("@cell")=, and
-so does a text with a slash, a colon or a line break. When two calls of one
-template get the same id, the later ones get =~2=, =~3= and so on. So a
-nested component needs no =WithID= by hand, and two calls never share an id.
-An id written
-with =WithID= gets a =#= in front: =lv.WithID("Left")= becomes
-=lv.WithID("#Left")=, and an id from an expression, =lv.WithID(b.Key)=,
-becomes =lv.WithID("#" + b.Key)=. No derived id starts with =#=, so a
-written id never equals a derived one. The transform adds no =#= to an empty id,
-and the generator rejects an empty id.
+A live component call explicitly includes =lv=, so =@cellPanel(lv, &b.Left)= is live in any file, package or module. Without =lv=, the call is a plain templ call, and its template cannot use live features. Outside a loop, a live call whose first argument is only =lv= receives the state argument's path from the template's state parameter. The transform expresses that path as =With= calls on =lv= after the caller's id. =argPath= follows fields, parentheses, =&=, =*= and slicing from the state parameter. For example, =&b.Left= produces =lv.WithField("Left")=, =&b.Left.Inner= produces =lv.WithField("Left").WithField("Inner")=, and =b.Items[1:]= produces =lv.WithField("Items")=. Because these steps follow the caller's id, a call with =&b.Inner= inside the component at =Box= gives its component the id =Box.Inner=, just as a page call with =&s.Box.Inner= does. Passing the state parameter itself leaves =lv= unchanged: =@summary(lv, b)= uses its caller's id, either the page's empty id or =Box= inside the component at =Box=. Any other argument lacks a field path from the state parameter, so no id can name it and the transform rejects the call. These arguments include a method's result such as =b.Cell()=, which may return a different object on every call; a field of that result such as =&b.Box().Inner=; a position such as =&b.Items[0]= or =b.M["k"]=; a function's result such as =pick(b)=; a composite literal; another parameter; and a code block's variable. The error identifies the argument, as in =@child: pick(b) is not a field path from b, so no id can name it=. Calls on the same path share an id because they name the same state, and nested components need no hand-written =WithID=. A written =lv.WithID(x)= qualifies the state's path. The transform inserts the path before it, changing =@child(lv.WithID("Left"), &b.Right)= to =@child(lv.WithField("Right").WithID("Left"), &b.Right)=. =WithID= then adds =#= and the escaped id, producing a name such as =Right#Left=. Path steps escape =#=, so a written id cannot equal a path. A written id on a state without a path is rejected just as a lone =lv= would be. A literal id may hold any text, since =WithID= escapes it.
 
 A handler may also be written as a call. The transform drops a first
 argument that names the template's =lv=, so =c.Inc(lv)= and =c.Inc()= both
-become =livegen.On(lv, c.Inc)=. The arguments after =lv= fill the handler's
+become =livegen.On(lv, "Inc", c.Inc)=. The arguments after =lv= fill the handler's
 parameters after =lv=, in order: =c.Set(lv, 345)= becomes
-=livegen.On(lv, c.Set)=, and the element gains the attribute
+=livegen.On(lv, "Set", c.Set)=, and the element gains the attribute
 ~phx-value-n={ 345 }~, where =n= is the parameter's name in the method's
 declaration, from the scan of the package. The value stays in the template's
 markup, and the generator binds the value like any other =phx-value=
@@ -860,7 +841,7 @@ when a call has more values than the method has value parameters, and when
 the call's own attribute list already has a =phx-value= attribute for one
 of the values. A call inside a conditional attribute gets its values in
 that branch, after its handler: ~if c.On { phx-click={ c.Set(lv, 345) } }~
-becomes ~if c.On { phx-click={ livegen.On(lv, c.Set) } phx-value-n={ 345 } }~.
+becomes ~if c.On { phx-click={ livegen.On(lv, "Set", c.Set) } phx-value-n={ 345 } }~.
 A duplicate value in another list, such as the element's top-level list
 around the branch, is the bennu CLI's to reject through =newSourceElement=,
 because those lists may render together.
@@ -877,7 +858,7 @@ The second handler would otherwise receive the first call's value.
 The transform changes a sugared expression's text and keeps the expression's
 position, so a compile error inside the expression still points at the
 template's line, and the column shifts by the length of the inserted text,
-such as =livegen.On(lv, = for a handler or =.WithID("Left")= for a component
+such as =livegen.On(lv, "Inc",= for a handler or =.WithField("Left")= for a component
 call. A value from a
 call keeps the argument's own position.
 
@@ -896,70 +877,77 @@ when the transform needs a method's parameters, and the transformed template.
 #+caption: =TestSugar=
 | name                                              | state                                                            | template                                                                                                  | want                                                                                                             |
 |---------------------------------------------------+------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------|
-| a handler gains lv                                |                                                                  | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> }~                                             | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Inc) }>x</b> }~                                       |
-| lv by another name                                |                                                                  | ~templ p(l bennu.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> }~                                              | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(l bennu.Ctx, c *C) { <b phx-click={ livegen.On(l, c.Inc) }>x</b> }~                                         |
-| a handler on a form field gains lv                |                                                                  | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ s.MyForm.Validate }></form> }~                           | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, s *S) { <form phx-change={ livegen.On(lv, s.MyForm.Validate) }></form> }~                     |
+| a handler gains lv                                |                                                                  | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> }~                                             | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, "Inc", c.Inc) }>x</b> }~                                       |
+| lv by another name                                |                                                                  | ~templ p(l bennu.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> }~                                              | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(l bennu.Ctx, c *C) { <b phx-click={ livegen.On(l, "Inc", c.Inc) }>x</b> }~                                         |
+| a handler on a form field gains lv                |                                                                  | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ s.MyForm.Validate }></form> }~                           | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, s *S) { <form phx-change={ livegen.On(lv, "Validate?for=MyForm", s.MyForm.Validate) }></form> }~                     |
 | a phx-value attribute stays as written            |                                                                  | ~templ p(lv bennu.Ctx, c *C) { <b phx-value-n={ c.N }>x</b> }~                                             | ~templ p(lv bennu.Ctx, c *C) { <b phx-value-n={ c.N }>x</b> }~                                                    |
 | a template without lv stays as written            |                                                                  | ~templ p(c *C) { <b phx-click={ c.Inc }>x</b> }~                                                          | ~templ p(c *C) { <b phx-click={ c.Inc }>x</b> }~                                                                 |
 | a component call without lv stays a plain call    |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(&b.Left)</div> }~     | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(&b.Left)</div> }~     |
 | a call without arguments stays as written         |                                                                  | ~templ child(lv bennu.Ctx) { <b>x</b> } templ p(lv bennu.Ctx) { <div>@child()</div> }~                        | ~templ child(lv bennu.Ctx) { <b>x</b> } templ p(lv bennu.Ctx) { <div>@child()</div> }~                        |
-| a call with lv gets the field's id                |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~
-| a nested field names the component by its path   |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left.Inner)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left.Inner"), &b.Left.Inner)</div> }~
-| the path is the one the call writes               |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Base.Inner)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Base.Inner"), &b.Base.Inner)</div> }~
-| a field in parentheses names the component by its path |                                                            | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &(b.Left))</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &(b.Left))</div> }~ |
-| two fields with the same last name get two ids    |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left.Inner)</div><div>@child(lv, &b.Right.Inner)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left.Inner"), &b.Left.Inner)</div><div>@child(lv.WithID("Right.Inner"), &b.Right.Inner)</div> }~
-| a method call gives its text as the id            |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Cell()"), b.Cell())</div> }~        |
-| the state itself gives the callee's name          |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("@child"), b)</div> }~ |
-| an argument from elsewhere gives the callee's name |                                                                 | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, pick(b))</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("@child"), pick(b))</div> }~ |
-| an element of a slice gives its text              |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Items[0])</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Items[0]"), &b.Items[0])</div> }~ |
-| a repeated id gets a count                        |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left)</div><div>@child(lv, &b.Left)</div> }~ | =templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Left~2"), &b.Left)</div> }= |
-| a written id gets a # in front                    |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("#Left"), &b.Left)</div> }~
-| an empty written id stays as written              |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID(""), &b.Left)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID(""), &b.Left)</div> }~ |
-| an id from an expression gets a # in front        |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID(b.Key), &b.Left)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("#" + b.Key), &b.Left)</div> }~ |
-| a written id never equals the id of a field       |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Right)</div><div>@child(lv, &b.Left)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("#Left"), &b.Right)</div><div>@child(lv.WithID("Left"), &b.Left)</div> }~
-| a written id never equals the path of a field     |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left.Inner"), &b.Right)</div><div>@child(lv, &b.Left.Inner)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("#Left.Inner"), &b.Right)</div><div>@child(lv.WithID("Left.Inner"), &b.Left.Inner)</div> }~ |
+| a call with lv gets the field's id                |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left"), &b.Left)</div> }~
+| a nested field names the component by its path   |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left.Inner)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left").WithField("Inner"), &b.Left.Inner)</div> }~
+| the path is the one the call writes               |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Base.Inner)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Base").WithField("Inner"), &b.Base.Inner)</div> }~
+| a field in parentheses names the component by its path |                                                            | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &(b.Left))</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left"), &(b.Left))</div> }~ |
+| two fields with the same last name get two ids    |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left.Inner)</div><div>@child(lv, &b.Right.Inner)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left").WithField("Inner"), &b.Left.Inner)</div><div>@child(lv.WithField("Right").WithField("Inner"), &b.Right.Inner)</div> }~
+| the state itself keeps the caller's id          |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b)</div> }~ |
+| a slice of a field names the component by the field              |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.Items[1:])</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Items"), b.Items[1:])</div> }~ |
+| a repeated call shares its path                        |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left)</div><div>@child(lv, &b.Left)</div> }~ | =templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left"), &b.Left)</div><div>@child(lv.WithField("Left"), &b.Left)</div> }= |
+| a written id qualifies the state's path                    |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left").WithID("Left"), &b.Left)</div> }~
+| an empty written id follows the state's path              |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID(""), &b.Left)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left").WithID(""), &b.Left)</div> }~ |
+| an id from an expression qualifies the state's path        |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID(b.Key), &b.Left)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left").WithID(b.Key), &b.Left)</div> }~ |
+| a written id never equals the id of a field       |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Right)</div><div>@child(lv, &b.Left)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Right").WithID("Left"), &b.Right)</div><div>@child(lv.WithField("Left"), &b.Left)</div> }~
+| a written id never equals the path of a field     |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left.Inner"), &b.Right)</div><div>@child(lv, &b.Left.Inner)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Right").WithID("Left.Inner"), &b.Right)</div><div>@child(lv.WithField("Left").WithField("Inner"), &b.Left.Inner)</div> }~ |
 | a call of a template without lv stays as written    |                                                                  | ~templ plain(n int) { <b>x</b> } templ p(lv bennu.Ctx) { <div>@plain(1)</div> }~                           | ~templ plain(n int) { <b>x</b> } templ p(lv bennu.Ctx) { <div>@plain(1)</div> }~                                    |
-| a call of a template in another file gets the field's id |                                                           | ~templ p(lv bennu.Ctx, b *B) { <div>@other(lv, &b.Left)</div> }~                                        | ~templ p(lv bennu.Ctx, b *B) { <div>@other(lv.WithID("Left"), &b.Left)</div> }~                        |
-| a call with lv alone is the method                |                                                                  | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv) }>x</b> }~                                         | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Inc) }>x</b> }~                                       |
-| a call in a loop gets a row id | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n}~ | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor _, it := range b.Items {\n\t\t{{ _key3_5 := it.ID }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<li>@cell(lv.WithID(livegen.RowID("Items", _key3_5)), it)</li>\n\t}\n}~ |
-| a second loop over the collection | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n}~ | <<sugar-a-second-loop-over-the-collection-want>> |
+| a call of a template in another file gets the field's id |                                                           | ~templ p(lv bennu.Ctx, b *B) { <div>@other(lv, &b.Left)</div> }~                                        | ~templ p(lv bennu.Ctx, b *B) { <div>@other(lv.WithField("Left"), &b.Left)</div> }~                        |
+| a call with lv alone is the method                |                                                                  | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv) }>x</b> }~                                         | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, "Inc", c.Inc) }>x</b> }~                                       |
+| a call in a loop gets a row id | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n}~ | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor _, it := range b.Items {\n\t\t{{ _key3_5 := it.ID }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<li>@cell(lv.WithField("Items").WithKey(_key3_5), it)</li>\n\t}\n}~ |
+| a second loop over the collection shares its rows' path | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n}~ | <<sugar-a-second-loop-over-the-collection-want>> |
+| one key under two variable names | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n\tfor _, x := range b.Items {\n\t\t<li key={ x.ID }>@cell(lv, x)</li>\n\t}\n}~ | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\t{{ /* dead render only */ _keys6_5 := livegen.NewKeys() }}\n\tfor _, it := range b.Items {\n\t\t{{ _key3_5 := it.ID }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<li>@cell(lv.WithField("Items").WithKey(_key3_5), it)</li>\n\t}\n\tfor _, x := range b.Items {\n\t\t{{ _key6_5 := x.ID }}\n\t\t{{ /* dead render only */ if err := _keys6_5.Add(_key6_5); err != nil { return err } }}\n\t\t<li>@cell(lv.WithField("Items").WithKey(_key6_5), x)</li>\n\t}\n}~ |
+| a loop over part of the collection reads through to its field | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items[1:] {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n}~ | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor _, it := range b.Items[1:] {\n\t\t{{ _key3_5 := it.ID }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<li>@cell(lv.WithField("Items").WithKey(_key3_5), it)</li>\n\t}\n}~ |
+| nested loops chain the inner collection's field | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, r := range b.Rows {\n\t\t<div key={ r.ID }>\n\t\t\tfor _, c := range r.Cells {\n\t\t\t\t<i key={ c.ID }>@cell(lv, c)</i>\n\t\t\t}\n\t\t</div>\n\t}\n}~ | <<sugar-nested-loops-chain-the-inner-collections-field-want>> |
+| sibling inner loops keep their own fields | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, r := range b.Rows {\n\t\t<div key={ r.ID }>\n\t\t\tfor _, c := range r.Cells {\n\t\t\t\t<i key={ c.ID }>@cell(lv, c)</i>\n\t\t\t}\n\t\t\tfor _, o := range r.Others {\n\t\t\t\t<u key={ o.ID }>@cell(lv, o)</u>\n\t\t\t}\n\t\t</div>\n\t}\n}~ | <<sugar-sibling-inner-loops-keep-their-own-fields-want>> |
+| a loop over the state itself starts with its key | | ~templ p(lv bennu.Ctx, l *L) {\n\tfor _, it := range *l {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n}~ | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, l *L) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor _, it := range *l {\n\t\t{{ _key3_5 := it.ID }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<li>@cell(lv.WithKey(_key3_5), it)</li>\n\t}\n}~ |
+| two loops over the state itself share their rows' path | | ~templ p(lv bennu.Ctx, l *L) {\n\tfor _, it := range *l {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n\tfor _, it := range *l {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n}~ | <<sugar-two-loops-over-the-state-itself-share-their-rows-path-want>> |
+| two loops over an outer element share their rows' path | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor i := range b.Grid {\n\t\t<div key={ i }>\n\t\t\tfor _, c := range b.Grid[i] {\n\t\t\t\t<i key={ c.ID }>@cell(lv, c)</i>\n\t\t\t}\n\t\t\tfor _, c := range b.Grid[i] {\n\t\t\t\t<u key={ c.ID }>@cell(lv, c)</u>\n\t\t\t}\n\t\t</div>\n\t}\n}~ | <<sugar-two-loops-over-an-outer-element-share-their-rows-path-want>> |
+| a handler in a loop over the state inside a loop over part of another | ~type C struct{ ID int }; func (c *C) Inc(lv bennu.Ctx) {}; type R struct{ ID int }; type B struct{ Rows []*R; Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, r := range b.Rows[1:] {\n\t\t<div key={ r.ID }>\n\t\t\tfor _, it := range b.Items {\n\t\t\t\t<i key={ it.ID } phx-click={ it.Inc }>x</i>\n\t\t\t}\n\t\t</div>\n\t}\n}~ | <<sugar-a-handler-in-a-loop-over-the-state-inside-a-loop-over-part-of-another-want>> |
 | a handler on a field of the state records it | ~type S struct{}; func (s *S) Hit(lv bennu.Ctx) {}; type B struct{ Stats S }~ | ~templ p(lv bennu.Ctx, b *B) { <b phx-click={ b.Stats.Hit }>x</b> }~ | <<sugar-a-handler-on-a-field-of-the-state-records-it-want>> |
 | a second handler on the field reuses its lv | ~type S struct{}; func (s *S) Hit(lv bennu.Ctx) {}; func (s *S) Reset(lv bennu.Ctx) {}; type B struct{ Stats S }~ | ~templ p(lv bennu.Ctx, b *B) { <b phx-click={ b.Stats.Hit }>x</b><i phx-click={ b.Stats.Reset }>y</i> }~ | <<sugar-a-second-handler-on-the-field-reuses-its-lv-want>> |
 | a handler in a branch records in the branch | ~type S struct{}; func (s *S) Hit(lv bennu.Ctx) {}; type B struct{ On bool; Stats S }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tif b.On {\n\t\t<b phx-click={ b.Stats.Hit }>x</b>\n\t}\n\t<i phx-click={ b.Stats.Hit }>y</i>\n}~ | <<sugar-a-handler-in-a-branch-records-in-the-branch-want>> |
-| a pointer field records its value | ~type S struct{}; func (s *S) Hit(lv bennu.Ctx) {}; type B struct{ Stats *S }~ | ~templ p(lv bennu.Ctx, b *B) { <b phx-click={ b.Stats.Hit }>x</b> }~ | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, b *B) {\n\t{{ _lv_Stats := lv.WithID("Stats") }}\n\t<b phx-click={ livegen.On(_lv_Stats.Target(b.Stats), b.Stats.Hit) }>x</b>\n}~ |
+| a pointer field records its value | ~type S struct{}; func (s *S) Hit(lv bennu.Ctx) {}; type B struct{ Stats *S }~ | ~templ p(lv bennu.Ctx, b *B) { <b phx-click={ b.Stats.Hit }>x</b> }~ | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, b *B) {\n\t{{ _lv_1 := lv.WithField("Stats") }}\n\t<b phx-click={ livegen.On(_lv_1.Target(b.Stats), "Hit", b.Stats.Hit) }>x</b>\n}~ |
 | a handler on a loop's element | ~type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | <<sugar-a-handler-on-a-loops-element-want>> |
 | a handler on a field of the element | ~type O struct{}; func (o *O) Promote(lv bennu.Ctx) {}; type C struct{ ID int; Owner *O }; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Owner.Promote }>x</li>\n\t}\n}~ | <<sugar-a-handler-on-a-field-of-the-element-want>> |
 | a handler on the element takes a value | ~type C struct{ ID int }; func (c *C) Add(lv bennu.Ctx, n int) {}; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Add(2) }>x</li>\n\t}\n}~ | <<sugar-a-handler-on-the-element-takes-a-value-want>> |
-| a call with a field of the element gets the field's id | ~type C struct{ ID int; Counter D }; type D struct{}; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, &it.Counter)</li>\n\t}\n}~ | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor _, it := range b.Items {\n\t\t{{ _key3_5 := it.ID }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<li>@cell(lv.WithID(livegen.RowID("Items", _key3_5)).WithID("Counter"), &it.Counter)</li>\n\t}\n}~ |
-| a method named On gets the sugar | ~type C struct{}; func (c *C) On(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.On(1) }>x</b> }~ | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.On) } phx-value-n={ 1 }>x</b> }~ |
-| a call without arguments is the method            |                                                                  | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc() }>x</b> }~                                           | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Inc) }>x</b> }~                                       |
-| an argument becomes a phx-value attribute         | ~type C struct{}; func (c *C) Set(lv bennu.Ctx, n int) {}~        | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Set(lv, 345) }>x</b> }~                                    | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Set) } phx-value-n={ 345 }>x</b> }~                   |
-| an argument may be an expression                  | ~type C struct{ By int }; func (c *C) Inc(lv bennu.Ctx, by int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv, c.By) }>x</b> }~                                   | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Inc) } phx-value-by={ c.By }>x</b> }~                 |
-| two arguments name two parameters                 | ~type C struct{}; func (c *C) Move(lv bennu.Ctx, x, y int) {}~    | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Move(lv, 1, 2) }>x</b> }~                                  | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Move) } phx-value-x={ 1 } phx-value-y={ 2 }>x</b> }~  |
-| a handler without lv takes its values the same way    | ~type C struct{}; func (c *C) Set(n int) {}~                   | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Set(345) }>x</b> }~                                        | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Set) } phx-value-n={ 345 }>x</b> }~                   |
-| a handler on a form field takes a value           | ~type F struct{ form.Form }; func (f *F) Save(lv bennu.Ctx, n int) {}; type S struct{ MyForm F }~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-submit={ s.MyForm.Save(lv, 1) }></form> }~                          | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, s *S) { <form phx-submit={ livegen.On(lv, s.MyForm.Save) } phx-value-n={ 1 }></form> }~       |
-| a call in a conditional attribute gives its branch the value | ~type C struct{ On bool }; func (c *C) Set(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ c.Set(lv, 345) } } else { class="off" }>x</b> }~ | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ livegen.On(lv, c.Set) } phx-value-n={ 345 } } else { class="off" }>x</b> }~ |
-| a form's for gets its field's id, and so do its handlers | ~type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile } phx-submit={ s.Save }></form> }~ | ~import "github.com/bilus/bennu/livegen"\n\nimport _form "github.com/bilus/bennu/form"\n\ntempl p(lv bennu.Ctx, s *S) { <form for={ livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync) } phx-submit={ livegen.On(lv.WithID("Profile"), s.Save) }></form> }~ |
-| an input's value reads the form's text | ~type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile }><input name="age" value={ s.Profile.Age }/></form> }~ | ~import "github.com/bilus/bennu/livegen"\n\nimport _form "github.com/bilus/bennu/form"\n\ntempl p(lv bennu.Ctx, s *S) { <form for={ livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync) }><input name="age" value={ s.Profile.Text("age") }/></form> }~ |
+| a call with a field of the element gets the field's id | ~type C struct{ ID int; Counter D }; type D struct{}; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, &it.Counter)</li>\n\t}\n}~ | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor _, it := range b.Items {\n\t\t{{ _key3_5 := it.ID }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<li>@cell(lv.WithField("Items").WithKey(_key3_5).WithField("Counter"), &it.Counter)</li>\n\t}\n}~ |
+| a state field in a row gets its own path | ~type C struct{ ID int }; type B struct{ Items []*C; Total C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@child(lv, &b.Total)</li>\n\t}\n}~ | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor _, it := range b.Items {\n\t\t{{ _key3_5 := it.ID }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<li>@child(lv.WithField("Total"), &b.Total)</li>\n\t}\n}~ |
+| the state itself in a row keeps the caller's id | ~type C struct{ ID int }; type B struct{ Items []*C; Total C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@child(lv, b)</li>\n\t}\n}~ | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor _, it := range b.Items {\n\t\t{{ _key3_5 := it.ID }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<li>@child(lv, b)</li>\n\t}\n}~ |
+| a method named On gets the sugar | ~type C struct{}; func (c *C) On(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.On(1) }>x</b> }~ | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, "On", c.On) } phx-value-n={ 1 }>x</b> }~ |
+| a call without arguments is the method            |                                                                  | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc() }>x</b> }~                                           | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, "Inc", c.Inc) }>x</b> }~                                       |
+| an argument becomes a phx-value attribute         | ~type C struct{}; func (c *C) Set(lv bennu.Ctx, n int) {}~        | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Set(lv, 345) }>x</b> }~                                    | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, "Set", c.Set) } phx-value-n={ 345 }>x</b> }~                   |
+| an argument may be an expression                  | ~type C struct{ By int }; func (c *C) Inc(lv bennu.Ctx, by int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv, c.By) }>x</b> }~                                   | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, "Inc", c.Inc) } phx-value-by={ c.By }>x</b> }~                 |
+| two arguments name two parameters                 | ~type C struct{}; func (c *C) Move(lv bennu.Ctx, x, y int) {}~    | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Move(lv, 1, 2) }>x</b> }~                                  | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, "Move", c.Move) } phx-value-x={ 1 } phx-value-y={ 2 }>x</b> }~  |
+| a handler without lv takes its values the same way    | ~type C struct{}; func (c *C) Set(n int) {}~                   | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Set(345) }>x</b> }~                                        | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, "Set", c.Set) } phx-value-n={ 345 }>x</b> }~                   |
+| a handler on a form field takes a value           | ~type F struct{ form.Form }; func (f *F) Save(lv bennu.Ctx, n int) {}; type S struct{ MyForm F }~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-submit={ s.MyForm.Save(lv, 1) }></form> }~                          | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, s *S) {\n\t{{ _lv_1 := lv.WithField("MyForm") }}\n\t<form phx-submit={ livegen.On(_lv_1.Target(&s.MyForm), "Save?for=MyForm", s.MyForm.Save) } phx-value-n={ 1 }></form>\n}~ |
+| a call in a conditional attribute gives its branch the value | ~type C struct{ On bool }; func (c *C) Set(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ c.Set(lv, 345) } } else { class="off" }>x</b> }~ | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ livegen.On(lv, "Set", c.Set) } phx-value-n={ 345 } } else { class="off" }>x</b> }~ |
+| a form's for and its handlers keep lv | ~type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile } phx-submit={ s.Save }></form> }~ | ~import "github.com/bilus/bennu/livegen"\n\nimport _form "github.com/bilus/bennu/form"\n\ntempl p(lv bennu.Ctx, s *S) { <form for={ livegen.For(lv, &s.Profile, _form.Sync) } phx-submit={ livegen.On(lv, "Save?for=Profile", s.Save) }></form> }~ |
+| an input's value reads the form's text | ~type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile }><input name="age" value={ s.Profile.Age }/></form> }~ | ~import "github.com/bilus/bennu/livegen"\n\nimport _form "github.com/bilus/bennu/form"\n\ntempl p(lv bennu.Ctx, s *S) { <form for={ livegen.For(lv, &s.Profile, _form.Sync) }><input name="age" value={ s.Profile.Text("age") }/></form> }~ |
 | a radio's value stays as written | ~type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile }><input type="radio" name="age" value={ s.Profile.Age }/></form> }~ | <<sugar-a-radios-value-stays-as-written-want>> |
 | a row's form keeps the template's lv | ~type F struct{ form.Form; Title string `form:"title"` }; type R struct{ ID string; Edit F }; func (r *R) Save(lv bennu.Ctx) {}; type S struct{ Items []*R }~ | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form key={ r.ID } for={ r.Edit } phx-submit={ r.Save }><input name="title" value={ r.Edit.Title }/></form>\n\t}\n}~ | <<sugar-a-rows-form-keeps-the-templates-lv-want>> |
-| a file importing form as f keeps its import and gains _form | ~type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}~ | ~import f "github.com/bilus/bennu/form"\n\ntempl p(lv bennu.Ctx, s *S) { <form for={ s.Profile }></form> }~ | ~import "github.com/bilus/bennu/livegen"\n\nimport _form "github.com/bilus/bennu/form"\n\nimport f "github.com/bilus/bennu/form"\n\ntempl p(lv bennu.Ctx, s *S) { <form for={ livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync) }></form> }~ |
+| a file importing form as f keeps its import and gains _form | ~type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}~ | ~import f "github.com/bilus/bennu/form"\n\ntempl p(lv bennu.Ctx, s *S) { <form for={ s.Profile }></form> }~ | ~import "github.com/bilus/bennu/livegen"\n\nimport _form "github.com/bilus/bennu/form"\n\nimport f "github.com/bilus/bennu/form"\n\ntempl p(lv bennu.Ctx, s *S) { <form for={ livegen.For(lv, &s.Profile, _form.Sync) }></form> }~ |
 | a labels for stays as written | ~type S struct{ Name string }~ | ~templ p(lv bennu.Ctx, s *S) { <label for={ s.Name }>x</label> }~ | ~templ p(lv bennu.Ctx, s *S) { <label for={ s.Name }>x</label> }~ |
 
-The transform walks the file. The override for a template reads that
-template's =lv= and parameters, the override for an element rewrites the
-element's handler attributes, and the override for a component call gives a
-live call its id. The override for a loop keeps the loops around the walked
-node, since a call inside a =for= gets a row id from the keys of those loops
-(see [[file:GENERATION.org::#loops-components][Components in loops]]).
+After reading the file's imports, the transform desugars each template separately with =desugarTemplate=; no state passes between templates. A =templateWalk= holds the state for one template: its =lv= and parameters, the package, the form structs, its receivers, and the loops and forms surrounding the node being walked. The visitor walks the template's nodes. The element override rewrites handler attributes, while the component-call override assigns an id to a live call. The loop override tracks the loops surrounding the current node because a call inside a =for= gets its row id from those loops' keys (see [[file:GENERATION.org::#loops-components][Components in loops]]). After the walk, =desugarTemplate= declares the =lv= of the template's receivers at the top of the template.
 
 #+begin_src go :tangle internal/transform/sugar.go :exports none
 package transform
 
 import (
+	"errors"
 	"fmt"
+	"go/ast"
+	goparser "go/parser"
+	"go/token"
+	"go/types"
 	"slices"
-	"strconv"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
@@ -967,6 +955,7 @@ import (
 	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
+	"github.com/bilus/bennu/livegen"
 )
 #+end_src
 
@@ -979,89 +968,150 @@ func sugar(structs formstruct.Structs) Transform {
 		if err != nil {
 			return err
 		}
-		var current liveTemplate
-		var loops []*parser.ForExpression
-		var recv *receivers
-		v := visitor.New()
-		walkTemplate := v.HTMLTemplate
-		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
-			current = walkedTemplate(n, imports)
-			recv = newReceivers(current.lv)
-			if err := walkTemplate(n); err != nil {
-				return err
-			}
-			n.Children = slices.Insert(n.Children, 0, recv.declarations(current, nil, nil, n.Expression.Range)...)
-			return nil
-		}
-		v.IfExpression = func(n *parser.IfExpression) error {
-			for _, nodes := range branchesOf(n) {
-				if err := inScope(recv, *nodes, v); err != nil {
+		for _, n := range tf.Nodes {
+			if t, ok := n.(*parser.HTMLTemplate); ok {
+				if err := desugarTemplate(t, imports, pkg, structs); err != nil {
 					return err
 				}
 			}
-			return nil
 		}
-		v.SwitchExpression = func(n *parser.SwitchExpression) error {
-			for _, c := range n.Cases {
-				if err := inScope(recv, c.Children, v); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-		walkFor := v.ForExpression
-		v.ForExpression = func(n *parser.ForExpression) error {
-			loops = append(loops, n)
-			defer func() { loops = loops[:len(loops)-1] }()
-			recv.push()
-			err := walkFor(n)
-			recv.pop()
-			if err != nil {
+		return nil
+	})
+}
+
+// templateWalk holds one template's state across the walk of its nodes.
+type templateWalk struct {
+	t       liveTemplate
+	pkg     gosrc.Package
+	structs formstruct.Structs
+	recv    *receivers
+	loops   []*parser.ForExpression // the enclosing loops, innermost last
+	forms   []formScope             // the enclosing forms, innermost last
+}
+
+// desugarTemplate desugars one template's handlers, forms and live calls,
+// then declares its receivers' lv first:
+//
+//	templ p(lv bennu.Ctx, s *S) { <b phx-click={ s.Stats.Hit }>x</b> }
+//
+// gains {{ _lv_1 := lv.WithField("Stats") }} before the <b>.
+func desugarTemplate(n *parser.HTMLTemplate, imports []gosrc.Import, pkg gosrc.Package, structs formstruct.Structs) error {
+	w := &templateWalk{t: walkedTemplate(n, imports), pkg: pkg, structs: structs, recv: newReceivers()}
+	if err := n.Visit(w.visitor()); err != nil {
+		return err
+	}
+	decls, err := w.recv.declarations(w.t, nil, nil, n.Expression.Range)
+	if err != nil {
+		return err
+	}
+	n.Children = slices.Insert(n.Children, 0, decls...)
+	return nil
+}
+
+// visitor returns templ's walk with the template's overrides.
+func (w *templateWalk) visitor() *visitor.Visitor {
+	v := visitor.New()
+	// Each branch records its receivers in a scope of its own:
+	//
+	//	if s.On {
+	//		<b phx-click={ s.Stats.Hit }>x</b>   records &s.Stats
+	//	}
+	//	<i phx-click={ s.Stats.Hit }>y</i>      records &s.Stats again
+	v.IfExpression = func(n *parser.IfExpression) error {
+		for _, nodes := range branchesOf(n) {
+			if err := inScope(w.recv, *nodes, v); err != nil {
 				return err
 			}
-			return declareRowLvs(n, current, recv, loops)
 		}
-		var forms []formScope // the enclosing forms, innermost last
-		walkElement := v.Element
-		v.Element = func(n *parser.Element) error {
-			if current.lv == "" {
-				return walkElement(n)
-			}
-			lv := current.lv
-			form, isForm, err := desugarForm(n, current, pkg, structs, loops)
-			if err != nil {
+		return nil
+	}
+	// Each case records its receivers in a scope of its own, like an if's branch:
+	//
+	//	switch s.Tab {
+	//	case 1:
+	//		<b phx-click={ s.Stats.Hit }>x</b>
+	//	}
+	v.SwitchExpression = func(n *parser.SwitchExpression) error {
+		for _, c := range n.Cases {
+			if err := inScope(w.recv, c.Children, v); err != nil {
 				return err
 			}
-			if isForm {
-				lv = form.lv
-			}
-			if err := desugarHandlers(n, lv, current, pkg, recv, loops); err != nil {
-				return err
-			}
-			if len(forms) > 0 {
-				if err := desugarValue(n, forms[len(forms)-1]); err != nil {
-					return err
-				}
-			}
-			if isForm {
-				forms = append(forms, form)
-				defer func() { forms = forms[:len(forms)-1] }()
-			}
+		}
+		return nil
+	}
+	walkFor := v.ForExpression
+	// A row, with its receivers' lv declared before the keyed element:
+	//
+	//	for _, it := range s.Items {
+	//		<li key={ it.ID } phx-click={ it.Bump }>x</li>
+	//	}
+	//
+	// gains, before the <li>:
+	//
+	//	{{ /* row lv */ _lv_1 := lv.WithField("Items").WithKey(_key3_5) }}
+	v.ForExpression = func(n *parser.ForExpression) error {
+		w.loops = append(w.loops, n)
+		defer func() { w.loops = w.loops[:len(w.loops)-1] }()
+		w.recv.push()
+		err := walkFor(n)
+		w.recv.pop()
+		if err != nil {
+			return err
+		}
+		return declareRowLvs(n, w.t, w.recv, w.loops)
+	}
+	walkElement := v.Element
+	// An element's handlers, a form, and a text input in a form:
+	//
+	//	<b phx-click={ s.Inc }>x</b>                  phx-click={ livegen.On(lv, "Inc", s.Inc) }
+	//	<form for={ s.Profile }>                      for={ livegen.For(lv, &s.Profile, _form.Sync) }
+	//	<input name="age" value={ s.Profile.Age }/>   value={ s.Profile.Text("age") }
+	v.Element = func(n *parser.Element) error {
+		if w.t.lv == "" {
 			return walkElement(n)
 		}
-		walkCall := v.TemplElementExpression
-		v.TemplElementExpression = func(n *parser.TemplElementExpression) error {
-			switch {
-			case current.lv == "":
-			case len(loops) > 0:
-				n.Expression.Value = desugarRowID(n.Expression.Value, current, loops)
-			default:
-				n.Expression.Value = desugarWithID(n.Expression.Value, current)
-			}
-			return walkCall(n)
+		form, isForm, err := desugarForm(n, w.t, w.pkg, w.structs, w.loops)
+		if err != nil {
+			return err
 		}
-		return tf.Visit(v)
-	})
+		if err := desugarHandlers(n, fieldPath(form.field), w.t.lv, w.t, w.pkg, w.recv, w.loops); err != nil {
+			return err
+		}
+		if len(w.forms) > 0 {
+			if err := desugarValue(n, w.forms[len(w.forms)-1]); err != nil {
+				return err
+			}
+		}
+		if isForm {
+			w.forms = append(w.forms, form)
+			defer func() { w.forms = w.forms[:len(w.forms)-1] }()
+		}
+		return walkElement(n)
+	}
+	walkCall := v.TemplElementExpression
+	// A live call's lv, with its state's path, or with the row's path in a loop:
+	//
+	//	@cell(lv, &s.Left)       @cell(lv.WithField("Left"), &s.Left)
+	//	@cell(lv, &it.Counter)   @cell(lv.WithField("Items").WithKey(_key3_5).WithField("Counter"), &it.Counter)
+	v.TemplElementExpression = func(n *parser.TemplElementExpression) error {
+		switch {
+		case w.t.lv == "":
+		case len(w.loops) > 0:
+			value, err := desugarRowID(n.Expression.Value, w.t, w.loops)
+			if err != nil {
+				return err
+			}
+			n.Expression.Value = value
+		default:
+			value, err := desugarWithID(n.Expression.Value, w.t)
+			if err != nil {
+				return err
+			}
+			n.Expression.Value = value
+		}
+		return walkCall(n)
+	}
+	return v
 }
 
 // liveTemplate holds the walked template's lv name, parameters and given ids.
@@ -1069,19 +1119,19 @@ type liveTemplate struct {
 	lv       string
 	bennu    string // the file's name for the bennu package
 	params   []gosrc.Param
-	ids      map[string]int                   // each derived id so far, with its count
-	rowNames map[*parser.ForExpression]string // each loop's row name, once given
+	rowPaths map[*parser.ForExpression][]pathStep // each loop's row path, once given
+	keys     map[string]*parser.ForExpression     // each collection's first keyed loop
 }
 
 func newLiveTemplate(lv, bennu string, params []gosrc.Param) liveTemplate {
-	return liveTemplate{lv: lv, bennu: bennu, params: params, ids: map[string]int{}, rowNames: map[*parser.ForExpression]string{}}
+	return liveTemplate{lv: lv, bennu: bennu, params: params, rowPaths: map[*parser.ForExpression][]pathStep{}, keys: map[string]*parser.ForExpression{}}
 }
 
 // declareRowLvs inserts row context declarations before the keyed element.
 func declareRowLvs(f *parser.ForExpression, t liveTemplate, recv *receivers, loops []*parser.ForExpression) error {
-	decls := recv.declarations(t, f, loops, f.Expression.Range)
-	if len(decls) == 0 {
-		return nil
+	decls, err := recv.declarations(t, f, loops, f.Expression.Range)
+	if err != nil || len(decls) == 0 {
+		return err
 	}
 	at := 0
 	if keyed := keyedElement(f); keyed != nil {
@@ -1091,41 +1141,204 @@ func declareRowLvs(f *parser.ForExpression, t liveTemplate, recv *receivers, loo
 	return nil
 }
 
-// generateUniqueID returns a call's derived id, counting the template's repeats.
-func (t liveTemplate) generateUniqueID(callee, arg string) string {
-	id := "@" + callee
-	if len(t.params) > 1 {
-		p, err := gosrc.ParsePrimary(arg)
-		if err == nil && p.Name == t.params[1].Name && strings.HasPrefix(p.Rest, ".") && !strings.ContainsAny(p.Rest, "/:\n") {
-			id = p.Rest[1:]
-		}
+// rowPath returns the steps to loop k's element: its range's path, then its key.
+func (t liveTemplate) rowPath(k int, loops []*parser.ForExpression) ([]pathStep, error) {
+	if steps, ok := t.rowPaths[loops[k]]; ok {
+		return steps, nil
 	}
-	return t.unique(id)
+	header := loops[k].Expression.Value
+	loop, err := gosrc.ParseFor(header)
+	if err != nil {
+		return nil, fmt.Errorf("for %s: not a range over a collection, so no id can name its rows", header)
+	}
+	steps, err := t.rangePath(loop.Range, k, loops)
+	if errors.Is(err, errNoPath) {
+		return nil, fmt.Errorf("for %s: %s is not a field path from %s or from an outer loop's element, so no id can name its rows", header, loop.Range, t.stateName())
+	}
+	if err != nil {
+		return nil, err // an outer loop's rows have no path
+	}
+	if err := t.checkKey(loops[k], loop, staticText(steps)); err != nil {
+		return nil, err
+	}
+	steps = append(steps, newPathStep('[', KeyVar(loops[k])))
+	t.rowPaths[loops[k]] = steps
+	return steps, nil
 }
 
-// unique counts an id's uses in the template, marking a repeat with its count.
-func (t liveTemplate) unique(id string) string {
-	t.ids[id]++
-	if n := t.ids[id]; n > 1 {
-		return id + "~" + strconv.Itoa(n)
+// checkKey keeps one key per collection, so a row's id names one element.
+func (t liveTemplate) checkKey(f *parser.ForExpression, loop gosrc.For, collection string) error {
+	key, norm, ok := loopKey(f, loop)
+	if !ok {
+		return nil // a row without a key attribute
 	}
-	return id
+	if norm == indexKey && sliced(loop.Range) {
+		return fmt.Errorf("for %s: the key %s counts positions in %s, not in its collection, so key the rows by the element", f.Expression.Value, key, loop.Range)
+	}
+	first, seen := t.keys[collection]
+	if !seen {
+		t.keys[collection] = f
+		return nil
+	}
+	firstLoop, err := gosrc.ParseFor(first.Expression.Value)
+	if err != nil {
+		return err
+	}
+	if firstKey, firstNorm, _ := loopKey(first, firstLoop); firstNorm != norm {
+		return fmt.Errorf("for %s: the key %s differs from %s, the key of an earlier loop over the same collection; every loop over one collection takes one key, so a row's id names one element", f.Expression.Value, key, firstKey)
+	}
+	return nil
 }
 
-// rowName assigns each loop a collection-based name, counting repeats across loops.
-func (t liveTemplate) rowName(f *parser.ForExpression) string {
-	if name, ok := t.rowNames[f]; ok {
-		return name
+// indexKey and elementKey stand for the loop's index and element in a key's normal form.
+const (
+	indexKey   = "_index"
+	elementKey = "_element"
+)
+
+// loopKey returns the row's key, and its form with the loop's index and element renamed.
+func loopKey(f *parser.ForExpression, loop gosrc.For) (key, norm string, ok bool) {
+	el := keyedElement(f)
+	if el == nil {
+		return "", "", false
 	}
-	name := f.Expression.Value
-	if loop, err := gosrc.ParseFor(f.Expression.Value); err == nil {
-		name = loop.Range
-		if p, err := gosrc.ParsePrimary(loop.Range); err == nil && len(t.params) > 1 && p.Name == t.params[1].Name && strings.HasPrefix(p.Rest, ".") {
-			name = p.Rest[1:]
+	for _, a := range el.Attributes {
+		x, isExpr := a.(*parser.ExpressionAttribute)
+		if !isExpr || x.Key.String() != "key" {
+			continue
+		}
+		key = strings.TrimSpace(x.Expression.Value)
+		e, err := goparser.ParseExpr(key)
+		if err != nil {
+			return key, key, true
+		}
+		renameLoopVars(e, loop)
+		return key, types.ExprString(e), true
+	}
+	return "", "", false
+}
+
+// renameLoopVars renames the loop's index and element in a key, outside selected names.
+func renameLoopVars(e ast.Expr, loop gosrc.For) {
+	ast.Inspect(e, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok {
+			renameLoopVars(sel.X, loop)
+			return false // the selected name is no variable
+		}
+		if id, ok := n.(*ast.Ident); ok && id.Name != "_" {
+			switch id.Name {
+			case loop.Index:
+				id.Name = indexKey
+			case loop.Value:
+				id.Name = elementKey
+			}
+		}
+		return true
+	})
+}
+
+// sliced reports whether a range is a slice expression, through parentheses, & and *.
+func sliced(rangeOf string) bool {
+	e, err := goparser.ParseExpr(rangeOf)
+	for err == nil {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.StarExpr:
+			e = x.X
+		case *ast.UnaryExpr:
+			e = x.X
+		case *ast.SliceExpr:
+			return true
+		default:
+			return false
 		}
 	}
-	t.rowNames[f] = t.unique(name)
-	return t.rowNames[f]
+	return false
+}
+
+// rangePath returns the steps to a range's collection.
+func (t liveTemplate) rangePath(rangeOf string, k int, loops []*parser.ForExpression) ([]pathStep, error) {
+	e, err := goparser.ParseExpr(rangeOf)
+	if err != nil {
+		return nil, errNoPath
+	}
+	return t.exprPath(e, k, loops)
+}
+
+// argPath returns a state argument's field steps, none for the state itself, false for no path.
+func (t liveTemplate) argPath(arg string) ([]pathStep, bool) {
+	e, err := goparser.ParseExpr(arg)
+	if err != nil {
+		return nil, false
+	}
+	steps, err := t.exprPath(e, 0, nil)
+	if err != nil || slices.ContainsFunc(steps, func(s pathStep) bool { return s.mark == '(' }) {
+		return nil, false // a method's result may be another object on each call
+	}
+	return steps, true
+}
+
+// stateName returns the name of the template's state parameter, for a message.
+func (t liveTemplate) stateName() string {
+	if len(t.params) < 2 {
+		return "the template's state"
+	}
+	return t.params[1].Name
+}
+
+// errNoPath reports an expression without a path in the state.
+var errNoPath = errors.New("no path in the state")
+
+// exprPath reads an expression's steps through slices, parentheses, & and *.
+func (t liveTemplate) exprPath(e ast.Expr, k int, loops []*parser.ForExpression) ([]pathStep, error) {
+	switch e := e.(type) {
+	case *ast.ParenExpr:
+		return t.exprPath(e.X, k, loops)
+	case *ast.StarExpr:
+		return t.exprPath(e.X, k, loops)
+	case *ast.SliceExpr:
+		return t.exprPath(e.X, k, loops)
+	case *ast.UnaryExpr:
+		if e.Op == token.AND {
+			return t.exprPath(e.X, k, loops)
+		}
+	case *ast.SelectorExpr:
+		steps, err := t.exprPath(e.X, k, loops)
+		return append(steps, newPathStep('.', e.Sel.Name)), err
+	case *ast.CallExpr:
+		if sel, ok := e.Fun.(*ast.SelectorExpr); ok && len(e.Args) == 0 {
+			steps, err := t.exprPath(sel.X, k, loops)
+			return append(steps, newPathStep('(', sel.Sel.Name)), err
+		}
+	case *ast.IndexExpr:
+		if index, ok := e.Index.(*ast.Ident); ok {
+			for j := k - 1; j >= 0; j-- {
+				loop, err := gosrc.ParseFor(loops[j].Expression.Value)
+				if err == nil && loop.Index == index.Name && types.ExprString(e.X) == loop.Range {
+					steps, err := t.rowPath(j, loops)
+					return slices.Clone(steps), err // the outer row's element, by its index
+				}
+			}
+		}
+	case *ast.Ident:
+		if len(t.params) > 1 && e.Name == t.params[1].Name {
+			return nil, nil
+		}
+		for j := k - 1; j >= 0; j-- {
+			if loop, err := gosrc.ParseFor(loops[j].Expression.Value); err == nil && loop.Value == e.Name {
+				steps, err := t.rowPath(j, loops)
+				return slices.Clone(steps), err
+			}
+		}
+	}
+	return nil, errNoPath
+}
+
+// rowAt returns the lv of loop k's row, a chain of With calls.
+func (t liveTemplate) rowAt(k int, loops []*parser.ForExpression) (string, error) {
+	steps, err := t.rowPath(k, loops)
+	return withSteps(t.lv, steps), err
 }
 
 // usesTemplateParam reports whether a selector without & starts at a template parameter.
@@ -1182,9 +1395,9 @@ rejection when the branch and the call supply the same value.
 #+name: sugar-handlers
 #+begin_src go :tangle internal/transform/sugar.go
 // desugarHandlers rewrites the element's handler attributes to livegen.On calls with lv,
-// or with a recorded receiver's lv.
-func desugarHandlers(e *parser.Element, lv string, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) error {
-	attrs, err := desugarAttrs(e.Attributes, lv, t, pkg, recv, loops)
+// or with a recorded receiver's lv. form is the field the element's for names, or empty.
+func desugarHandlers(e *parser.Element, form, lv string, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) error {
+	attrs, err := desugarAttrs(e.Attributes, e.Name, form, lv, t, pkg, recv, loops)
 	if err != nil {
 		return err
 	}
@@ -1205,16 +1418,16 @@ func inScope(recv *receivers, nodes []parser.Node, v *visitor.Visitor) error {
 }
 
 // desugarAttrs rewrites the handler attributes of a list and of its conditional attributes.
-func desugarAttrs(list []parser.Attribute, lv string, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) ([]parser.Attribute, error) {
+func desugarAttrs(list []parser.Attribute, element, form, lv string, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) ([]parser.Attribute, error) {
 	var attrs []parser.Attribute
 	for _, a := range list {
 		attrs = append(attrs, a)
 		if c, ok := a.(*parser.ConditionalAttribute); ok {
-			then, err := desugarAttrsInScope(c.Then, lv, t, pkg, recv, loops)
+			then, err := desugarAttrsInScope(c.Then, element, form, lv, t, pkg, recv, loops)
 			if err != nil {
 				return nil, err
 			}
-			orElse, err := desugarAttrsInScope(c.Else, lv, t, pkg, recv, loops)
+			orElse, err := desugarAttrsInScope(c.Else, element, form, lv, t, pkg, recv, loops)
 			if err != nil {
 				return nil, err
 			}
@@ -1234,7 +1447,11 @@ func desugarAttrs(list []parser.Attribute, lv string, t liveTemplate, pkg gosrc.
 			if err != nil {
 				return nil, err
 			}
-			x.Expression.Value = desugarOnCall(on, x.Expression.Value)
+			key, err := handlerKey(element, x.Key.String(), x.Expression.Value, form)
+			if err != nil {
+				return nil, err
+			}
+			x.Expression.Value = desugarOnCall(on, key, x.Expression.Value)
 			continue
 		}
 		args := call.Args
@@ -1254,7 +1471,11 @@ func desugarAttrs(list []parser.Attribute, lv string, t liveTemplate, pkg gosrc.
 		if err != nil {
 			return nil, err
 		}
-		x.Expression.Value = desugarOnCall(on, call.Fun)
+		key, err := handlerKey(element, x.Key.String(), call.Fun, form)
+		if err != nil {
+			return nil, err
+		}
+		x.Expression.Value = desugarOnCall(on, key, call.Fun)
 		for _, v := range values {
 			attrs = append(attrs, v)
 		}
@@ -1263,10 +1484,10 @@ func desugarAttrs(list []parser.Attribute, lv string, t liveTemplate, pkg gosrc.
 }
 
 // desugarAttrsInScope rewrites an attribute branch in a separate receiver-recording scope.
-func desugarAttrsInScope(list []parser.Attribute, lv string, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) ([]parser.Attribute, error) {
+func desugarAttrsInScope(list []parser.Attribute, element, form, lv string, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) ([]parser.Attribute, error) {
 	recv.push()
 	defer recv.pop()
-	return desugarAttrs(list, lv, t, pkg, recv, loops)
+	return desugarAttrs(list, element, form, lv, t, pkg, recv, loops)
 }
 
 // handlerLv selects a recorded receiver's context for a handler's livegen.On call, or lv.
@@ -1357,10 +1578,56 @@ func hasAttribute(attrs []parser.Attribute, key string) bool {
 }
 #+end_src
 
-The rewrites write Go text, so the functions that build it are qudy
-templates, in =internal/transform/sugar_qudy.go=. Each one runs its output lines
-inside =qudyCapture= and returns their text. =go generate ./transform=
-compiles the file into =sugar_qudy_gen.go=, beside qudy's runtime file.
+Each handler's =livegen.On= call contains a key written by the sugar and read by the generator. =handlerKey= extracts the method's name from the handler's selector; it rejects handlers that are not methods because the key requires that name. =decodedField= selects the form field to decode, and =livegen.EntryKey= includes it in the key's =for= parameter. For a =<form>='s =phx-change= or =phx-submit= handler, this is the field named by the form's =for=, or otherwise the handler's own form field. Only a =<form>='s handlers decode: =phx-change= on an =<input>= sends that input alone, so decoding the whole form would treat the other inputs as absent. A =for= naming a field other than the handler's own form field is an error. =fieldPath= extracts the field from a selector, giving =Profile= for =s.Profile=.
+
+#+name: sugar-handler-key
+#+begin_src go :tangle internal/transform/sugar.go
+// handlerKey returns the key of a handler's method, with the form field its event decodes.
+//
+//	<b phx-click={ c.Inc }>                           Inc
+//	<form for={ s.Profile } phx-submit={ s.Save }>    Save?for=Profile
+//	<form phx-change={ s.MyForm.Validate }>           Validate?for=MyForm
+func handlerKey(element, attr, method, form string) (string, error) {
+	sel, err := gosrc.ParseSelector(method)
+	if err != nil || sel.Ptr {
+		return "", fmt.Errorf("%s: want a method of the template's state, of a form field in it, or of a loop's element", method)
+	}
+	field, err := decodedField(element, strings.TrimPrefix(attr, "phx-"), strings.Join(sel.Path[1:], "."), form)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", method, err)
+	}
+	return livegen.EntryKey(sel.Sel, field)
+}
+
+// decodedField returns the form field a handler's event decodes, or empty.
+//
+//	<form for={ s.Profile } phx-submit={ s.Save }>    Profile, from for
+//	<form phx-change={ s.MyForm.Validate }>           MyForm, the method's own field
+//	<button phx-click={ s.MyForm.Validate }>          empty, not a form's change or submit
+func decodedField(element, event, own, form string) (string, error) {
+	if element != "form" || (event != "change" && event != "submit") {
+		return "", nil
+	}
+	if form != "" && own != "" && own != form {
+		return "", fmt.Errorf("for names %s, but the handler is a method of %s", form, own)
+	}
+	if form != "" {
+		return form, nil
+	}
+	return own, nil
+}
+
+// fieldPath returns a selector's field after its receiver, Profile for s.Profile, or empty.
+func fieldPath(selector string) string {
+	sel, err := gosrc.ParseSelector(selector)
+	if err != nil {
+		return ""
+	}
+	return strings.Join(append(sel.Path[1:], sel.Sel), ".")
+}
+#+end_src
+
+The rewrites produce Go text through three functions that emit it line by line: =desugarOnCall=, =desugarForCall= and =desugarTextCall=. These functions are qudy templates in =internal/transform/sugar_qudy.go=. Each runs its output lines inside =qudyCapture= and returns the resulting text. Running =go generate ./internal/transform= compiles the file into =sugar_qudy_gen.go= alongside qudy's runtime file.
 
 #+begin_src go :tangle internal/transform/sugar_qudy.go
 //go:build qudy || generate
@@ -1369,21 +1636,17 @@ package transform
 
 //go:generate qudy -runtime -o sugar_qudy_gen.go sugar_qudy.go
 
-import (
-	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/bennu/internal/gosrc"
-	"github.com/bilus/bennu/internal/templsrc"
-)
+import "github.com/bilus/bennu/internal/templsrc"
 #+end_src
 
-=desugarOnCall= writes the =livegen.On= call for a method value.
+=desugarOnCall= writes the =livegen.On= call for a method value, with its key.
 
 #+name: sugar-on-call
 #+begin_src go :tangle internal/transform/sugar_qudy.go
-// desugarOnCall returns the livegen.On call for a method value.
-func desugarOnCall(lv, method string) string {
+// desugarOnCall returns the livegen.On call for a method value, with its key.
+func desugarOnCall(lv, key, method string) string {
 	return qudyCapture(func() {
-		//`~{templsrc.LivegenPkgName}.On(~lv, ~method)\
+		//`~{templsrc.LivegenPkgName}.On(~lv, ~"key, ~method)\
 	})
 }
 #+end_src
@@ -1451,31 +1714,9 @@ generator reads an untouched template as written.
 
 To recognize an =On= call, =isOnCall= compares the call's function with =On= under the file's name for =bennu= and under =livegen=. A state handler method named =On= therefore still receives the sugar, as in =c.On(1)=. The call's last argument is the method, which =onCallError= uses to report the attribute to write instead.
 
-=desugarWithID= gives a call with
-=lv= alone its id from =generateUniqueID=, and puts =#= in front of an id
-written with =WithID=, a literal or an expression. =generateUniqueID=
-reads the state argument through =gosrc.ParsePrimary=, and counts the ids of
-the template, so a repeated id gets its count.
+With a lone =lv= as the call's first argument, =desugarWithID= supplies the state argument's path. It leaves =lv= unchanged for the state itself and returns an error if the argument has no path. With a written =lv.WithID(x)=, it supplies the same path followed by =.WithID(x)=, preserving =x= exactly as written, whether it is a literal or an expression.
 
-=desugarRowID= gives a call with =lv= alone inside a =for= its row id.
-The name comes from the outermost loop's collection: =Items= for
-=range b.Items=. It is counted like a derived id and kept per loop, so
-every call and handler in one loop shares the name, while a second loop
-over the same collection gets =Items~2=. The id combines that name with
-the key variables, declared by the keys transform, down to the loop that
-supplies the state argument's element. =elementPath= identifies this loop
-from either its element variable, =it=, or the state's collection indexed
-by the loop's index variable, =b.Items[i]=. A field path after the element
-adds a further =WithID=: =@counter(lv, &it.Counter)= becomes
-=@counter(lv.WithID(livegen.RowID("Items", _key6_6)).WithID("Counter"), &it.Counter)=.
-At render time, =livegen.RowID= builds =Items[3]=, giving the component
-=Items[3]/Counter= in both renders. A handler on =it.Counter= shares
-that id (see [[#receivers][A handler's
-receiver]]). =@cell(lv, it)= keeps the bare row id, and any other argument
-gets the innermost row's id. The bennu CLI reads the same call in
-[[file:GENERATION.org::#loops-components][Components in loops]]. If the
-range does not start at the state, its text supplies the name, and
-the bennu CLI rejects a component call inside that loop.
+Inside a =for=, =desugarRowID= replaces a lone =lv= with a chain of =With= calls on =lv= that describes the row's path. =rowPath= derives the path from the loop's range and appends the key variable declared by the keys transform. For =range b.Items=, this produces =lv.WithField("Items").WithKey(_key3_5)=. Slicing preserves the elements, so =range b.Items[1:]= gives the same path: an element key such as =it.ID= identifies the same element in either loop. An index key instead counts positions within the slice, so =rowPath= rejects it. A range over a field of an outer loop's element extends that row's path, as in =Rows[1].Cells[7]=. A range over the outer element by its index, =b.Grid[i]=, refers to that element. Calls and handlers on a loop's element or its fields all share the loop's path. Each collection has one key across its loops, so a second loop over =Items= shares the first loop's path. =elementPath= identifies the loop that supplies the state argument's element, whether the argument uses the element variable, =it=, or indexes the state's collection with the loop's index variable, =b.Items[i]=. The bennu CLI accepts the call only if that loop is the innermost one. Each field after the element adds a =WithField= call to the chain, so =@counter(lv, &it.Counter)= becomes =@counter(lv.WithField("Items").WithKey(_key3_5).WithField("Counter"), &it.Counter)=. During rendering, this chain constructs =Items[3].Counter=, the component's id in both renders. A handler on =it.Counter= has the same id (see [[#receivers][A handler's receiver]]), while =@cell(lv, it)= uses the row path without further fields. If an argument names no loop's element, =desugarStatePath= supplies the state's own path: =@c(lv, &b.Total)= receives =lv.WithField("Total")=, and the state itself keeps =lv=. Any other argument is rejected, including a code block's variable, =&it.Tags[0]= or =it.Cell()=. [[file:GENERATION.org::#loops-components][Components in loops]] explains how the bennu CLI reads this same call. If a loop's rows need an id, a range without a path in the state is rejected.
 
 #+name: sugar-rules
 #+begin_src go :tangle internal/transform/sugar.go
@@ -1500,72 +1741,77 @@ func onCallError(key, expr string) error {
 }
 #+end_src
 
-=desugarWithID= and =desugarExplicitID= are qudy templates too, and each edits a call's
-first argument through =gosrc.EditCallArg=. =desugarWithID= puts a derived
-=lv.WithID= call in place of =lv=, and passes a written one to
-=desugarExplicitID=, which puts =#= in front of its id.
-=gosrc.ParseStringLiteral= tells a literal id from an expression.
+Both =desugarWithID= and =desugarRowID= edit a call's first argument with =gosrc.EditCallArg=. They belong in =sugar.go= because they emit no qudy lines. =desugarWithID= replaces a lone =lv= or a written =lv.WithID(x)= with the state argument's path, obtained from =desugarStatePath= and written by =withSteps=. For a written id, it appends =.WithID(x)=; =writtenID= reads the written call. The state itself keeps =lv= unchanged. An argument without a path produces an error that the transform returns. =desugarRowID= writes the row path from =rowAt= and then the field path after the element, expressing those fields as field steps with =fieldSteps= and =withSteps=. If the argument names no loop's element, it too calls =desugarStatePath=. A written =WithID= in a row is left unchanged for the bennu CLI to reject.
 
 #+name: sugar-ids
-#+begin_src go :tangle internal/transform/sugar_qudy.go
-// desugarWithID gives a live call its derived id, or marks the written one.
-func desugarWithID(expr string, t liveTemplate) string {
-	return gosrc.EditCallArg(expr, 0, func(call gosrc.Call, first string) string {
-		if first != t.lv {
-			return desugarExplicitID(first, t.lv)
-		}
-		if len(call.Args) < 2 {
+#+begin_src go :tangle internal/transform/sugar.go
+// desugarWithID gives a live call its state's path, qualified by a written WithID, or keeps lv for the state itself.
+func desugarWithID(expr string, t liveTemplate) (string, error) {
+	var err error
+	out := gosrc.EditCallArg(expr, 0, func(call gosrc.Call, first string) string {
+		qualifier, written := writtenID(first, t.lv)
+		if first != t.lv && !written || len(call.Args) < 2 {
 			return first
 		}
-		id := t.generateUniqueID(call.Fun, call.Args[1])
-		return qudyCapture(func() {
-			//`~{t.lv}.WithID(~"id)\
-		})
+		path, pathErr := desugarStatePath(call, t, t.stateName())
+		if pathErr != nil {
+			err = pathErr
+			return first
+		}
+		if written {
+			return path + ".WithID(" + qualifier + ")"
+		}
+		return path
 	})
+	return out, err
 }
 
-// desugarRowID rewrites a row call's context with its row id and any element field path.
-func desugarRowID(expr string, t liveTemplate, loops []*parser.ForExpression) string {
-	return gosrc.EditCallArg(expr, 0, func(call gosrc.Call, first string) string {
+// writtenID returns the argument of a written lv.WithID call.
+func writtenID(expr, lv string) (string, bool) {
+	call, err := gosrc.ParseCall(expr)
+	if err != nil || call.Fun != lv+".WithID" || len(call.Args) != 1 {
+		return "", false
+	}
+	return call.Args[0], true
+}
+
+// desugarRowID gives a row call its row's path and the element's field path, or the state's own path.
+func desugarRowID(expr string, t liveTemplate, loops []*parser.ForExpression) (string, error) {
+	var err error
+	out := gosrc.EditCallArg(expr, 0, func(call gosrc.Call, first string) string {
 		if first != t.lv {
-			return desugarExplicitID(first, t.lv)
+			return first // a written id, which the bennu CLI rejects in a row
 		}
-		row, path := loops[len(loops)-1], ""
+		row, path := len(loops)-1, ""
 		if len(call.Args) > 1 {
-			if k, fields, ok := t.elementPath(call.Args[1], loops); ok {
-				row, path = loops[k], fields
+			k, fields, ok := t.elementPath(call.Args[1], loops)
+			if !ok {
+				var path string
+				path, err = desugarStatePath(call, t, t.stateName()+" or from a loop's element")
+				return path
 			}
+			row, path = k, fields
 		}
-		rowID := t.rowIDCall(row, loops)
-		return qudyCapture(func() {
-			//`~{t.lv}.WithID(~rowID)\
-			if path != "" {
-				//`.WithID(~"path)\
-			}
-		})
+		at, rowErr := t.rowAt(row, loops)
+		if rowErr != nil {
+			err = rowErr
+			return first
+		}
+		return withSteps(at, fieldSteps(path))
 	})
+	return out, err
 }
 
-// desugarExplicitID puts # in front of an lv.WithID call's id, literal or not.
-func desugarExplicitID(expr, lv string) string {
-	return gosrc.EditCallArg(expr, 0, func(call gosrc.Call, arg string) string {
-		if call.Fun != lv+".WithID" || len(call.Args) != 1 {
-			return arg
-		}
-		id, err := gosrc.ParseStringLiteral(arg)
-		isStringLiteral := err == nil
-		if isStringLiteral && id == "" {
-			return arg
-		}
-		return qudyCapture(func() {
-			if isStringLiteral {
-				hashed := "#" + id
-				//`~"hashed\
-			} else {
-				//`"##" + ~arg\
-			}
-		})
-	})
+// desugarStatePath writes a call's lv with its state's own path, or keeps lv for the state itself.
+func desugarStatePath(call gosrc.Call, t liveTemplate, from string) (string, error) {
+	steps, ok := t.argPath(call.Args[1])
+	if !ok {
+		return t.lv, fmt.Errorf("@%s: %s is not a field path from %s, so no id can name it", call.Fun, call.Args[1], from)
+	}
+	if len(steps) == 0 {
+		return t.lv, nil // the caller's own state, under the caller's id
+	}
+	return withSteps(t.lv, steps), nil
 }
 #+end_src
 
@@ -1591,12 +1837,12 @@ templ p(lv bennu.Ctx, b *B) {
 	for _, it := range b.Items {
 		{{ _key3_5 := it.ID }}
 		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
-		<li>@cell(lv.WithID(livegen.RowID("Items", _key3_5)), it)</li>
+		<li>@cell(lv.WithField("Items").WithKey(_key3_5), it)</li>
 	}
 	for _, it := range b.Items {
 		{{ _key6_5 := it.ID }}
 		{{ /* dead render only */ if err := _keys6_5.Add(_key6_5); err != nil { return err } }}
-		<li>@cell(lv.WithID(livegen.RowID("Items~2", _key6_5)), it)</li>
+		<li>@cell(lv.WithField("Items").WithKey(_key6_5), it)</li>
 	}
 }
 #+end_src
@@ -1606,8 +1852,8 @@ templ p(lv bennu.Ctx, b *B) {
 import "github.com/bilus/bennu/livegen"
 
 templ p(lv bennu.Ctx, b *B) {
-	{{ _lv_Stats := lv.WithID("Stats") }}
-	<b phx-click={ livegen.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>x</b>
+	{{ _lv_1 := lv.WithField("Stats") }}
+	<b phx-click={ livegen.On(_lv_1.Target(&b.Stats), "Hit", b.Stats.Hit) }>x</b>
 }
 #+end_src
 
@@ -1616,8 +1862,8 @@ templ p(lv bennu.Ctx, b *B) {
 import "github.com/bilus/bennu/livegen"
 
 templ p(lv bennu.Ctx, b *B) {
-	{{ _lv_Stats := lv.WithID("Stats") }}
-	<b phx-click={ livegen.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>x</b><i phx-click={ livegen.On(_lv_Stats, b.Stats.Reset) }>y</i>
+	{{ _lv_1 := lv.WithField("Stats") }}
+	<b phx-click={ livegen.On(_lv_1.Target(&b.Stats), "Hit", b.Stats.Hit) }>x</b><i phx-click={ livegen.On(_lv_1, "Reset", b.Stats.Reset) }>y</i>
 }
 #+end_src
 
@@ -1626,11 +1872,11 @@ templ p(lv bennu.Ctx, b *B) {
 import "github.com/bilus/bennu/livegen"
 
 templ p(lv bennu.Ctx, b *B) {
-	{{ _lv_Stats := lv.WithID("Stats") }}
+	{{ _lv_1 := lv.WithField("Stats") }}
 	if b.On {
-		<b phx-click={ livegen.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>x</b>
+		<b phx-click={ livegen.On(_lv_1.Target(&b.Stats), "Hit", b.Stats.Hit) }>x</b>
 	}
-	<i phx-click={ livegen.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>y</i>
+	<i phx-click={ livegen.On(_lv_1.Target(&b.Stats), "Hit", b.Stats.Hit) }>y</i>
 }
 #+end_src
 
@@ -1643,8 +1889,8 @@ templ p(lv bennu.Ctx, b *B) {
 	for _, it := range b.Items {
 		{{ _key3_5 := it.ID }}
 		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
-		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
-		<li phx-click={ livegen.On(_lv_Items.Target(it), it.Bump) }>x</li>
+		{{ /* row lv */ _lv_1 := lv.WithField("Items").WithKey(_key3_5) }}
+		<li phx-click={ livegen.On(_lv_1.Target(it), "Bump", it.Bump) }>x</li>
 	}
 }
 #+end_src
@@ -1658,9 +1904,9 @@ templ p(lv bennu.Ctx, b *B) {
 	for _, it := range b.Items {
 		{{ _key3_5 := it.ID }}
 		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
-		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
-		{{ /* row lv */ _lv_Items_Owner := _lv_Items.WithID("Owner") }}
-		<li phx-click={ livegen.On(_lv_Items_Owner.Target(it.Owner), it.Owner.Promote) }>x</li>
+		{{ /* row lv */ _lv_1 := lv.WithField("Items").WithKey(_key3_5) }}
+		{{ /* row lv */ _lv_2 := _lv_1.WithField("Owner") }}
+		<li phx-click={ livegen.On(_lv_2.Target(it.Owner), "Promote", it.Owner.Promote) }>x</li>
 	}
 }
 #+end_src
@@ -1672,7 +1918,7 @@ import "github.com/bilus/bennu/livegen"
 import _form "github.com/bilus/bennu/form"
 
 templ p(lv bennu.Ctx, s *S) {
-	<form for={ livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync) }><input type="hidden" name="age" value=""/><input type="radio" name="age" value={ s.Profile.Age }/></form>
+	<form for={ livegen.For(lv, &s.Profile, _form.Sync) }><input type="hidden" name="age" value=""/><input type="radio" name="age" value={ s.Profile.Age }/></form>
 }
 #+end_src
 
@@ -1687,8 +1933,8 @@ templ p(lv bennu.Ctx, s *S) {
 	for _, r := range s.Items {
 		{{ _key3_5 := r.ID }}
 		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
-		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
-		<form for={ livegen.For(lv, &r.Edit, _form.Sync) } phx-submit={ livegen.On(_lv_Items.Target(r), r.Save) }><input name="title" value={ r.Edit.Text("title") }/></form>
+		{{ /* row lv */ _lv_1 := lv.WithField("Items").WithKey(_key3_5) }}
+		<form for={ livegen.For(lv, &r.Edit, _form.Sync) } phx-submit={ livegen.On(_lv_1.Target(r), "Save?for=Edit", r.Save) }><input name="title" value={ r.Edit.Text("title") }/></form>
 	}
 }
 #+end_src
@@ -1702,8 +1948,125 @@ templ p(lv bennu.Ctx, b *B) {
 	for _, it := range b.Items {
 		{{ _key3_5 := it.ID }}
 		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
-		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
-		<li phx-click={ livegen.On(_lv_Items.Target(it), it.Add) } phx-value-n={ 2 }>x</li>
+		{{ /* row lv */ _lv_1 := lv.WithField("Items").WithKey(_key3_5) }}
+		<li phx-click={ livegen.On(_lv_1.Target(it), "Add", it.Add) } phx-value-n={ 2 }>x</li>
+	}
+}
+#+end_src
+
+#+name: sugar-two-loops-over-the-state-itself-share-their-rows-path-want
+#+begin_src go -i :exports none
+import "github.com/bilus/bennu/livegen"
+
+templ p(lv bennu.Ctx, l *L) {
+	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
+	{{ /* dead render only */ _keys6_5 := livegen.NewKeys() }}
+	for _, it := range *l {
+		{{ _key3_5 := it.ID }}
+		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+		<li>@cell(lv.WithKey(_key3_5), it)</li>
+	}
+	for _, it := range *l {
+		{{ _key6_5 := it.ID }}
+		{{ /* dead render only */ if err := _keys6_5.Add(_key6_5); err != nil { return err } }}
+		<li>@cell(lv.WithKey(_key6_5), it)</li>
+	}
+}
+#+end_src
+
+#+name: sugar-two-loops-over-an-outer-element-share-their-rows-path-want
+#+begin_src go -i :exports none
+import "github.com/bilus/bennu/livegen"
+
+templ p(lv bennu.Ctx, b *B) {
+	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
+	for i := range b.Grid {
+		{{ _key3_5 := i }}
+		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+		<div>
+			{{ /* dead render only */ _keys5_7 := livegen.NewKeys() }}
+			{{ /* dead render only */ _keys8_7 := livegen.NewKeys() }}
+			for _, c := range b.Grid[i] {
+				{{ _key5_7 := c.ID }}
+				{{ /* dead render only */ if err := _keys5_7.Add(_key5_7); err != nil { return err } }}
+				<i>@cell(lv.WithField("Grid").WithKey(_key3_5).WithKey(_key5_7), c)</i>
+			}
+			for _, c := range b.Grid[i] {
+				{{ _key8_7 := c.ID }}
+				{{ /* dead render only */ if err := _keys8_7.Add(_key8_7); err != nil { return err } }}
+				<u>@cell(lv.WithField("Grid").WithKey(_key3_5).WithKey(_key8_7), c)</u>
+			}
+		</div>
+	}
+}
+#+end_src
+
+#+name: sugar-nested-loops-chain-the-inner-collections-field-want
+#+begin_src go -i :exports none
+import "github.com/bilus/bennu/livegen"
+
+templ p(lv bennu.Ctx, b *B) {
+	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
+	for _, r := range b.Rows {
+		{{ _key3_5 := r.ID }}
+		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+		<div>
+			{{ /* dead render only */ _keys5_7 := livegen.NewKeys() }}
+			for _, c := range r.Cells {
+				{{ _key5_7 := c.ID }}
+				{{ /* dead render only */ if err := _keys5_7.Add(_key5_7); err != nil { return err } }}
+				<i>@cell(lv.WithField("Rows").WithKey(_key3_5).WithField("Cells").WithKey(_key5_7), c)</i>
+			}
+		</div>
+	}
+}
+#+end_src
+
+#+name: sugar-sibling-inner-loops-keep-their-own-fields-want
+#+begin_src go -i :exports none
+import "github.com/bilus/bennu/livegen"
+
+templ p(lv bennu.Ctx, b *B) {
+	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
+	for _, r := range b.Rows {
+		{{ _key3_5 := r.ID }}
+		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+		<div>
+			{{ /* dead render only */ _keys5_7 := livegen.NewKeys() }}
+			{{ /* dead render only */ _keys8_7 := livegen.NewKeys() }}
+			for _, c := range r.Cells {
+				{{ _key5_7 := c.ID }}
+				{{ /* dead render only */ if err := _keys5_7.Add(_key5_7); err != nil { return err } }}
+				<i>@cell(lv.WithField("Rows").WithKey(_key3_5).WithField("Cells").WithKey(_key5_7), c)</i>
+			}
+			for _, o := range r.Others {
+				{{ _key8_7 := o.ID }}
+				{{ /* dead render only */ if err := _keys8_7.Add(_key8_7); err != nil { return err } }}
+				<u>@cell(lv.WithField("Rows").WithKey(_key3_5).WithField("Others").WithKey(_key8_7), o)</u>
+			}
+		</div>
+	}
+}
+#+end_src
+
+#+name: sugar-a-handler-in-a-loop-over-the-state-inside-a-loop-over-part-of-another-want
+#+begin_src go -i :exports none
+import "github.com/bilus/bennu/livegen"
+
+templ p(lv bennu.Ctx, b *B) {
+	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
+	for _, r := range b.Rows[1:] {
+		{{ _key3_5 := r.ID }}
+		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+		<div>
+			{{ /* dead render only */ _keys5_7 := livegen.NewKeys() }}
+			for _, it := range b.Items {
+				{{ _key5_7 := it.ID }}
+				{{ /* dead render only */ if err := _keys5_7.Add(_key5_7); err != nil { return err } }}
+				{{ /* row lv */ _lv_1 := lv.WithField("Items").WithKey(_key5_7) }}
+				<i phx-click={ livegen.On(_lv_1.Target(it), "Inc", it.Inc) }>x</i>
+			}
+		</div>
 	}
 }
 #+end_src
@@ -1747,6 +2110,23 @@ error message.
 | a hand-written bennu.For names the field to write | ~type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Profile) } phx-submit={ s.Save }><input name="age"/></form> }~ | reference an object with embedded form.Form, for={ s.Profile } |
 | a hand-written bennu.On names the attribute to write | | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) }>x</b> }~ | On belongs to generated code, so write phx-click={ c.Inc } |
 | a hand-written livegen.On names the attribute to write | | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Inc) }>x</b> }~ | On belongs to generated code, so write phx-click={ c.Inc } |
+| a method's result as a component's state | | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~ | b.Cell() is not a field path from b |
+| a field of a method's result as a component's state | | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Box().Inner)</div> }~ | &b.Box().Inner is not a field path from b |
+| a slice element as a component's state | | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Items[0])</div> }~ | &b.Items[0] is not a field path from b |
+| a map element as a component's state | | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.M["k"])</div> }~ | b.M["k"] is not a field path from b |
+| a function's result as a component's state | | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv, pick(b))</div> }~ | pick(b) is not a field path from b |
+| a composite literal as a component's state | | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &C{})</div> }~ | &C{} is not a field path from b |
+| another parameter as a component's state | | ~templ p(lv bennu.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }~ | extra is not a field path from b |
+| a code block's variable as a component's state | | ~templ p(lv bennu.Ctx, b *B) { {{ l := &b.Left }} <div>@child(lv, l)</div> }~ | l is not a field path from b |
+| a code block's variable as a row component's state | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ c := it }}\n\t\t<li key={ it.ID }>@child(lv, c)</li>\n\t}\n}~ | c is not a field path from b or from a loop's element |
+| a method's result on a row's element | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@child(lv, it.Cell())</li>\n\t}\n}~ | it.Cell() is not a field path from b or from a loop's element |
+| a position in a row's element | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@child(lv, &it.Tags[0])</li>\n\t}\n}~ | &it.Tags[0] is not a field path from b or from a loop's element |
+| a function's result in a row | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@child(lv, pick(it))</li>\n\t}\n}~ | pick(it) is not a field path from b or from a loop's element |
+| a component in the rows of another parameter | | ~templ p(lv bennu.Ctx, b *B, xs []*C) {\n\tfor _, it := range xs {\n\t\t<li key={ it.ID }>@child(lv, it)</li>\n\t}\n}~ | xs is not a field path from b |
+| a component in the rows of a function's result | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range pick(b) {\n\t\t<li key={ it.ID }>@child(lv, it)</li>\n\t}\n}~ | pick(b) is not a field path from b |
+| two loops over one collection with two keys | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n\tfor _, it := range b.Items {\n\t\t<li key={ it.Name }>@cell(lv, it)</li>\n\t}\n}~ | the key it.Name differs from it.ID |
+| an index key over a sliced range | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor i, it := range b.Items[1:] {\n\t\t<li key={ i }>@cell(lv, it)</li>\n\t}\n}~ | counts positions in b.Items[1:] |
+| a written id on a state without a path | | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("x"), pick(b))</div> }~ | pick(b) is not a field path from b |
 
 #+name: TestSugarRejects
 #+begin_src go :tangle internal/transform/sugar_test.go :exports none
@@ -1767,7 +2147,9 @@ func TestSugarRejects(t *testing.T) {
 
 The generated files of a sugared template compile. In the sugar fixture, =child= has three sugared handlers: a method
 value, a call with a value, and a call of a handler without =lv=. The page
-=p= calls =child= without =lv=.
+=p= calls =child= with =lv= and a field of its state.
+
+In the template =grid=, a loop over =s.Rows[1:]= contains a loop over =s.Items= with a handler. The handler's receiver uses the numbered variable =_lv_1=, keeping the range text out of Go identifiers.
 
 #+caption: internal/generator/testdata/sugar/p.templ
 #+begin_src go :tangle internal/generator/testdata/sugar/p.templ
@@ -1784,6 +2166,16 @@ templ child(lv bennu.Ctx, c *C) {
 templ p(lv bennu.Ctx, s *S) {
 	<div>@child(lv, &s.Left)</div>
 }
+
+templ grid(lv bennu.Ctx, s *S) {
+	for _, r := range s.Rows[1:] {
+		<div key={ r.ID }>
+			for _, c := range s.Items {
+				<b key={ c.ID } phx-click={ c.Inc }>x</b>
+			}
+		</div>
+	}
+}
 #+end_src
 
 #+caption: internal/generator/testdata/sugar/state.go
@@ -1793,7 +2185,7 @@ package fixture
 import "github.com/bilus/bennu"
 
 // C is a nested component's state with three handlers.
-type C struct{ N int }
+type C struct{ ID, N int }
 
 func (c *C) Inc(lv bennu.Ctx) { c.N++ }
 
@@ -1801,8 +2193,15 @@ func (c *C) Set(lv bennu.Ctx, n int) { c.N = n }
 
 func (c *C) Tick() { c.N++ }
 
-// S is a page state with one nested C.
-type S struct{ Left C }
+// R is a row of a grid.
+type R struct{ ID int }
+
+// S is a page state with one nested C, rows and items.
+type S struct {
+	Left  C
+	Rows  []*R
+	Items []*C
+}
 #+end_src
 
 TestSugarCompiles checks that the sugar fixture's generated files build.
@@ -1821,26 +2220,9 @@ func TestSugarCompiles(t *testing.T) {
 :CUSTOM_ID: form-sugar
 :END:
 
-A form binds to a field of the state or of a loop's element. The field's
-type must embed =form.Form=, and the =for= attribute names the field
-alone: =for={ s.Profile }=. The transform writes the =livegen.For= call,
-passing the form package's =Sync= as =_form.Sync= (see
-[[#transform-pipeline][The pipeline]]). For a state field, it also adds the field's id to =lv=.
-As with a live call's state argument, the id is the text after the state
-parameter and its dot, so =for={ s.Profile }= becomes
-=for={ livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync) }=.
-The handlers the transform writes on the form element receive the same =lv=, so
-=phx-submit={ s.Save }= becomes
-=phx-submit={ livegen.On(lv.WithID("Profile"), s.Save) }=, and the event
-name starts with the form's id: =Profile/S:Save=. Two forms of the same type on a page therefore
-have separate event names. The
-generator keys each form's entries under its id (see
-[[file:GENERATION.org::#forms-generation][Forms]]).
+A form binds to a state field or a field of a loop's element. The field's type must embed =form.Form=. The =for= attribute names only the field: =for={ s.Profile }=. The transform expands this into a =livegen.For= call using the template's =lv= and the form package's =Sync=, passed as =_form.Sync= (see [[#transform-pipeline][The pipeline]]). Thus =for={ s.Profile }= becomes =for={ livegen.For(lv, &s.Profile, _form.Sync) }=, and =for={ t.Edit }= becomes =for={ livegen.For(lv, &t.Edit, _form.Sync) }=. The form adds nothing to its handlers' =lv=. A handler on the form field itself, such as =phx-change={ s.Profile.Changed }=, uses a recorded receiver just as a handler on any field does (see [[#receivers][A handler's receiver]]). The bennu CLI includes the form to decode in the event name, as in =Save?for=Profile=, giving two forms of the same type on a page separate event names (see [[file:GENERATION.org::#forms-generation][Forms]]).
 
-For a field of a loop's element, the transform leaves =lv= unchanged:
-=for={ t.Edit }= becomes =for={ livegen.For(lv, &t.Edit, _form.Sync) }=.
-The row's form handlers already use the row's id to reach it (see
-[[#receivers][A handler's receiver]]). The transform rejects a hand-written =For= call in a
+The transform rejects a hand-written =For= call in a
 form's =for= attribute, such as =for={ bennu.For(lv, &s.Profile) }=,
 because =For= belongs to =livegen= and only generated code calls it.
 Its error names the field to write instead: =for={ s.Profile }=.
@@ -1876,20 +2258,19 @@ needs no sugar.
 
 #+name: form-sugar-scope
 #+begin_src go :tangle internal/transform/sugar.go
-// formScope is a form element's field, its form struct and its handlers' lv.
+// formScope is a form element's field and its form struct.
 type formScope struct {
 	field string            // the form's field, as a selector: s.Profile
 	form  formstruct.Struct // the field's type, a form struct
-	lv    string            // lv of the form's own handlers
 }
 
-func newFormScope(field string, form formstruct.Struct, lv string) formScope {
-	return formScope{field: field, form: form, lv: lv}
+func newFormScope(field string, form formstruct.Struct) formScope {
+	return formScope{field: field, form: form}
 }
 
 // desugarForm writes a form's livegen.For call with its sync, and returns its scope.
 //
-//	<form for={ s.Profile }>   livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync): a field of the state
+//	<form for={ s.Profile }>   livegen.For(lv, &s.Profile, _form.Sync): a field of the state
 //	<form for={ t.Edit }>      livegen.For(lv, &t.Edit, _form.Sync): a field of a loop's element
 func desugarForm(e *parser.Element, t liveTemplate, pkg gosrc.Package, structs formstruct.Structs, loops []*parser.ForExpression) (formScope, bool, error) {
 	x := forAttribute(e)
@@ -1909,12 +2290,8 @@ func desugarForm(e *parser.Element, t liveTemplate, pkg gosrc.Package, structs f
 	if !ok {
 		return formScope{}, false, nil
 	}
-	lv := t.lv
-	if id, ok := t.stateFieldID(field); ok {
-		lv = formWithID(t.lv, id)
-	}
-	x.Expression.Value = desugarForCall(lv, field)
-	return newFormScope(field, form, lv), true, nil
+	x.Expression.Value = desugarForCall(t.lv, field)
+	return newFormScope(field, form), true, nil
 }
 
 // forField returns the field a hand-written For call names: its pointer argument, else its last, or empty.
@@ -1965,15 +2342,6 @@ func (t liveTemplate) formField(expr string, pkg gosrc.Package, structs formstru
 		return "", formstruct.Struct{}, false, fmt.Errorf("%s holds a pointer to a form, so declare it as a value", sel.Sel)
 	}
 	return strings.Join(append(slices.Clone(sel.Path), sel.Sel), "."), form, true, nil
-}
-
-// stateFieldID returns the id of a field of the state: its path after the state parameter.
-func (t liveTemplate) stateFieldID(field string) (string, bool) {
-	root, path, ok := strings.Cut(field, ".")
-	if !ok || len(t.params) < 2 || root != t.params[1].Name {
-		return "", false
-	}
-	return path, true
 }
 #+end_src
 
@@ -2056,12 +2424,6 @@ func desugarForCall(lv, field string) string {
 	})
 }
 
-// formWithID returns lv with the id of a form's field.
-func formWithID(lv, id string) string {
-	return qudyCapture(func() {
-		//`~{lv}.WithID(~"id)\
-	})
-}
 
 // desugarTextCall returns the form's Text call for an input name.
 func desugarTextCall(field, name string) string {
@@ -2094,32 +2456,105 @@ connects a handler to its receiver.
 \end{figure}
 #+end_export
 
-A handler on the template's state uses =livegen.On(lv, c.Inc)=, with an
-event name derived from =lv='s id. A handler on a non-form field of the
-state, a loop's element or a field of the element needs its own id and a
+A handler on the template's state uses =livegen.On(lv, "Inc", c.Inc)=, with an
+event name derived from =lv='s id. A handler on a field of the
+state, a form field included, a loop's element or a field of the element needs its own id and a
 recorded receiver for dispatch. =receiver.go= declares the receiver's
-=lv= variable once: =_lv_Stats := lv.WithID("Stats")= at the top of the
+=lv= variable once: =_lv_1 := lv.WithField("Stats")= at the top of the
 template for a state field, or
-=_lv_Items := lv.WithID(livegen.RowID("Items", _key9_5))= after the row's
+=_lv_1 := lv.WithField("Items").WithKey(_key9_5)= after the row's
 key for an element. The first handler site on each path uses
-=livegen.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit)= to record the receiver
+=livegen.On(_lv_1.Target(&b.Stats), "Hit", b.Stats.Hit)= to record the receiver
 under that id. Later sites use the bare variable,
-=livegen.On(_lv_Stats, b.Stats.Hit)=. A scope stack tracks recordings along
+=livegen.On(_lv_1, "Hit", b.Stats.Hit)=. A scope stack tracks recordings along
 each path: the template's body, a row's body or a branch. Leaving a
 branch or row forgets its recordings, so a hidden handler records
 nothing. A field of the element gets a variable after the row's,
-=_lv_Items_Owner := _lv_Items.WithID("Owner")=. The row's variables
+=_lv_2 := _lv_1.WithField("Owner")=. The row's variables
 include =RowLvMarker= so the later keys transform can place the key's
 declaration before them. A component call with a field of the element,
-=@cell(lv, &it.Counter)=, also adds =.WithID("Counter")= after the row
-id, sharing its id with a handler on =it.Counter=. A call with the
-element itself, =@cell(lv, it)=, keeps the bare row id. The sugar rejects
+=@cell(lv, &it.Counter)=, also adds =.WithField("Counter")= after the row's
+path, sharing its id with a handler on =it.Counter=. A call with the
+element itself, =@cell(lv, it)=, keeps the bare row path. The sugar rejects
 a handler on an element copied by a range over values, so the loop must
 range over pointers. It also rejects an element from a method's result,
 whose type it cannot determine, and a stream row's element, for which
 the server keeps no state. A receiver whose type the package does not
-declare, or whose type embeds =form.Form=, stays as written for the bennu CLI
-to judge.
+declare stays as written for the bennu CLI to judge.
+
+A row's path represents fields, method results and keys as =pathStep= values. The sugar translates these values into =WithField=, =WithCall= and =WithKey= calls chained on =lv=. To find the range path, =rowPath= follows fields from the state or an outer row's element through parentheses, =&=, =*=, slicing and methods called without arguments, then appends the loop's key. If no such path exists, as for another template parameter, a function's result or a composite literal, =rowPath= returns an error that names the range: no id could name those rows. =staticText= writes the path with empty keys, such as =Rows[].Cells[]=, to identify the row's receivers and the collection associated with a loop's key. =checkKey= enforces one key per collection. =loopKey= reads the row's key attribute, and =renameLoopVars= renames the index and element variables within it so that =it.ID= and =x.ID= compare equal. A later loop over the same collection must have the same normal form. =sliced= detects slice expressions, for which index keys are rejected. Receiver variables are numbered in declaration order from =_lv_1=, keeping all range text out of Go identifiers.
+
+=argPath= uses the =rowPath= walk to read a component call's state argument, starting only from the state parameter. The state parameter itself yields no steps. An argument containing a method call yields no path, because the call may return a different object each time. =stateName= supplies the state parameter's name in the error. =fieldSteps= converts a dotted field path such as =Owner.Stats= into one field step per name, and =withSteps= writes the steps as =With= calls following an =lv= expression. =rowAt=, =desugarWithID=, =desugarRowID= and the receiver declarations all use =withSteps= to write their chains.
+
+#+begin_src go :tangle internal/transform/path_step.go
+package transform
+
+import (
+	"strconv"
+	"strings"
+)
+
+// pathStep is one step of a row's path, written as a With call.
+type pathStep struct {
+	mark byte   // '.' a field, '(' a method, '[' a key
+	name string // the field's or method's name, or the key's variable
+}
+
+func newPathStep(mark byte, name string) pathStep { return pathStep{mark: mark, name: name} }
+
+// goSource returns the With call that adds the step to an lv.
+func (s pathStep) goSource() string {
+	switch s.mark {
+	case '[':
+		return ".WithKey(" + s.name + ")"
+	case '(':
+		return ".WithCall(" + strconv.Quote(s.name) + ")"
+	}
+	return ".WithField(" + strconv.Quote(s.name) + ")"
+}
+
+// staticText writes the steps as text, with each key left empty.
+func staticText(steps []pathStep) string {
+	var b strings.Builder
+	for i, s := range steps {
+		switch {
+		case s.mark == '[':
+			b.WriteString("[]")
+		case i > 0:
+			b.WriteByte('.')
+			b.WriteString(s.name)
+		default:
+			b.WriteString(s.name)
+		}
+		if s.mark == '(' {
+			b.WriteString("()")
+		}
+	}
+	return b.String()
+}
+
+// fieldSteps returns a dotted field path as field steps, none for "".
+func fieldSteps(path string) []pathStep {
+	if path == "" {
+		return nil
+	}
+	var steps []pathStep
+	for name := range strings.SplitSeq(path, ".") {
+		steps = append(steps, newPathStep('.', name))
+	}
+	return steps
+}
+
+// withSteps returns lv with a With call for each step.
+func withSteps(lv string, steps []pathStep) string {
+	var b strings.Builder
+	b.WriteString(lv)
+	for _, s := range steps {
+		b.WriteString(s.goSource())
+	}
+	return b.String()
+}
+#+end_src
 
 #+begin_src go :tangle internal/transform/receiver.go :noweb yes :exports none
 package transform
@@ -2131,9 +2566,7 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
-	"github.com/bilus/bennu/internal/templsrc"
 )
 
 <<transform-receiver>>
@@ -2147,23 +2580,10 @@ import (
 // They read the row's key variable, so beforeRowLvs puts the later key declaration before these marked blocks.
 const RowLvMarker = "/* row lv */"
 
-// ReceiverVar derives a receiver's context variable name from its id.
-func ReceiverVar(id string) string {
-	return "_lv_" + strings.NewReplacer(".", "_", "~", "_", "/", "_").Replace(id)
-}
-
-// IsReceiverVar recognizes a receiver's context variable, optionally wrapped in a Target call.
-func IsReceiverVar(expr string) bool {
-	if call, err := gosrc.ParseCall(expr); err == nil {
-		expr = strings.TrimSuffix(call.Fun, ".Target")
-	}
-	return strings.HasPrefix(expr, "_lv_")
-}
-
 // receiver describes a handler's target expression and context id.
 type receiver struct {
 	row    *parser.ForExpression // the loop whose row id starts the receiver's id, or nil
-	base   string                // the id's text before the path: the row name, or nothing
+	base   string                // the row's static path, or nothing
 	path   string                // the field path after the base: Owner, or nothing for the element
 	target string                // the expression recorded under the id: &r.Stats, it, it.Owner
 }
@@ -2172,7 +2592,7 @@ func newReceiver(row *parser.ForExpression, base, path, target string) receiver 
 	return receiver{row: row, base: base, path: path, target: target}
 }
 
-// id returns the text the receiver's variable is named after.
+// id returns the text that identifies the receiver among the template's.
 func (r receiver) id() string {
 	if r.base == "" || r.path == "" {
 		return r.base + r.path
@@ -2182,13 +2602,13 @@ func (r receiver) id() string {
 
 // receivers tracks context declarations and receiver recordings in nested scopes.
 type receivers struct {
-	lv       string
 	declared []receiver
-	recorded [][]string // the ids recorded so far, one list per open scope
+	vars     map[string]string // each declared receiver's variable, by its id
+	recorded [][]string        // the ids recorded so far, one list per open scope
 }
 
-func newReceivers(lv string) *receivers {
-	return &receivers{lv: lv, recorded: [][]string{nil}}
+func newReceivers() *receivers {
+	return &receivers{vars: map[string]string{}, recorded: [][]string{nil}}
 }
 
 // push opens a scope for receiver recordings.
@@ -2200,7 +2620,7 @@ func (r *receivers) pop() { r.recorded = r.recorded[:len(r.recorded)-1] }
 // site returns the receiver's lv, with Target at the path's first site.
 func (r *receivers) site(rec receiver) string {
 	r.declare(rec)
-	name := ReceiverVar(rec.id())
+	name := r.vars[rec.id()]
 	for _, ids := range r.recorded {
 		if slices.Contains(ids, rec.id()) {
 			return name
@@ -2211,47 +2631,40 @@ func (r *receivers) site(rec receiver) string {
 	return name + ".Target(" + rec.target + ")"
 }
 
-// declare registers a receiver's variable, after the row's for an element's field.
+// declare registers a receiver's numbered variable, after the row's for an element's field.
 func (r *receivers) declare(rec receiver) {
 	if rec.row != nil && rec.path != "" {
 		r.declare(newReceiver(rec.row, rec.base, "", ""))
 	}
-	if !slices.ContainsFunc(r.declared, func(d receiver) bool { return d.id() == rec.id() }) {
+	if _, ok := r.vars[rec.id()]; !ok {
 		r.declared = append(r.declared, rec)
+		r.vars[rec.id()] = "_lv_" + strconv.Itoa(len(r.declared))
 	}
 }
 
 // declarations builds the lv declarations of a row, or of the template for nil.
-func (r *receivers) declarations(t liveTemplate, row *parser.ForExpression, loops []*parser.ForExpression, at parser.Range) []parser.Node {
+func (r *receivers) declarations(t liveTemplate, row *parser.ForExpression, loops []*parser.ForExpression, at parser.Range) ([]parser.Node, error) {
 	var nodes []parser.Node
 	for _, d := range r.declared {
 		if d.row != row {
 			continue
 		}
-		text := ReceiverVar(d.id()) + " := "
+		text := r.vars[d.id()] + " := "
 		switch {
 		case row == nil:
-			text += r.lv + ".WithID(" + strconv.Quote(d.path) + ")"
+			text += withSteps(t.lv, fieldSteps(d.path))
 		case d.path == "":
-			text = RowLvMarker + " " + text + r.lv + ".WithID(" + t.rowIDCall(row, loops) + ")"
+			rowLv, err := t.rowAt(slices.Index(loops, row), loops)
+			if err != nil {
+				return nil, err
+			}
+			text = RowLvMarker + " " + text + rowLv
 		default:
-			text = RowLvMarker + " " + text + ReceiverVar(d.base) + ".WithID(" + strconv.Quote(d.path) + ")"
+			text = RowLvMarker + " " + text + withSteps(r.vars[d.base], fieldSteps(d.path))
 		}
 		nodes = append(nodes, goCode(text, at))
 	}
-	return nodes
-}
-
-// rowIDCall builds the livegen.RowID call of a row from the loops' keys.
-func (t liveTemplate) rowIDCall(row *parser.ForExpression, loops []*parser.ForExpression) string {
-	keys := make([]string, 0, len(loops))
-	for _, f := range loops {
-		keys = append(keys, KeyVar(f))
-		if f == row {
-			break
-		}
-	}
-	return templsrc.LivegenPkgName + ".RowID(" + strconv.Quote(t.rowName(loops[0])) + ", " + strings.Join(keys, ", ") + ")"
+	return nodes, nil
 }
 
 // recordedReceiver identifies a handler's recordable receiver and rejects unsupported loop elements.
@@ -2285,7 +2698,11 @@ func (t liveTemplate) recordedReceiver(method string, pkg gosrc.Package, loops [
 	if err != nil {
 		return receiver{}, false, fmt.Errorf("%s: %w", method, err)
 	}
-	base := t.rowName(loops[0])
+	steps, err := t.rowPath(k, loops)
+	if err != nil {
+		return receiver{}, false, fmt.Errorf("%s: %w", method, err)
+	}
+	base := staticText(steps)
 	if len(path) == 0 {
 		return newReceiver(loops[k], base, "", root), true, nil
 	}
@@ -2296,10 +2713,10 @@ func (t liveTemplate) recordedReceiver(method string, pkg gosrc.Package, loops [
 	return newReceiver(loops[k], base, strings.Join(path, "."), address(strings.Join(sel.Path, "."), ref)), true, nil
 }
 
-// recordable reports a declared type of the package that is not a form struct.
+// recordable reports a declared type of the package, a form struct included.
 func (t liveTemplate) recordable(ref gosrc.TypeRef, pkg gosrc.Package) bool {
-	typ, found := pkg.Type(ref)
-	return found && !formstruct.IsFormStruct(typ)
+	_, found := pkg.Type(ref)
+	return found
 }
 
 // address takes a value's address or preserves an existing pointer expression.
@@ -2819,10 +3236,9 @@ by the key variable's name, allowing the bennu CLI to track when it has read tha
 block.
 
 =livegen.NewKeys= creates the set as a =tree.Keys= through the
-=livegen= package. The generator adds the =livegen= import to the
-transformed file when a transform uses the package name. =livegen.RowID=
-builds a row id from the loop's name and the keys of the loops around a
-component call, as described in
+=livegen= package. =ApplyAll= adds the =livegen= import to the
+transformed file when a transform uses the package name. The path
+methods of =lv= build a row's id from the steps of its path, as described in
 [[file:implementation/STATE.org::#row-keys][A component in a row]].
 
 #+name: live-keys

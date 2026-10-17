@@ -17,17 +17,18 @@ var _ = bennu_signup
 func signupPageTree(lv bennu.Ctx, s *signup) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(signupPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line signup.templ:12:26*/livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync)/*line signup_live.go:20:142*/))
-	t_qd1.Set(1, livegen.Text(livegen.On(lv.WithID("Profile"), "profile:Changed", livegen.Method[func(bennu.Ctx)](/*line signup.templ:12:51*/s.Profile.Changed/*line signup_live.go:21:186*/))))
-	t_qd1.Set(2, livegen.Text(livegen.On(lv.WithID("Profile"), "signup:Save", livegen.Method[func(bennu.Ctx)](/*line signup.templ:12:84*/s.Save/*line signup_live.go:22:171*/))))
-	t_qd1.Set(3, livegen.Text(/*line signup.templ:13:44*/s.Profile.Text("email")/*line signup_live.go:23:108*/))
-	t_qd1.Set(4, livegen.Text(/*line signup.templ:14:61*/s.Profile.Error("email")/*line signup_live.go:24:109*/))
-	t_qd1.Set(5, livegen.Text(/*line signup.templ:15:40*/s.Profile.Text("age")/*line signup_live.go:25:106*/))
-	t_qd1.Set(6, livegen.Text(/*line signup.templ:16:59*/s.Profile.Error("age")/*line signup_live.go:26:107*/))
-	t_qd1.Set(7, livegen.If(/*line signup.templ:17:57*/s.Profile.Agree/*line signup_live.go:27:97*/, " checked"))
-	t_qd1.Set(8, livegen.Text(/*line signup.templ:18:61*/s.Profile.Error("agree")/*line signup_live.go:28:109*/))
-	t_qd1.Set(9, livegen.Text(/*line signup.templ:21:18*/s.Saved/*line signup_live.go:29:91*/))
-	t_qd1.Set(10, livegen.Text(/*line signup.templ:22:20*/strconv.Itoa(s.Submits)/*line signup_live.go:30:109*/))
+	/*line signup.templ:11:7*/_lv_1 := lv.WithField("Profile")/*line signup_live.go:20:89*/
+	t_qd1.Set(0, livegen.Text(/*line signup.templ:12:26*/livegen.For(lv, &s.Profile, _form.Sync)/*line signup_live.go:21:124*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(_lv_1.Target(&s.Profile), "Changed?for=Profile", livegen.Method[func(bennu.Ctx)](/*line signup.templ:12:51*/s.Profile.Changed/*line signup_live.go:22:194*/))))
+	t_qd1.Set(2, livegen.Text(livegen.On(lv, "Save?for=Profile", livegen.Method[func(bennu.Ctx)](/*line signup.templ:12:84*/s.Save/*line signup_live.go:23:158*/))))
+	t_qd1.Set(3, livegen.Text(/*line signup.templ:13:44*/s.Profile.Text("email")/*line signup_live.go:24:108*/))
+	t_qd1.Set(4, livegen.Text(/*line signup.templ:14:61*/s.Profile.Error("email")/*line signup_live.go:25:109*/))
+	t_qd1.Set(5, livegen.Text(/*line signup.templ:15:40*/s.Profile.Text("age")/*line signup_live.go:26:106*/))
+	t_qd1.Set(6, livegen.Text(/*line signup.templ:16:59*/s.Profile.Error("age")/*line signup_live.go:27:107*/))
+	t_qd1.Set(7, livegen.If(/*line signup.templ:17:57*/s.Profile.Agree/*line signup_live.go:28:97*/, " checked"))
+	t_qd1.Set(8, livegen.Text(/*line signup.templ:18:61*/s.Profile.Error("agree")/*line signup_live.go:29:109*/))
+	t_qd1.Set(9, livegen.Text(/*line signup.templ:21:18*/s.Saved/*line signup_live.go:30:91*/))
+	t_qd1.Set(10, livegen.Text(/*line signup.templ:22:20*/strconv.Itoa(s.Submits)/*line signup_live.go:31:109*/))
 	return t_qd1, nil
 }
 
@@ -41,18 +42,7 @@ var signupPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (s *signup) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"Profile/profile:Changed": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
-			if err_qd2 := form.Decode(&s.Profile, e_qd1); err_qd2 != nil {
-				return err_qd2
-			}
-			if err_qd3 := form.Validate(&s.Profile); err_qd3 != nil {
-				return err_qd3
-			}
-			return form.Update(&s.Profile, func() {
-				s.Profile.Changed(lv)
-			})
-		},
-		"Profile/signup:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Save?for=Profile": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&s.Profile, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -66,18 +56,36 @@ func (s *signup) DispatchTable() livegen.DispatchTable {
 	}
 }
 
+// DispatchTable maps event names of signupPage to the functions that
+// bind their values and call their methods.
+func (p *profile) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"Changed?for=Profile": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+			if err_qd2 := form.Decode(p, e_qd1); err_qd2 != nil {
+				return err_qd2
+			}
+			if err_qd3 := form.Validate(p); err_qd3 != nil {
+				return err_qd3
+			}
+			return form.Update(p, func() {
+				p.Changed(lv)
+			})
+		},
+	}
+}
+
 func signupOnSubmitPageTree(lv bennu.Ctx, s *signupOnSubmit) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(signupOnSubmitPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line signup.templ:26:26*/livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync)/*line signup_live.go:72:142*/))
-	t_qd1.Set(1, livegen.Text(livegen.On(lv.WithID("Profile"), "signupOnSubmit:Save", livegen.Method[func(bennu.Ctx)](/*line signup.templ:26:51*/s.Save/*line signup_live.go:73:179*/))))
-	t_qd1.Set(2, livegen.Text(/*line signup.templ:27:44*/s.Profile.Text("email")/*line signup_live.go:74:108*/))
-	t_qd1.Set(3, livegen.Text(/*line signup.templ:28:61*/s.Profile.Error("email")/*line signup_live.go:75:109*/))
-	t_qd1.Set(4, livegen.Text(/*line signup.templ:29:40*/s.Profile.Text("age")/*line signup_live.go:76:106*/))
-	t_qd1.Set(5, livegen.Text(/*line signup.templ:30:59*/s.Profile.Error("age")/*line signup_live.go:77:107*/))
-	t_qd1.Set(6, livegen.If(/*line signup.templ:31:57*/s.Profile.Agree/*line signup_live.go:78:97*/, " checked"))
-	t_qd1.Set(7, livegen.Text(/*line signup.templ:32:61*/s.Profile.Error("agree")/*line signup_live.go:79:109*/))
-	t_qd1.Set(8, livegen.Text(/*line signup.templ:35:18*/s.Saved/*line signup_live.go:80:91*/))
+	t_qd1.Set(0, livegen.Text(/*line signup.templ:26:26*/livegen.For(lv, &s.Profile, _form.Sync)/*line signup_live.go:80:124*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv, "Save?for=Profile", livegen.Method[func(bennu.Ctx)](/*line signup.templ:26:51*/s.Save/*line signup_live.go:81:158*/))))
+	t_qd1.Set(2, livegen.Text(/*line signup.templ:27:44*/s.Profile.Text("email")/*line signup_live.go:82:108*/))
+	t_qd1.Set(3, livegen.Text(/*line signup.templ:28:61*/s.Profile.Error("email")/*line signup_live.go:83:109*/))
+	t_qd1.Set(4, livegen.Text(/*line signup.templ:29:40*/s.Profile.Text("age")/*line signup_live.go:84:106*/))
+	t_qd1.Set(5, livegen.Text(/*line signup.templ:30:59*/s.Profile.Error("age")/*line signup_live.go:85:107*/))
+	t_qd1.Set(6, livegen.If(/*line signup.templ:31:57*/s.Profile.Agree/*line signup_live.go:86:97*/, " checked"))
+	t_qd1.Set(7, livegen.Text(/*line signup.templ:32:61*/s.Profile.Error("agree")/*line signup_live.go:87:109*/))
+	t_qd1.Set(8, livegen.Text(/*line signup.templ:35:18*/s.Saved/*line signup_live.go:88:91*/))
 	return t_qd1, nil
 }
 
@@ -91,7 +99,7 @@ var signupOnSubmitPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (s *signupOnSubmit) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"Profile/signupOnSubmit:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Save?for=Profile": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&s.Profile, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -108,12 +116,12 @@ func (s *signupOnSubmit) DispatchTable() livegen.DispatchTable {
 func confirmationPageTree(lv bennu.Ctx, s *confirmation) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(confirmationPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line signup.templ:39:32*/livegen.For(lv.WithID("Account"), &s.Account, _form.Sync)/*line signup_live.go:111:143*/))
-	t_qd1.Set(1, livegen.Text(livegen.On(lv.WithID("Account"), "confirmation:Save", livegen.Method[func(bennu.Ctx)](/*line signup.templ:39:57*/s.Save/*line signup_live.go:112:178*/))))
-	t_qd1.Set(2, livegen.Text(/*line signup.templ:40:44*/s.Account.Text("email")/*line signup_live.go:113:109*/))
-	t_qd1.Set(3, livegen.Text(/*line signup.templ:41:48*/s.Account.Text("confirm")/*line signup_live.go:114:111*/))
-	t_qd1.Set(4, livegen.Text(/*line signup.templ:42:63*/s.Account.Error("confirm")/*line signup_live.go:115:112*/))
-	t_qd1.Set(5, livegen.Text(/*line signup.templ:45:18*/s.Saved/*line signup_live.go:116:92*/))
+	t_qd1.Set(0, livegen.Text(/*line signup.templ:39:32*/livegen.For(lv, &s.Account, _form.Sync)/*line signup_live.go:119:125*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv, "Save?for=Account", livegen.Method[func(bennu.Ctx)](/*line signup.templ:39:57*/s.Save/*line signup_live.go:120:159*/))))
+	t_qd1.Set(2, livegen.Text(/*line signup.templ:40:44*/s.Account.Text("email")/*line signup_live.go:121:109*/))
+	t_qd1.Set(3, livegen.Text(/*line signup.templ:41:48*/s.Account.Text("confirm")/*line signup_live.go:122:111*/))
+	t_qd1.Set(4, livegen.Text(/*line signup.templ:42:63*/s.Account.Error("confirm")/*line signup_live.go:123:112*/))
+	t_qd1.Set(5, livegen.Text(/*line signup.templ:45:18*/s.Saved/*line signup_live.go:124:92*/))
 	return t_qd1, nil
 }
 
@@ -127,7 +135,7 @@ var confirmationPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (s *confirmation) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"Account/confirmation:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Save?for=Account": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&s.Account, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -144,12 +152,13 @@ func (s *confirmation) DispatchTable() livegen.DispatchTable {
 func assignmentPageTree(lv bennu.Ctx, s *assignment) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(assignmentPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line signup.templ:49:30*/livegen.For(lv.WithID("Person"), &s.Person, _form.Sync)/*line signup_live.go:147:141*/))
-	t_qd1.Set(1, livegen.Text(livegen.On(lv.WithID("Person"), "person:Changed", livegen.Method[func(bennu.Ctx)](/*line signup.templ:49:54*/s.Person.Changed/*line signup_live.go:148:184*/))))
-	t_qd1.Set(2, livegen.Text(/*line signup.templ:50:42*/s.Person.Text("name")/*line signup_live.go:149:107*/))
-	t_qd1.Set(3, livegen.Text(/*line signup.templ:51:42*/s.Person.Text("note")/*line signup_live.go:150:107*/))
-	t_qd1.Set(4, livegen.Text(livegen.On(lv, "assignment:Fill", livegen.Method[func(bennu.Ctx)](/*line signup.templ:53:32*/s.Fill/*line signup_live.go:151:158*/))))
-	t_qd1.Set(5, livegen.Text(/*line signup.templ:54:17*/s.Person.Name/*line signup_live.go:152:98*/))
+	/*line signup.templ:48:7*/_lv_1 := lv.WithField("Person")/*line signup_live.go:155:89*/
+	t_qd1.Set(0, livegen.Text(/*line signup.templ:49:30*/livegen.For(lv, &s.Person, _form.Sync)/*line signup_live.go:156:124*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(_lv_1.Target(&s.Person), "Changed?for=Person", livegen.Method[func(bennu.Ctx)](/*line signup.templ:49:54*/s.Person.Changed/*line signup_live.go:157:192*/))))
+	t_qd1.Set(2, livegen.Text(/*line signup.templ:50:42*/s.Person.Text("name")/*line signup_live.go:158:107*/))
+	t_qd1.Set(3, livegen.Text(/*line signup.templ:51:42*/s.Person.Text("note")/*line signup_live.go:159:107*/))
+	t_qd1.Set(4, livegen.Text(livegen.On(lv, "Fill", livegen.Method[func(bennu.Ctx)](/*line signup.templ:53:32*/s.Fill/*line signup_live.go:160:147*/))))
+	t_qd1.Set(5, livegen.Text(/*line signup.templ:54:17*/s.Person.Name/*line signup_live.go:161:98*/))
 	return t_qd1, nil
 }
 
@@ -163,20 +172,27 @@ var assignmentPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (s *assignment) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"Person/person:Changed": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
-			if err_qd2 := form.Decode(&s.Person, e_qd1); err_qd2 != nil {
-				return err_qd2
-			}
-			if err_qd3 := form.Validate(&s.Person); err_qd3 != nil {
-				return err_qd3
-			}
-			return form.Update(&s.Person, func() {
-				s.Person.Changed(lv)
-			})
-		},
-		"assignment:Fill": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Fill": func(lv bennu.Ctx, _ livegen.Event) error {
 			s.Fill(lv)
 			return nil
+		},
+	}
+}
+
+// DispatchTable maps event names of assignmentPage to the functions that
+// bind their values and call their methods.
+func (p *person) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"Changed?for=Person": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+			if err_qd2 := form.Decode(p, e_qd1); err_qd2 != nil {
+				return err_qd2
+			}
+			if err_qd3 := form.Validate(p); err_qd3 != nil {
+				return err_qd3
+			}
+			return form.Update(p, func() {
+				p.Changed(lv)
+			})
 		},
 	}
 }

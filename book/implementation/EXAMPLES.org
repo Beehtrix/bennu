@@ -339,7 +339,7 @@ the two event names. The server sends the statics under the key =s= and the
 values under numbered keys in the join reply:
 
 #+begin_example
-{"s": ["<div id=\"counter\"><span class=\"count\">", "</span> <button phx-click=\"", "\">-</button> <button phx-click=\"", "\">+</button></div>"], "0": "0", "1": "counter:Dec", "2": "counter:Inc"}
+{"s": ["<div id=\"counter\"><span class=\"count\">", "</span> <button phx-click=\"", "\">-</button> <button phx-click=\"", "\">+</button></div>"], "0": "0", "1": "Dec", "2": "Inc"}
 #+end_example
 
 The HTML renderer and the tree renderer must describe the same page. The unit
@@ -391,15 +391,14 @@ reply contains the resulting diff.
 [Client: Merge diff and patch DOM]
 #+end_src
 
-The + button renders with =phx-click= set to =counter:Inc=, the receiver's type
-and the method.
+The + button renders with =phx-click= set to =Inc=, the method's name.
 
 #+caption: Click event handlers.
 #+begin_src html :tangle no
 <div id="counter">
   <span class="count">0</span>
-  <button phx-click="counter:Dec">-</button>
-  <button phx-click="counter:Inc">+</button>
+  <button phx-click="Dec">-</button>
+  <button phx-click="Inc">+</button>
 </div>
 #+end_src
 
@@ -408,7 +407,7 @@ comes back under the same =ref=.
 
 #+caption: A click frame and its reply.
 #+begin_src json :tangle no
-["4","12","lv:phx-abc","event",{"type":"click","event":"counter:Inc","value":{}}]
+["4","12","lv:phx-abc","event",{"type":"click","event":"Inc","value":{}}]
 ["4","12","lv:phx-abc","phx_reply",{"status":"ok","response":{"diff":{"0":"1"}}}]
 #+end_src
 
@@ -487,10 +486,10 @@ func TestCounterHandlers(t *testing.T) {
 	c := &counter{}
 	lv := livectx.New(t.Context(), "/counter", &url.URL{Path: "/counter"}, nil, true)
 	table := c.DispatchTable()
-	if len(table) != 2 || table["counter:Inc"] == nil || table["counter:Dec"] == nil {
+	if len(table) != 2 || table["Inc"] == nil || table["Dec"] == nil {
 		t.Fatalf("the table holds %d handlers, want Inc and Dec", len(table))
 	}
-	if err := table["counter:Inc"](lv, livegen.Event{}); err != nil {
+	if err := table["Inc"](lv, livegen.Event{}); err != nil {
 		t.Fatal(err)
 	}
 	if c.Count != 1 {
@@ -534,8 +533,8 @@ test('counter: the dynamic slots join quietly', async ({ page }) => {
 
   expect(await page.evaluate(() => window.__mutations)).toEqual([]);
   await expect(page.locator('#counter .count')).toHaveText('0');
-  await expect(page.locator('#counter button[phx-click="counter:Dec"]')).toHaveText('-');
-  await expect(page.locator('#counter button[phx-click="counter:Inc"]')).toHaveText('+');
+  await expect(page.locator('#counter button[phx-click="Dec"]')).toHaveText('-');
+  await expect(page.locator('#counter button[phx-click="Inc"]')).toHaveText('+');
 });
 #+end_src
 
@@ -553,9 +552,7 @@ position, so the component id becomes part of the event name.
 <<board-templ>>
 #+end_src
 
-The two =WithID= calls preserve the page's context and add different ids.
-=On= combines each id with the receiver type and method. The left button
-names =Left/cell:Inc=; the right button names =Right/cell:Inc=.
+Each call receives its field's path from the sugar: =Left= or =Right=. =On= prefixes the method's key with that id and a colon, giving the left button the name =Left:Inc= and the right button =Right:Inc=.
 
 The page still has a single interpreter and a single state value containing
 both cells. Dispatch selects the nested state before invoking the method.
@@ -563,9 +560,9 @@ Rendering then produces the page tree again, and comparison finds the change
 inside the affected cell's slot. The execution model needs no extra page
 process for either nested component.
 
-The dispatch chapter defines the lookup and nested walk. The separate
-generation part explains when the bennu CLI can put the complete event name
-directly in the page's table. Both paths end at the same cell method.
+The dispatch chapter defines the lookup and nested walk: a name with an id
+reaches the table of the state recorded under the id, and both buttons end at
+the same cell method.
 
 ** Signup: text and typed state
 :PROPERTIES:
@@ -1932,7 +1929,7 @@ test('input events: phx-debounce="blur" sends one change event per blur', async 
 :CUSTOM_ID: chores-example
 :END:
 
-DRAFT: The chores fixture at /chores keeps a list of chores, each row with a title and an edit form, and a form for a new chore above the list. The new chore form and the rows' edit forms share the type choreForm. The new chore form is a field of the page, so its change handler decodes into s.New through the page's table. The template writes both forms with the form sugar: for={ s.New } gives the new chore form's events the id New, as in New/choreForm:Changed and New/chores:Add, and value={ s.New.Title } shows the text of the form's title input. A row's form is a field of the row: the sugar records it under the row's id and the field's name, so a change event such as Items[1]/Edit/choreForm:Changed reaches that row's form, and the submit, Items[1]/chore:Save, reaches the row and decodes into its Edit field first, as the form's for attribute names it. Each row therefore keeps its own text and errors through an append, a delete and a reorder. Every form has an id of its own, new for the new chore form and edit- with the row's key for a row's form, so the client sends each form's draft again after a reconnect (see [[#form-recovery][A form after a reconnect]]).
+DRAFT: The chores fixture at /chores keeps a list of chores, each row with a title and an edit form, and a form for a new chore above the list. The new chore form and the rows' edit forms share the type choreForm. The new chore form is a field of the page, and the sugar records it under the id New, so its change event, New:Changed?for=New, decodes into s.New through choreForm's table, and its submit, Add?for=New, decodes into s.New through the page's table. The template writes both forms with the form sugar, and value={ s.New.Title } shows the text of the form's title input. A row's form is a field of the row: the sugar records it under the row's id and the field's name, so a change event such as Items[1].Edit:Changed?for=Edit reaches that row's form, and the submit, Items[1]:Save?for=Edit, reaches the row and decodes into its Edit field first, as the form's for attribute names it. Each row therefore keeps its own text and errors through an append, a delete and a reorder. Every form has an id of its own, new for the new chore form and edit- with the row's key for a row's form, so the client sends each form's draft again after a reconnect (see [[#form-recovery][A form after a reconnect]]).
 
 #+name: source-e2e-support-chores-go
 #+begin_src go :tangle no :exports none
@@ -2227,6 +2224,8 @@ test('chores: a reconnect keeps a row\'s draft', async ({ page }) => {
 
 The form value fixture at /form-value binds form submission to a method of the form's own field, passing a value from the template with =phx-submit={ s.Top.Submit(lv, 5) }=. The sugar adds =phx-value-n={ 5 }= to the form element, so submission sends =n= alongside the form's inputs. The dispatch entry reads =n=, decodes the form into =s.Top=, and calls =s.Top.Submit=, which stores the typed name with the number. The spec types a name, submits the form, and reads the saved text.
 
+The page also renders =stampBoxView=, a component with two forms of its own, under the id =Box=. The inner form binds =b.Inner.Submit(lv, 7)=, a method on the form's field that takes a value. The note form binds =b.Keep=, a method on the component's state. The specs submit each form and read its saved text. The note form's event finds the component's state under =Box=, and the inner form's event finds the form's field under =Box.Inner=.
+
 #+name: source-e2e-support-form-value-go
 #+begin_src go :tangle no :exports none
 package main
@@ -2242,10 +2241,21 @@ import (
 #+name: form-value-state
 #+caption: e2e/support/form_value.go
 #+begin_src go :tangle no
-// formValue is the page state: a form whose own method takes a value.
+// formValue is the page state: a form whose own method takes a value, and a box of forms.
 type formValue struct {
 	Top stamp
+	Box stampBox
 }
+
+// stampBox is a component's state with two forms.
+type stampBox struct {
+	Inner stamp
+	Note  stamp
+	Kept  string
+}
+
+// Keep copies the note's name into Kept.
+func (b *stampBox) Keep(lv bennu.Ctx) { b.Kept = b.Note.Name }
 
 // stamp is a form whose Submit takes a number from the template.
 type stamp struct {
@@ -2276,6 +2286,18 @@ templ formValuePage(lv bennu.Ctx, s *formValue) {
 		<input name="name" value={ s.Top.Name }/>
 	</form>
 	<p id="top-saved">{ s.Top.Saved }</p>
+	@stampBoxView(lv, &s.Box)
+}
+
+templ stampBoxView(lv bennu.Ctx, b *stampBox) {
+	<form id="inner" for={ b.Inner } phx-submit={ b.Inner.Submit(lv, 7) }>
+		<input name="name" value={ b.Inner.Name }/>
+	</form>
+	<p id="inner-saved">{ b.Inner.Saved }</p>
+	<form id="note" for={ b.Note } phx-submit={ b.Keep }>
+		<input name="name" value={ b.Note.Name }/>
+	</form>
+	<p id="kept">{ b.Kept }</p>
 }
 #+end_src
 
@@ -2342,5 +2364,340 @@ test('form value: a form field\'s method gets the form and the value', async ({ 
   await syncLV(page);
   // Then the page reads "Ada 5"
   await expect(page.locator('#top-saved')).toHaveText('Ada 5');
+});
+
+test('form value: a form in a component calls its field\'s method with the value', async ({ page }) => {
+  // When the user types "Grace" in the box's inner form and submits it
+  await page.fill('#inner input[name=name]', 'Grace');
+  await page.press('#inner input[name=name]', 'Enter');
+  await syncLV(page);
+  // Then the box reads "Grace 7"
+  await expect(page.locator('#inner-saved')).toHaveText('Grace 7');
+});
+
+test('form value: a form in a component calls the component\'s method', async ({ page }) => {
+  // When the user types "Lin" in the box's note form and submits it
+  await page.fill('#note input[name=name]', 'Lin');
+  await page.press('#note input[name=name]', 'Enter');
+  await syncLV(page);
+  // Then the box keeps "Lin"
+  await expect(page.locator('#kept')).toHaveText('Lin');
+});
+#+end_src
+
+
+** Escaped ids: a row of a slice and an id from data
+:PROPERTIES:
+:CUSTOM_ID: escaped-ids-example
+:END:
+
+The escaped ids fixture at /escaped-ids renders components whose ids need escaping or a full path. Slicing in ~for _, it := range s.Items[1:]~ preserves the elements, so the rows use the collection path =Items= and a row receives =Items[2]= without a colon. The panel obtains a written id from the state with =lv.WithID(s.Section)=. Mounting sets =Section= to =world/europe=, a value containing a slash. The sugar inserts the panel's path before the written id, and =WithID= adds =#= and escapes the slash to produce =Panel#world%2Feurope=. The specs read the panel's event name, click the row and panel buttons, and then read the updated counts.
+
+The page lists the rows of =s.Labels= in three pairs: =a\rb= and =a\nb= differ by a carriage return and a line feed; =x\x00y= and =x\uFFFDy= differ by a NUL and the replacement character U+FFFD; and =\xff= and =\uFFFD= differ by an invalid UTF-8 byte and U+FFFD. In an attribute, a browser changes a carriage return to a line feed and a NUL to U+FFFD, while Go's JSON encoder changes an invalid byte to U+FFFD. Without escaping, the two rows in each pair would have the same event name, so clicking the first would reach the second. =WithKey= escapes the carriage return, the line feed, the NUL and the invalid byte. The spec clicks the first row in each pair and verifies that every click reaches its own row.
+
+The page lists =s.Grid= as well. Each row contains two inner loops, one over =r.Cells= and one over =r.Others=, and each list contains a tick with key 7. Their paths distinguish the rows of the two loops: =Grid[1].Cells[7]= and =Grid[1].Others[7]=. The spec clicks the tick in =Cells= and verifies that the tick in =Others= continues to read 0.
+
+#+name: source-e2e-support-escaped-ids-go
+#+begin_src go :tangle no :exports none
+package main
+
+import "github.com/bilus/bennu"
+#+end_src
+
+#+name: escaped-ids-state
+#+caption: e2e/support/escaped_ids.go
+#+begin_src go :tangle no
+// escapedIDs is a page whose component ids need escapes or full paths.
+type escapedIDs struct {
+	Items   []*tick
+	Section string
+	Panel   tick
+	Labels  []*tick
+	Grid    []*gridRow
+}
+
+// gridRow is a row with two inner lists of ticks.
+type gridRow struct {
+	ID     int
+	Cells  []*tick
+	Others []*tick
+}
+
+// tick is a component's state, a counter.
+type tick struct {
+	ID   int
+	Name string
+	N    int
+}
+
+// Add counts a click.
+func (t *tick) Add(lv bennu.Ctx) { t.N++ }
+
+// mountEscapedIDs starts with items, a section name, labels and a grid row.
+func mountEscapedIDs(bennu.Ctx) (*escapedIDs, error) {
+	labels := []*tick{{Name: "a\rb"}, {Name: "a\nb"}, {Name: "x\x00y"}, {Name: "x\uFFFDy"}, {Name: "\xff"}, {Name: "\uFFFD"}}
+	grid := []*gridRow{{ID: 1, Cells: []*tick{{ID: 7}}, Others: []*tick{{ID: 7}}}}
+	return &escapedIDs{Items: []*tick{{ID: 1}, {ID: 2}, {ID: 3}}, Section: "world/europe", Labels: labels, Grid: grid}, nil
+}
+#+end_src
+
+#+name: source-e2e-support-escaped-ids-templ
+#+begin_src go :tangle no :exports none
+package main
+
+import "github.com/bilus/bennu"
+#+end_src
+
+#+name: escaped-ids-templ
+#+caption: e2e/support/escaped_ids.templ
+#+begin_src go :tangle no
+templ escapedIDsPage(lv bennu.Ctx, s *escapedIDs) {
+	<ul id="rows">
+		for _, it := range s.Items[1:] {
+			<li key={ it.ID }>@tickView(lv, it)</li>
+		}
+	</ul>
+	<div id="panel">@tickView(lv.WithID(s.Section), &s.Panel)</div>
+	<ul id="labels">
+		for _, l := range s.Labels {
+			<li key={ l.Name }>@tickView(lv, l)</li>
+		}
+	</ul>
+	<ul id="grid">
+		for _, r := range s.Grid {
+			<li key={ r.ID }>
+				for _, c := range r.Cells {
+					<i key={ c.ID }>@tickView(lv, c)</i>
+				}
+				for _, o := range r.Others {
+					<u key={ o.ID }>@tickView(lv, o)</u>
+				}
+			</li>
+		}
+	</ul>
+}
+
+templ tickView(lv bennu.Ctx, t *tick) {
+	<button phx-click={ t.Add }>{ t.N }</button>
+}
+#+end_src
+
+#+name: source-e2e-support-escaped-ids-test-go
+#+begin_src go :tangle no :exports none
+package main
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bilus/bennu/internal/livectx"
+)
+#+end_src
+
+#+name: TestEscapedIDsTreeMatchesRender
+#+caption: e2e/support/escaped_ids_test.go
+#+begin_src go :tangle no
+// TestEscapedIDsTreeMatchesRender checks that stitching the tree gives templ's render.
+func TestEscapedIDsTreeMatchesRender(t *testing.T) {
+	lv := livectx.New(t.Context(), "/escaped-ids", &url.URL{Path: "/escaped-ids"}, nil, false)
+	s, err := mountEscapedIDs(lv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var w strings.Builder
+	if err := escapedIDsPage(lv, s).Render(lv, &w); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := escapedIDsPageTree(lv, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(tr.MarshalHTML()); got != w.String() {
+		t.Fatalf("tree stitches to %q, templ renders %q", got, w.String())
+	}
+}
+#+end_src
+
+#+name: source-e2e-tests-escaped-ids-spec-js
+#+begin_src js :tangle no :exports none
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
+
+// Feature: Component ids that need escaping
+//   A row of a slice and a component under an id from data take clicks.
+
+test.beforeEach(async ({ page }) => {
+  // Given the escaped ids page is open
+  const resp = await page.goto('/escaped-ids');
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+});
+#+end_src
+
+#+name: escaped-ids-spec
+#+caption: e2e/tests/escaped-ids.spec.js
+#+begin_src js :tangle no
+test('escaped ids: a row of a slice takes a click', async ({ page }) => {
+  // When the user clicks the first row's button
+  await page.click('#rows li:first-child button');
+  await syncLV(page);
+  // Then the first row reads 1, and the second 0
+  await expect(page.locator('#rows button')).toHaveText(['1', '0']);
+});
+
+test('escaped ids: a component under an id with a slash takes a click', async ({ page }) => {
+  // Then the panel's id is its field qualified by the escaped section
+  await expect(page.locator('#panel button')).toHaveAttribute('phx-click', 'Panel#world%2Feurope:Add');
+  // When the user clicks the panel's button
+  await page.click('#panel button');
+  await syncLV(page);
+  // Then the panel reads 1
+  await expect(page.locator('#panel button')).toHaveText('1');
+});
+
+test('escaped ids: rows keyed by control characters and invalid bytes stay apart', async ({ page }) => {
+  // When the user clicks the first row of each pair of labels
+  for (const i of [0, 2, 4]) {
+    await page.locator('#labels button').nth(i).click();
+    await syncLV(page);
+  }
+  // Then only those rows count a click
+  await expect(page.locator('#labels button')).toHaveText(['1', '0', '1', '0', '1', '0']);
+});
+
+test('escaped ids: sibling inner loops keep their rows apart', async ({ page }) => {
+  // When the user clicks the tick in the row's Cells
+  await page.click('#grid i button');
+  await syncLV(page);
+  // Then that tick reads 1, and the tick with the same key in Others reads 0
+  await expect(page.locator('#grid i button')).toHaveText('1');
+  await expect(page.locator('#grid u button')).toHaveText('0');
+});
+#+end_src
+
+
+** Paths: one component reached two ways
+:PROPERTIES:
+:CUSTOM_ID: paths-example
+:END:
+
+The paths fixture at /paths renders the same component twice. One call, =@tickView(lv, &s.Box.Inner)=, uses the full path; the other, =@pathBoxView(lv, &s.Box)=, renders a box whose template calls =@tickView(lv, &b.Inner)=. Each call appends its field steps to the caller's path, so both buttons send =Box.Inner:Add=. The specs inspect both buttons' event names, click each button once, and check that both display 2.
+
+#+name: source-e2e-support-paths-go
+#+begin_src go :tangle no :exports none
+package main
+
+import "github.com/bilus/bennu"
+#+end_src
+
+#+name: paths-state
+#+caption: e2e/support/paths.go
+#+begin_src go :tangle no
+// paths reaches one component by two routes.
+type paths struct {
+	Box pathBox
+}
+
+// pathBox holds the component of both routes.
+type pathBox struct {
+	Inner tick
+}
+
+// mountPaths starts with a tick at 0.
+func mountPaths(bennu.Ctx) (*paths, error) { return &paths{}, nil }
+#+end_src
+
+#+name: source-e2e-support-paths-templ
+#+begin_src go :tangle no :exports none
+package main
+
+import "github.com/bilus/bennu"
+#+end_src
+
+#+name: paths-templ
+#+caption: e2e/support/paths.templ
+#+begin_src go :tangle no
+templ pathsPage(lv bennu.Ctx, s *paths) {
+	<div id="direct">@tickView(lv, &s.Box.Inner)</div>
+	<div id="nested">@pathBoxView(lv, &s.Box)</div>
+}
+
+templ pathBoxView(lv bennu.Ctx, b *pathBox) {
+	<span>@tickView(lv, &b.Inner)</span>
+}
+#+end_src
+
+#+name: source-e2e-support-paths-test-go
+#+begin_src go :tangle no :exports none
+package main
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bilus/bennu/internal/livectx"
+)
+#+end_src
+
+#+name: TestPathsTreeMatchesRender
+#+caption: e2e/support/paths_test.go
+#+begin_src go :tangle no
+// TestPathsTreeMatchesRender checks that stitching the tree gives templ's render.
+func TestPathsTreeMatchesRender(t *testing.T) {
+	lv := livectx.New(t.Context(), "/paths", &url.URL{Path: "/paths"}, nil, false)
+	s, err := mountPaths(lv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var w strings.Builder
+	if err := pathsPage(lv, s).Render(lv, &w); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := pathsPageTree(lv, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(tr.MarshalHTML()); got != w.String() {
+		t.Fatalf("tree stitches to %q, templ renders %q", got, w.String())
+	}
+}
+#+end_src
+
+#+name: source-e2e-tests-paths-spec-js
+#+begin_src js :tangle no :exports none
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
+
+// Feature: One path names one component
+//   A component reached directly and through its parent has one id.
+
+test.beforeEach(async ({ page }) => {
+  // Given the paths page is open
+  const resp = await page.goto('/paths');
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+});
+#+end_src
+
+#+name: paths-spec
+#+caption: e2e/tests/paths.spec.js
+#+begin_src js :tangle no
+test('paths: a component reached two ways sends one event name', async ({ page }) => {
+  // Then both buttons send the event of the path Box.Inner
+  await expect(page.locator('#direct button')).toHaveAttribute('phx-click', 'Box.Inner:Add');
+  await expect(page.locator('#nested button')).toHaveAttribute('phx-click', 'Box.Inner:Add');
+});
+
+test('paths: both routes reach the same component', async ({ page }) => {
+  // When the user clicks the direct button, then the nested one
+  await page.click('#direct button');
+  await syncLV(page);
+  await page.click('#nested button');
+  await syncLV(page);
+  // Then both buttons read 2
+  await expect(page.locator('#direct button')).toHaveText('2');
+  await expect(page.locator('#nested button')).toHaveText('2');
 });
 #+end_src

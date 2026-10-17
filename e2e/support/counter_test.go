@@ -36,10 +36,10 @@ func TestCounterHandlers(t *testing.T) {
 	c := &counter{}
 	lv := livectx.New(t.Context(), "/counter", &url.URL{Path: "/counter"}, nil, true)
 	table := c.DispatchTable()
-	if len(table) != 2 || table["counter:Inc"] == nil || table["counter:Dec"] == nil {
+	if len(table) != 2 || table["Inc"] == nil || table["Dec"] == nil {
 		t.Fatalf("the table holds %d handlers, want Inc and Dec", len(table))
 	}
-	if err := table["counter:Inc"](lv, livegen.Event{}); err != nil {
+	if err := table["Inc"](lv, livegen.Event{}); err != nil {
 		t.Fatal(err)
 	}
 	if c.Count != 1 {

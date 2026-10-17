@@ -14,8 +14,8 @@ var _ = bennu_devprobe
 func devProbePageTree(lv bennu.Ctx, p *devProbe) (*livegen.Tree, error) {
 	lv.Target(p)
 	t_qd1 := livegen.New(devProbePageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(livegen.On(lv, "devProbe:Warn", livegen.Method[func(bennu.Ctx)](/*line devprobe.templ:8:38*/p.Warn/*line devprobe_live.go:17:158*/))))
-	t_qd1.Set(1, livegen.Text(livegen.On(lv, "devProbe:Boom", livegen.Method[func(bennu.Ctx)](/*line devprobe.templ:9:38*/p.Boom/*line devprobe_live.go:18:158*/))))
+	t_qd1.Set(0, livegen.Text(livegen.On(lv, "Warn", livegen.Method[func(bennu.Ctx)](/*line devprobe.templ:8:38*/p.Warn/*line devprobe_live.go:17:149*/))))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv, "Boom", livegen.Method[func(bennu.Ctx)](/*line devprobe.templ:9:38*/p.Boom/*line devprobe_live.go:18:149*/))))
 	return t_qd1, nil
 }
 
@@ -29,11 +29,11 @@ var devProbePageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (p *devProbe) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"devProbe:Boom": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Boom": func(lv bennu.Ctx, _ livegen.Event) error {
 			p.Boom(lv)
 			return nil
 		},
-		"devProbe:Warn": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Warn": func(lv bennu.Ctx, _ livegen.Event) error {
 			p.Warn(lv)
 			return nil
 		},

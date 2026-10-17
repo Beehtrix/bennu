@@ -63,9 +63,7 @@ func (g *liveGenerator) run(f templsrc.File) ([]byte, error) {
 		if !ok {
 			return nil, fmt.Errorf("template %s: internal error: the loaded package lacks it", t.Name)
 		}
-		if err := g.generateTemplateCode(parsed); err != nil {
-			return nil, err
-		}
+		g.generateTemplateCode(parsed)
 	}
 	if g.err != nil {
 		return nil, g.err
@@ -128,29 +126,13 @@ const templPath = "github.com/a-h/templ"
 var templName = regexp.MustCompile(`\btempl\.`)
 
 // generateTemplateCode writes a template's tree function, and the dispatch tables it owns.
-func (g *liveGenerator) generateTemplateCode(t liveTempl) error {
-	if err := g.checkChildren(t); err != nil {
-		return err
-	}
-	if err := g.generateTreeFunc(t); err != nil {
-		return fmt.Errorf("template %s: %w", t.Name, err)
-	}
+func (g *liveGenerator) generateTemplateCode(t liveTempl) {
+	g.generateTreeFunc(t)
 	for _, tbl := range g.lp.tables {
 		if tbl.owner == t.Name {
 			g.generateDispatchTable(tbl, t.BennuName())
 		}
 	}
-	return nil
-}
-
-// checkChildren rejects children for a callee without a template in the package.
-func (g *liveGenerator) checkChildren(t liveTempl) error {
-	for _, c := range componentSlots(t.slots) {
-		if _, ok := g.lp.templates.Lookup(c.callee); c.children && !ok {
-			return fmt.Errorf("template %s: @%s: children are not supported yet for a callee without a template in the package", t.Name, c.callee)
-		}
-	}
-	return nil
 }
 
 // renderTreeFuncName is the tree rendering function's name for a template:
@@ -213,7 +195,7 @@ func stateTables(groups [][]liveTempl, bindings, recorded map[string][]handlerBi
 	return tables, nil
 }
 
-// checkComponentIDs rejects a repeated id in a template, or one id over two states.
+// checkComponentIDs rejects one id over two states.
 func checkComponentIDs(group []liveTempl) error {
 	owner := ""
 	if state, err := group[0].State(); err == nil {
@@ -226,19 +208,14 @@ func checkComponentIDs(group []liveTempl) error {
 		if err != nil {
 			continue
 		}
-		var names []string
 		for _, c := range componentSlots(t.slots) {
-			if c.rowName != "" {
+			if c.row != "" {
 				continue
 			}
 			name := c.key
 			if name == "" {
 				name = c.id.String()
 			}
-			if slices.Contains(names, name) {
-				return fmt.Errorf("template %s: @%s: two components share the id %s", t.Name, c.callee, name)
-			}
-			names = append(names, name)
 			nested, err := renameState(c.state, state.Name, owner)
 			if err != nil {
 				return fmt.Errorf("template %s: %w", t.Name, err)

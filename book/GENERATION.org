@@ -233,8 +233,24 @@ type output struct {
 	src  []byte
 }
 
-// generateFile returns a template file's generated files, and names the file in an error.
-func generateFile(f templsrc.File, lp livePackage) (_ []output, err error) {
+func generateFile(path string) error {
+	lp, err := loadLivePackage(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	f, ok := lp.templates.File(path)
+	if !ok {
+		return fmt.Errorf("%s: not a .templ file", path)
+	}
+	outs, err := generateTemplate(f, lp)
+	if err != nil {
+		return err
+	}
+	return writeOutputs(outs)
+}
+
+// generateTemplate returns a template file's generated files, and names the file in an error.
+func generateTemplate(f templsrc.File, lp livePackage) (_ []output, err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("%s: %w", f.Path, err)
@@ -273,7 +289,7 @@ collects its handler bindings, and determines every dispatch table in the
 package and which template writes it (see [[#one-table][One table per state type]]).
 An error in any template in the directory therefore stops the run before
 the bennu CLI writes any file in the package. Generation itself can also
-fail, so =generateFile= returns the outputs for a template file without
+fail, so =generateTemplate= returns the outputs for a template file without
 writing them. =Generate= writes the directory's outputs only after every
 file has generated successfully.
 
@@ -314,15 +330,13 @@ import (
 // with each live template parsed and each dispatch table worked out once.
 type livePackage struct {
 	index     gosrc.PackageIndex // the package names of the directory's imports
-	pkg       gosrc.Package
-	structs   formstruct.Structs // the package's form structs, each checked
 	templates templsrc.Package
 	live      map[string]liveTempl // the parsed live templates, by name
 	tables    []dispatchTable      // state types' tables first
 }
 
-func newLivePackage(index gosrc.PackageIndex, pkg gosrc.Package, structs formstruct.Structs, templates templsrc.Package, live map[string]liveTempl, tables []dispatchTable) livePackage {
-	return livePackage{index: index, pkg: pkg, structs: structs, templates: templates, live: live, tables: tables}
+func newLivePackage(index gosrc.PackageIndex, templates templsrc.Package, live map[string]liveTempl, tables []dispatchTable) livePackage {
+	return livePackage{index: index, templates: templates, live: live, tables: tables}
 }
 
 // loadLivePackage scans dir's package and form structs, transforms its templ files, and analyses them.
@@ -356,6 +370,13 @@ func analyse(dir string, index gosrc.PackageIndex, pkg gosrc.Package, structs fo
 			if err != nil {
 				return livePackage{}, fmt.Errorf("%s: %w", f.Path, err)
 			}
+			parsed.slots, err = typedArgSlots(parsed, pkg, structs)
+			if err != nil {
+				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
+			}
+			if err := checkLoops(parsed, pkg); err != nil {
+				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
+			}
 			if err := checkFormIDs(t); err != nil {
 				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
 			}
@@ -364,6 +385,9 @@ func analyse(dir string, index gosrc.PackageIndex, pkg gosrc.Package, structs fo
 			}
 			if bindings[t.Name], err = collectHandlerBindings(parsed, pkg, structs); err != nil {
 				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
+			}
+			if err := checkChildren(parsed, templates); err != nil {
+				return livePackage{}, fmt.Errorf("%s: %w", f.Path, err)
 			}
 			live[t.Name] = parsed
 		}
@@ -384,7 +408,17 @@ func analyse(dir string, index gosrc.PackageIndex, pkg gosrc.Package, structs fo
 	if err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
-	return newLivePackage(index, pkg, structs, templates, live, append(states, receiverTables(groups, recorded)...)), nil
+	return newLivePackage(index, templates, live, append(states, receiverTables(groups, recorded)...)), nil
+}
+
+// checkChildren rejects children for a callee without a template in the package.
+func checkChildren(t liveTempl, templates templsrc.Package) error {
+	for _, c := range componentSlots(t.slots) {
+		if _, ok := templates.Lookup(c.callee); c.children && !ok {
+			return fmt.Errorf("template %s: @%s: children are not supported yet for a callee without a template in the package", t.Name, c.callee)
+		}
+	}
+	return nil
 }
 
 // checkFormTargets checks each for target outside a loop, with handlers or without.
@@ -524,42 +558,34 @@ func Generate(path string) error {
 	}
 	if !info.IsDir() {
 		path = filepath.Clean(path)
-		lp, err := loadLivePackage(filepath.Dir(path))
-		if err != nil {
-			return err
-		}
-		f, ok := lp.templates.File(path)
-		if !ok {
-			return fmt.Errorf("%s: not a .templ file", path)
-		}
-		outs, err := generateFile(f, lp)
-		if err != nil {
-			return err
-		}
-		return writeOutputs(outs)
+		return generateFile(path)
 	}
 	dirs, err := templDirs(path)
 	if err != nil {
 		return err
 	}
 	for _, dir := range dirs {
-		lp, err := loadLivePackage(dir)
-		if err != nil {
-			return err
-		}
-		var outs []output
-		for _, f := range lp.templates.Files() {
-			o, err := generateFile(f, lp)
-			if err != nil {
-				return err
-			}
-			outs = append(outs, o...)
-		}
-		if err := writeOutputs(outs); err != nil {
+		if err := generateDir(dir); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func generateDir(dir string) error {
+	lp, err := loadLivePackage(dir)
+	if err != nil {
+		return err
+	}
+	var outs []output
+	for _, f := range lp.templates.Files() {
+		o, err := generateTemplate(f, lp)
+		if err != nil {
+			return err
+		}
+		outs = append(outs, o...)
+	}
+	return writeOutputs(outs)
 }
 
 // templDirs lists the directories under root that hold .templ files, except the skipped ones.
@@ -887,9 +913,7 @@ func (g *liveGenerator) run(f templsrc.File) ([]byte, error) {
 		if !ok {
 			return nil, fmt.Errorf("template %s: internal error: the loaded package lacks it", t.Name)
 		}
-		if err := g.generateTemplateCode(parsed); err != nil {
-			return nil, err
-		}
+		g.generateTemplateCode(parsed)
 	}
 	if g.err != nil {
 		return nil, g.err
@@ -1012,30 +1036,15 @@ DRAFT: =generateTemplateCode= takes a parsed template and generates its tree ren
 #+name: generate-for-template
 #+begin_src go :tangle internal/generator/live.go
 // generateTemplateCode writes a template's tree function, and the dispatch tables it owns.
-func (g *liveGenerator) generateTemplateCode(t liveTempl) error {
-	if err := g.checkChildren(t); err != nil {
-		return err
-	}
-	if err := g.generateTreeFunc(t); err != nil {
-		return fmt.Errorf("template %s: %w", t.Name, err)
-	}
+func (g *liveGenerator) generateTemplateCode(t liveTempl) {
+	g.generateTreeFunc(t)
 	for _, tbl := range g.lp.tables {
 		if tbl.owner == t.Name {
 			g.generateDispatchTable(tbl, t.BennuName())
 		}
 	}
-	return nil
 }
 
-// checkChildren rejects children for a callee without a template in the package.
-func (g *liveGenerator) checkChildren(t liveTempl) error {
-	for _, c := range componentSlots(t.slots) {
-		if _, ok := g.lp.templates.Lookup(c.callee); c.children && !ok {
-			return fmt.Errorf("template %s: @%s: children are not supported yet for a callee without a template in the package", t.Name, c.callee)
-		}
-	}
-	return nil
-}
 #+end_src
 
 DRAFT: The =livePackage= parsed the template into a =liveTempl= when it loaded the package. We will talk in detail about how that works later on.
@@ -1045,7 +1054,7 @@ DRAFT: The =livePackage= parsed the template into a =liveTempl= when it loaded t
 <<livegen-parse-live-template>>
 #+end_src
 
-DRAFT: The =livePackage= collects the handlers of every template when it loads the package, so an error in a handler stops the run before the bennu CLI writes any file of the package. =generateTreeFunc= then types the slots, which checks the template against its state type, as [[#handler-parameters][Event handler parameters]] describes.
+DRAFT: Package analysis collects each template's handlers, types its argument slots and checks its loops and component children before the bennu CLI writes any file of the package. The stored =liveTempl= has typed slots ready for =generateTreeFunc= to emit, as [[#handler-parameters][Event handler parameters]] describes.
 
 =generateTreeFunc= starts a new =staticsTable= with =newStaticsTable= for
 each tree function. The tree function's emitter and the loop and root slot
@@ -1088,14 +1097,7 @@ the slots, through =marked= too.
 //	  lv.Target(b)                              lv and state.Name, for a template with a state
 //	  t_qd1 := livegen.New(boardPageTreeStatics[0])
 //	  ^^^^^             ^^^^^^^^^^^^^^^^^^^^^^^  local, then g.statics.ref(t.statics)
-func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
-	slots, err := typedArgSlots(t, g.lp.pkg, g.lp.structs)
-	if err != nil {
-		return err
-	}
-	if err := checkLoops(t, g.lp.pkg); err != nil {
-		return err
-	}
+func (g *liveGenerator) generateTreeFunc(t liveTempl) {
 	defer qudyScope()()
 	local := qudyGensym("t")
 	name := renderTreeFuncName(t.Name)
@@ -1107,16 +1109,15 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 		//`	~{lv}.Target(~{state.Name})
 	}
 	//`	~local := livegen.New(~statics)
-	for i, s := range slots {
+	for i, s := range t.slots {
 		g.writeCodeBlocks(t.codes, i)
 		s.set(g, local, i)
 	}
-	g.writeCodeBlocks(t.codes, len(slots))
+	g.writeCodeBlocks(t.codes, len(t.slots))
 	//`	return ~local, nil
 	//`}
 	//`
 	g.writeStatics()
-	return nil
 }
 
 // writeStatics writes the shared statics variable after the tree function.
@@ -1313,7 +1314,7 @@ func (s handlerSlot) source() excerpt { return s.call.method }
 // set writes the event name's statement.
 //
 //	<button phx-click={ c.Set(345) }>set</button>    Set(lv bennu.Ctx, n int)
-//	root_qd2.Set(0, livegen.Text(livegen.On(lv, "C:Set", livegen.Method[func(bennu.Ctx, int)](c.Set))))
+//	root_qd2.Set(0, livegen.Text(livegen.On(lv, "Set", livegen.Method[func(bennu.Ctx, int)](c.Set))))
 //	                                        ^^  ^^^^^^^                 ^^^^^^^^^^^^^^^^^^^^  ^^^^^
 //	                                        lv  key                     sig                   the method, between its line directives
 func (s handlerSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
@@ -2235,7 +2236,7 @@ func TestAStyleErrorFailsTheTree(t *testing.T) {
 type styled struct{ Pings int }
 
 func (s *styled) DispatchTable() livegen.DispatchTable {
-	return livegen.DispatchTable{"styled:Ping": func(bennu.Ctx, livegen.Event) error {
+	return livegen.DispatchTable{"Ping": func(bennu.Ctx, livegen.Event) error {
 		s.Pings++
 		return nil
 	}}
@@ -2308,7 +2309,7 @@ func TestEveryRenderWritesAStyleOnce(t *testing.T) {
 		t.Fatalf("the second use renders %s, want nothing", got)
 	}
 
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"styled:Ping","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Ping","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -2693,9 +2694,9 @@ element only when =handlers= finds no handler in it or its branches.
 #+begin_src go :tangle internal/generator/templ.go
 // parseDecodeTarget reads the decode target from a form's for attribute, nil without one.
 //
-//	<form id="add" for={ livegen.For(lv.WithID("NewUser"), &u.NewUser, _form.Sync) }>
-//	                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the for attribute's livegen.For call
-//	                                                        ^ ^^^^^^^   the target: receiver u, field NewUser
+//	<form id="add" for={ livegen.For(lv, &u.NewUser, _form.Sync) }>
+//	                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the for attribute's livegen.For call
+//	                                      ^ ^^^^^^^   the target: receiver u, field NewUser
 func (mp *markupParser) parseDecodeTarget(e *parser.Element) (*decodeTarget, error) {
 	if e.Name != "form" {
 		return nil, nil
@@ -2741,7 +2742,7 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts in
 func (mp *markupParser) doConsumeAttrs(e *parser.Element, attrs []parser.Attribute, target* decodeTarget, styles []int) (sourceElement, error) {
 	values := phxValues{}
 	var refs []handlerRef
-	var conds [][2]sourceElement
+	var conds []conditionalAttr
 	for _, a := range attrs {
 		switch a := a.(type) {
 		case *parser.ConstantAttribute:
@@ -2766,7 +2767,7 @@ func (mp *markupParser) doConsumeAttrs(e *parser.Element, attrs []parser.Attribu
 				}
 			case strings.HasPrefix(key, "phx-"):
 				event := strings.TrimPrefix(key, "phx-")
-				ref, err := mp.handlerRef(e.Name, event, a, target)
+				ref, err := mp.handlerRef(event, a, target)
 				if err != nil {
 					return sourceElement{}, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
 				}
@@ -3121,10 +3122,10 @@ generated file of each test case below.
 | an alias of templ and templ itself                     | ~import t "github.com/a-h/templ"\n\ntempl p(lv bennu.Ctx, s string) { <b>{ t.EscapeString(s) }{ templ.EscapeString(s) }</b> }~                                | ~"github.com/a-h/templ"\n\tt "github.com/a-h/templ"~                                                                                                                                    |
 | the reference to bennu's guard                      | ~templ p(lv bennu.Ctx) { <h1>hi</h1> }~                                                                                                       | ~var _ = bennu_p~
 | livegen.On opens a slot for the event name | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }~ | ~var pTreeStatics = [][]string{\n\t{"<b phx-click=\"", "\">hi</b>"},~ |
-| the event name slot calls On with the template's lv | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }~ | ~livegen.Text(livegen.On(lv, "C:Inc", livegen.Method[func(bennu.Ctx)](c.Inc)))~ |
-| lv by another name | ~templ p(l bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }~ | ~livegen.Text(livegen.On(l, "C:Inc", livegen.Method[func(bennu.Ctx)](c.Inc)))~ |
-| a sugared handler gets lv | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }~ | ~livegen.Text(livegen.On(lv, "C:Inc", livegen.Method[func(bennu.Ctx)](c.Inc)))~ |
-| a component call gets the field's id                   | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }~                                                        | ~childTree(lv.WithID("Left"), &b.Left)~
+| the event name slot calls On with the template's lv | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }~ | ~livegen.Text(livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](c.Inc)))~ |
+| lv by another name | ~templ p(l bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }~ | ~livegen.Text(livegen.On(l, "Inc", livegen.Method[func(bennu.Ctx)](c.Inc)))~ |
+| a sugared handler gets lv | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }~ | ~livegen.Text(livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](c.Inc)))~ |
+| a component call gets the field's id                   | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }~                                                        | ~childTree(lv.WithField("Left"), &b.Left)~
 | the dispatch table | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }~ | ~func (c *C) DispatchTable() livegen.DispatchTable~ |
 | each handler once, sorted | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>a</b><b phx-click={ c.Dec }>b</b><b phx-click={ c.Inc }>c</b> }~ | <<generate-each-handler-once-sorted-want>> |
 | an attribute expression opens a slot inside the quotes | ~templ p(lv bennu.Ctx, s string) { <p title={ s }>x</p> }~                                                                                                    | ~var pTreeStatics = [][]string{\n\t{"<p title=\"", "\">x</p>"},~                                                                                                                                         |
@@ -3155,44 +3156,39 @@ generated file of each test case below.
 | an hx-on attribute is a script attribute               | ~templ p(lv bennu.Ctx, s templ.ComponentScript) { <b hx-on:click={ s }>x</b> }~ | ~t_qd1.Set(1, livegen.Raw(script_qd2.Call))~ |
 | a class value from templ imports templ                 | ~templ p(lv bennu.Ctx, b *B) { <p class={ templ.KV("b", b.On) }>x</p> }~ | ~"github.com/a-h/templ"~ |
 | a component call nests the callee's tree               | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~                                                                               | <<generate-a-component-call-nests-the-callee-s-tree-want>> |
-| a component call passes its other arguments along      | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left, "title")</div> }~                                                                      | ~childTree(lv.WithID("#Left"), &b.Left, "title")~                                                                                                                                        |
-| a state argument with a function literal               | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), b.Pick(func() *C { return &b.Left }))</div> }~                                                  | ~childTree(lv.WithID("#Left"), b.Pick(func() *C { return &b.Left }))~ |
-| a method call as the state gets its text as the id    | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~                                                 | ~child_qd2, err_qd3 := childTree(lv.WithID("Cell()"), b.Cell())~                                                                                                                                            |
-| two method calls of one type get two ids               | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.Cell())</div><div>@child(lv, b.Other())</div> }~ | ~childTree(lv.WithID("Other()"), b.Other())~ |
-| one call twice gets a count                            | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left)</div><div>@child(lv, &b.Left)</div> }~ | <<generate-one-call-twice-gets-a-count-want>> |
-| a nested field's path names the component              | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left.Inner)</div> }~                                               | ~childTree(lv.WithID("Left.Inner"), &b.Left.Inner)~ |
-| a written id and a field's id side by side             | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Right)</div><div>@child(lv, &b.Left)</div> }~          | ~childTree(lv.WithID("Left"), &b.Left)~ |
+| a component call passes its other arguments along      | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left, "title")</div> }~                                                                      | ~childTree(lv.WithField("Left").WithID("Left"), &b.Left, "title")~                                                                                                                                        |
+| an argument with a function literal | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left, b.Pick(func() *C { return &b.Left }))</div> }~ | ~childTree(lv.WithField("Left"), &b.Left, b.Pick(func() *C { return &b.Left }))~ |
+| one call twice shares its id                            | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left)</div><div>@child(lv, &b.Left)</div> }~ | <<generate-one-call-twice-shares-its-id-want>> |
+| a nested field's path names the component              | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left.Inner)</div> }~                                               | ~childTree(lv.WithField("Left").WithField("Inner"), &b.Left.Inner)~ |
+| a written id and a field's id side by side             | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Right)</div><div>@child(lv, &b.Left)</div> }~          | ~childTree(lv.WithField("Left"), &b.Left)~ |
 | two templates on one state type share one table        | ~templ cell(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>+</b> } templ view(lv bennu.Ctx, v *C) { <i phx-click={ v.Dec }>-</i> }~               | <<generate-two-templates-on-one-state-type-share-one-table-want>> |
-| a field in parentheses gets the field's id             | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &(b.Left))</div> }~                                                 | ~childTree(lv.WithID("Left"), &(b.Left))~ |
-| an id from an expression passes as written             | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID(b.Name), &b.Left)</div> }~                                | ~childTree(lv.WithID("#"+b.Name), &b.Left)~ |
-| a call with children to a template of the file         | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left) { <i>y</i> }</div> }~                                    | ~childTree(lv.WithID("Left"), &b.Left)~ |
-| a state from a function call                           | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, pick(b))</div> }~ | ~childTree(lv.WithID("@child"), pick(b))~ |
-| a state from a code block                              | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { {{ l := &b.Left }} <div>@child(lv, l)</div> }~ | ~childTree(lv.WithID("@child"), l)~ |
-| a state from another parameter                         | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }~ | ~childTree(lv.WithID("@child"), extra)~ |
-| a template from another package keeps its package      | ~templ p(lv bennu.Ctx, b *B) { <div>@ui.Counter(lv, &b.UI)</div> }~                                                                                  | ~ui.CounterTree(lv.WithID("UI"), &b.UI)~ |
+| a field in parentheses gets the field's id             | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &(b.Left))</div> }~                                                 | ~childTree(lv.WithField("Left"), &(b.Left))~ |
+| an id from an expression qualifies the path             | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID(b.Name), &b.Left)</div> }~                                | ~childTree(lv.WithField("Left").WithID(b.Name), &b.Left)~ |
+| a call with children to a template of the file         | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left) { <i>y</i> }</div> }~                                    | ~childTree(lv.WithField("Left"), &b.Left)~ |
+| a template from another package keeps its package      | ~templ p(lv bennu.Ctx, b *B) { <div>@ui.Counter(lv, &b.UI)</div> }~                                                                                  | ~ui.CounterTree(lv.WithField("UI"), &b.UI)~ |
 | a plain call renders the callee's markup               | ~templ badge(n int) { <i>{ n }</i> } templ p(lv bennu.Ctx, b *B) { <div>@badge(3)</div> }~                                                            | ~markup_qd2, err_qd3 := livegen.Markup(lv, badge(3))~ |
 
 #+name: generate-each-handler-once-sorted-want
 #+begin_src go -i :exports none
-"C:Dec": func(lv bennu.Ctx, _ livegen.Event) error {
+"Dec": func(lv bennu.Ctx, _ livegen.Event) error {
 			c.Dec(lv)
 			return nil
 		},
-		"C:Inc": func(
+		"Inc": func(
 #+end_src
 
 #+name: generate-a-component-call-nests-the-callee-s-tree-want
 #+begin_src go -i :exports none
-child_qd2, err_qd3 := childTree(lv.WithID("#Left"), &b.Left)
+child_qd2, err_qd3 := childTree(lv.WithField("Left").WithID("Left"), &b.Left)
 	if err_qd3 != nil {
 		return nil, err_qd3
 	}
 	t_qd1.Set(0, child_qd2)
 #+end_src
 
-#+name: generate-one-call-twice-gets-a-count-want
+#+name: generate-one-call-twice-shares-its-id-want
 #+begin_src go -i :exports none
-childTree(lv.WithID("Left~2"), &b.Left)
+child_qd4, err_qd5 := childTree(lv.WithField("Left"), &b.Left)
 #+end_src
 
 #+name: generate-two-templates-on-one-state-type-share-one-table-want
@@ -3201,11 +3197,11 @@ childTree(lv.WithID("Left~2"), &b.Left)
 // bind their values and call their methods.
 func (c *C) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"C:Inc": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Inc": func(lv bennu.Ctx, _ livegen.Event) error {
 			c.Inc(lv)
 			return nil
 		},
-		"C:Dec": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Dec": func(lv bennu.Ctx, _ livegen.Event) error {
 			c.Dec(lv)
 #+end_src
 
@@ -3261,9 +3257,8 @@ message that contains =rejects=.
 | handlers without a state parameter | ~templ p(lv bennu.Ctx) { <b phx-click={ c.Inc }>hi</b> }~ | need a state parameter |
 | a Go expression in a script              | ~templ p(lv bennu.Ctx, n int) { <script>let a = {{ n }};</script> }~ | pass the value in a data attribute |
 | spread attributes                        | ~templ p(lv bennu.Ctx, a templ.Attributes) { <b { a... }>x</b> }~                                                                           | not supported yet                |
-| an id with a slash                       | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("a/b"), &b.Left)</div> }~                                                              | slash                            |
-| the same id twice                        | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Left"), &b.Right)</div> }~               | used twice                       |
-| one id, two states in two templates      | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Left)</div> } templ q(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Right)</div> }~ | names another state |
+| one path for two states | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left"), &b.Right)</div><div>@child(lv, &b.Left)</div> }~ | names another state |
+| one id, two states in two templates      | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("X"), &b.Left)</div> } templ q(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("X"), &b.Right)</div> }~ | names another state |
 | a component call without a state         | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"))</div> }~                                                                      | the state                        |
 | a component call with children           | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left) { <b>x</b> }</div> }~                                                | not supported yet                |
 | the old call syntax                      | ~templ badge() { <i>b</i> } templ p(lv bennu.Ctx, b *B) { <div>{! badge() }</div> }~ | deprecated call syntax |
@@ -3271,6 +3266,11 @@ message that contains =rejects=.
 | a handler inside a live call's children | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left) { <button phx-click={ b.Reset }>x</button> }</div> }~ | inside the children of @child |
 | a plain call with children               | ~templ badge(n int) { <i>{ n }</i> } templ p(lv bennu.Ctx, b *B) { <div>@badge(3) { <b>x</b> }</div> }~                                      | not supported yet for a plain call |
 | a return in a code block                 | ~templ p(lv bennu.Ctx, b *B) {\n\t{{ return nil }}\n\t<b>x</b>\n}~ | a return stops templ's render early |
+| a method's result as the state | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~ | is not a field path |
+| two method results of one type | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.Cell())</div><div>@child(lv, b.Other())</div> }~ | is not a field path |
+| a state from a function call | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, pick(b))</div> }~ | is not a field path |
+| a state from a code block | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { {{ l := &b.Left }} <div>@child(lv, l)</div> }~ | is not a field path |
+| a state from another parameter | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }~ | is not a field path |
 
 #+name: TestGenerateRejects
 #+begin_src go :tangle internal/generator/generator_test.go :exports none
@@ -3300,11 +3300,11 @@ two handlers, so its state gets this method beside the tree rendering function:
 // bind their values and call their methods.
 func (c *counter) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"counter:Dec": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Dec": func(lv bennu.Ctx, _ livegen.Event) error {
 			c.Dec(lv)
 			return nil
 		},
-		"counter:Inc": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Inc": func(lv bennu.Ctx, _ livegen.Event) error {
 			c.Inc(lv)
 			return nil
 		},
@@ -3312,8 +3312,8 @@ func (c *counter) DispatchTable() livegen.DispatchTable {
 }
 #+end_src
 
-Every entry comes from the event expression; for example, =livegen.On(lv, c.Dec)= is
-translated to the ="counter:Dec"= entry above, the state's type and the method. The generator rejects =livegen.On= call on
+Every entry comes from the event expression; for example, =livegen.On(lv, "Dec", c.Dec)= is
+translated to the ="Dec"= entry above, the call's key. The generator rejects =livegen.On= call on
 anything but methods on the state parameter passed to the template, a type in
 the same package in the template. The one exception is a method of a form field
 of the state (see [[#forms-generation][Forms]]). If it cannot find the corresponding method in
@@ -3345,13 +3345,13 @@ package generator
 import (
 	"fmt"
 	"maps"
+	"net/url"
 	"slices"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
-	"github.com/bilus/bennu/internal/transform"
 )
 #+end_src
 
@@ -3362,12 +3362,17 @@ type sourceElement struct {
 	name   string
 	values map[string]phxValue
 	refs   []handlerRef
-	conds  [][2]sourceElement // the then and else branches of each conditional attribute
+	conds  []conditionalAttr
 	inputs []groupInput       // inputs records the form's checkboxes and radios
 }
 
+type conditionalAttr struct {
+	thenBranch sourceElement
+	elseBranch sourceElement
+}
+
 // newSourceElement rejects a phx-value key in two lists that may render together.
-func newSourceElement(name string, values map[string]phxValue, refs []handlerRef, conds [][2]sourceElement, inputs []groupInput) (sourceElement, error) {
+func newSourceElement(name string, values map[string]phxValue, refs []handlerRef, conds []conditionalAttr, inputs []groupInput) (sourceElement, error) {
 	at := sourceElement{name: name, values: values, refs: refs, conds: conds, inputs: inputs}
 	if _, err := at.valueKeys(); err != nil {
 		return sourceElement{}, err
@@ -3379,9 +3384,8 @@ func newSourceElement(name string, values map[string]phxValue, refs []handlerRef
 func (at sourceElement) handlers() []handlerRef {
 	refs := slices.Clone(at.refs)
 	for _, c := range at.conds {
-		for _, branch := range c {
-			refs = append(refs, branch.handlers()...)
-		}
+        refs = append(refs, c.thenBranch.handlers()...)
+        refs = append(refs, c.elseBranch.handlers()...)
 	}
 	return refs
 }
@@ -3446,10 +3450,10 @@ template parameter. The call's first
 argument must be the template's own =lv=, since the tree rendering function
 passes =lv= along, and the attribute's value is a slot rather than a
 static, because the component's id is a render-time value.
-=parseHandlerCallArgs= reads the two arguments by position, so no other code
+=parseHandlerCallArgs= reads the three arguments by position, so no other code
 counts them.
 
-A handler's =lv= may include =WithID= calls with literal ids. The sugar adds these calls for handlers of a form bound to a state field, as in =livegen.On(lv.WithID("Profile"), s.Save)=. The =literalIDs= function separates the ids from =lv=, and =entryKey= places them before the receiver's type and method. The resulting entry key matches the event name produced by =livegen.On= at run time, giving separate entries to two forms of one type or to one method bound on two forms.
+The key of a form event identifies the form to decode. The sugar transform supplies the decoded field to =livegen.EntryKey=, which appends it after =?for==, as in =Save?for=Profile=. This gives separate entries to two forms of the same type or to one method bound on two forms. A method bound both on a form and on another element also has two entries: the form entry decodes the form, and the other entry performs no decode.
 
 #+name: livegen-handler-ref
 #+begin_src go :tangle internal/generator/handler.go
@@ -3459,12 +3463,11 @@ type handlerRef struct {
 	target                         *decodeTarget
 	recorded                       bool     // receiver recorded by the sugar under its id
 	typePath                       []string // fields from the state, with [] for element steps
-	ids                            []string // the literal WithID segments on lv, which prefix the event
 	call                           *handlerCall
 }
 
-func newHandlerRef(event, receiver, field, method string, target *decodeTarget, ids []string, call *handlerCall) handlerRef {
-	return handlerRef{event: event, receiver: receiver, field: field, method: method, target: target, ids: ids, call: call}
+func newHandlerRef(event, receiver, field, method string, target *decodeTarget, call *handlerCall) handlerRef {
+	return handlerRef{event: event, receiver: receiver, field: field, method: method, target: target, call: call}
 }
 
 // newRecordedHandlerRef creates a handler reference with a recorded receiver's field path and form.
@@ -3491,109 +3494,73 @@ func (r handlerRef) String() string {
 	return r.receiver + "." + r.field + "." + r.method
 }
 
-// parseHandlerCallArgs splits a livegen.On call's arguments: lv and
-// the method, with the key between them in a completed call.
+// parseHandlerCallArgs splits a livegen.On call's arguments: lv, the key and the method.
 //
-//	livegen.On(lv, c.Inc)              livegen.On(lv, "C:Inc", c.Inc)
-//	           ^^  ^^^^^                          ^^           ^^^^^
-//	           lv  method                         lv           method
-func parseHandlerCallArgs(call gosrc.Call) (lv, method string, ok bool) {
-	switch len(call.Args) {
-	case 2, 3:
-		return call.Args[0], call.Args[len(call.Args)-1], true
+//	livegen.On(lv, "Inc", c.Inc)
+//	           ^^   ^^^   ^^^^^
+//	           lv   key   method
+func parseHandlerCallArgs(call gosrc.Call) (lv, key, method string, ok bool) {
+	if len(call.Args) != 3 {
+		return "", "", "", false
 	}
-	return "", "", false
+	key, err := gosrc.ParseStringLiteral(call.Args[1])
+	if err != nil {
+		return "", "", "", false
+	}
+	return call.Args[0], key, call.Args[2], true
 }
 
 // handlerRefOf reads a livegen.On call's handler with its decode target.
 //
-//	livegen.On(lv, s.Profile.Changed)                    lv first; receiver s, field Profile, method Changed
-//	        ^^  ^ ^^^^^^^ ^^^^^^^
-//	livegen.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit)  recorded: a receiver variable first; r, Stats, Hit
-//	        ^^^^^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^
-func handlerRefOf(element, event string, attr *parser.ExpressionAttribute, lv string, target *decodeTarget) (handlerRef, error) {
+//	livegen.On(lv, "Changed", s.Profile.Changed)             lv first; receiver s, field Profile, method Changed
+//	           ^^             ^ ^^^^^^^ ^^^^^^^
+//	livegen.On(_lv_1.Target(&r.Stats), "Hit", r.Stats.Hit)   recorded: a receiver's lv first; r, Stats, Hit
+//	           ^^^^^^^^^^^^^^^^^^^^^^         ^^^^^^^^^^^
+func handlerRefOf(event string, attr *parser.ExpressionAttribute, lv string, target *decodeTarget) (handlerRef, error) {
 	expr := attr.Expression.Value
 	call, err := gosrc.ParseCall(expr)
-	first, method, ok := parseHandlerCallArgs(call)
+	first, key, method, ok := parseHandlerCallArgs(call)
 	if err != nil || !strings.HasSuffix(call.Fun, ".On") || !ok {
-		return handlerRef{}, fmt.Errorf("%s: internal error: want a livegen.On(%s, method) call", expr, lv)
+		return handlerRef{}, fmt.Errorf("%s: internal error: want a livegen.On(%s, key, method) call", expr, lv)
 	}
-	on := newHandlerCall(attr, first, method)
-	first, ids := literalIDs(first)
-	if first != lv && (len(ids) > 0 || !transform.IsReceiverVar(first)) {
-		return handlerRef{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
-	}
+	on := newHandlerCall(first, key, newExcerpt(method, attr.Expression.Range.From))
 	sel, err := gosrc.ParseSelector(method)
 	if err != nil || sel.Ptr {
-		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state, of a form field in it, or of a loop's element", expr)
+		return handlerRef{}, fmt.Errorf("%s: internal error: want a method selector", expr)
 	}
 	own := newDecodeTarget(sel.Path[0], strings.Join(sel.Path[1:], "."))
-	decodeInto, err := decodeTargetFor(element, event, own, target)
+	decodeInto, err := decodeTargetFor(key, own, target)
 	if err != nil {
 		return handlerRef{}, fmt.Errorf("%s: %w", expr, err)
 	}
 	if first != lv {
 		return newRecordedHandlerRef(event, own.receiver, own.field, sel.Sel, decodeInto, on), nil
 	}
-	return newHandlerRef(event, own.receiver, own.field, sel.Sel, decodeInto, ids, on), nil
-}
-
-// literalIDs separates the WithID calls with a literal id from the lv they extend.
-//
-//	lv.WithID("Billing")          lv, ids Billing
-//	lv.WithID(livegen.RowID(…))   the call itself, no ids: an id from an expression
-func literalIDs(first string) (string, []string) {
-	var ids []string
-	for {
-		call, err := gosrc.ParseCall(first)
-		if err != nil || len(call.Args) != 1 {
-			return first, ids
-		}
-		base, isWithID := strings.CutSuffix(call.Fun, ".WithID")
-		id, err := gosrc.ParseStringLiteral(call.Args[0])
-		if !isWithID || err != nil {
-			return first, ids
-		}
-		ids = append([]string{id}, ids...)
-		first = base
-	}
+	return newHandlerRef(event, own.receiver, own.field, sel.Sel, decodeInto, on), nil
 }
 #+end_src
 
-A =handlerCall= records a handler attribute's =livegen.On= call as produced by the sugar: the attribute, the call's =lv=, and the method value, at the handler expression's position in the template. =handlerBindings= finds the method's key and the signature used by the dispatch entry's call. Then =complete= inserts the key into the attribute, giving templ's generator =livegen.On(lv, "C:Set", c.Set)=. =handlerSlot= uses the same key and signature to write the tree function's call.
+A =handlerCall= records the =livegen.On= call that the sugar wrote for a handler attribute, preserving its =lv=, key and method value at the handler expression's position in the template. =handlerBindings= finds the signature used by the dispatch entry's call, and =complete= records that signature. With the key and signature, =handlerSlot= writes the tree function's call. The generator writes nothing into the attribute, leaving templ's generator to read =livegen.On(lv, "Set", c.Set)= exactly as the sugar wrote it.
 
 #+begin_src go :tangle internal/generator/handler_call.go :exports none
 package generator
-
-import (
-	"strconv"
-
-	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/bennu/internal/templsrc"
-)
 #+end_src
 
 #+begin_src go :tangle internal/generator/handler_call.go
-// handlerCall is a handler attribute's livegen.On call, completed with its key and signature.
+// handlerCall is a handler attribute's livegen.On call, completed with its signature.
 type handlerCall struct {
-	attr   *parser.ExpressionAttribute // the attribute, rewritten by complete
-	lv     string                       // the call's first argument
-	method excerpt                      // the method value, at the handler expression's place
-	key    string                       // the method's key in its table, once complete
-	sig    string                       // the method's type for livegen.Method, once complete
+	lv     string  // the call's first argument
+	key    string  // the method's key in its table
+	method excerpt // the method value, at the handler expression's place
+	sig    string  // the method's type for livegen.Method, once complete
 }
 
-func newHandlerCall(attr *parser.ExpressionAttribute, lv, method string) *handlerCall {
-	return &handlerCall{attr: attr, lv: lv, method: newExcerpt(method, attr.Expression.Range.From)}
+func newHandlerCall(lv, key string, method excerpt) *handlerCall {
+	return &handlerCall{lv: lv, key: key, method: method}
 }
 
-// complete records the key and the signature, and writes the key into the attribute.
-//
-//	livegen.On(lv, c.Set)   becomes   livegen.On(lv, "C:Set", c.Set)
-func (c *handlerCall) complete(key, sig string) {
-	c.key, c.sig = key, sig
-	c.attr.Expression.Value = templsrc.LivegenPkgName + ".On(" + c.lv + ", " + strconv.Quote(key) + ", " + c.method.text + ")"
-}
+// complete records the method's signature.
+func (c *handlerCall) complete(sig string) { c.sig = sig }
 #+end_src
 
 On a =<form>=, a =for= attribute containing a =livegen.For= call names
@@ -3606,14 +3573,7 @@ unchanged by the transform names a field whose type is not a form
 struct. Since HTML has no =for= attribute on =<form>=, =checkFormTargets=
 rejects it with the reason from =formTypeOf=.
 
-The call's =lv= can include literal ids, as in a =livegen.On= call. For a
-state field, the sugar transform writes
-=livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync)= (see
-[[file:TRANSFORMS.org::#form-sugar][A form's field, written once]]). The handlers use these ids through their
-=lv= to name the form's events. =decodeTargetOf= reads the decode target
-from the second argument; neither the ids nor the third argument, the
-form's sync function, affects it. Only the transform writes this call,
-so any other call shape is an internal error.
+For every form, the sugar transform uses the template's =lv= in =livegen.For(lv, &s.Profile, _form.Sync)= (see [[file:TRANSFORMS.org::#form-sugar][A form's field, written once]]). =decodeTargetOf= takes the decode target from the second argument. The third argument supplies the form's sync function and has no effect on that target. Since only the transform writes this call, any other call shape is an internal error.
 
 #+name: livegen-decode-target
 #+begin_src go :tangle internal/generator/handler.go
@@ -3626,15 +3586,15 @@ func newDecodeTarget(receiver, field string) decodeTarget {
 
 // decodeTargetOf reads the form field out of the livegen.For call the sugar wrote.
 //
-//	livegen.For(lv, &t.Edit, _form.Sync)                         receiver t, field Edit
+//	livegen.For(lv, &t.Edit, _form.Sync)        receiver t, field Edit
 //	            ^^   ^ ^^^^
-//	livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync)   receiver s, field Profile, with an id on lv
+//	livegen.For(lv, &s.Profile, _form.Sync)     receiver s, field Profile
 func decodeTargetOf(expr, lv string) (decodeTarget, error) {
 	call, err := gosrc.ParseCall(expr)
 	if err != nil || !isFormCall(expr) || len(call.Args) != 3 {
 		return decodeTarget{}, fmt.Errorf("%s: internal error: want a livegen.For(%s, &field, sync) call", expr, lv)
 	}
-	if base, _ := literalIDs(call.Args[0]); base != lv {
+	if call.Args[0] != lv {
 		return decodeTarget{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
 	}
 	sel, err := gosrc.ParseSelector(call.Args[1])
@@ -3680,20 +3640,10 @@ import (
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/read"
 	"github.com/bilus/bennu/internal/templsrc"
-	"github.com/bilus/bennu/livegen"
 )
 #+end_src
 
-The generator calls =livegen.NewComponentID= and =livegen.EntryKey= instead of
-constructing =event.Method= values, leaving =event= and =livectx= as implementation
-details behind =bennu= and =livegen=, the package shared by the generator and its
-generated code. =NewComponentID= calls the runtime's constructor, so it
-validates component id segments by the runtime's rules. =EntryKey= builds a
-dispatch table key such as =cell:Inc= from the receiver type's name and the
-method's name, using the same validation and text as =DispatchClientEvent= when it looks
-up an event, so the generated table and the dispatcher agree by construction.
-A =handlerBinding= keeps the type name and method name read from the source,
-along with the key returned by =EntryKey=.
+The sugar transform calls =livegen.EntryKey= instead of constructing =event.Method= values, keeping =event= and =livectx= behind =bennu= and =livegen=, the package shared by the bennu CLI and its generated code. =EntryKey= builds a dispatch table key such as =Inc= from the method's name and, for a form event, the field that the event decodes. It calls =NewMethod= to obtain the same validation and text as =TargetMethod=, ensuring that the call's key agrees with the dispatcher. A =handlerBinding= stores the declaring type's name, the method's name from the source, and the key from the call. The declaring type's name selects the table for a recorded receiver's binding.
 
 #+name: livegen-target
 #+caption: livegen/target.go
@@ -3701,26 +3651,19 @@ along with the key returned by =EntryKey=.
 package livegen
 
 import (
-	"github.com/bilus/bennu"
 	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/livectx"
 )
 
-// NewComponentID returns the id with the segments, or an error for an empty
-// segment or one holding a slash or a colon.
-func NewComponentID(segments ...string) (bennu.ComponentID, error) {
-	return livectx.NewID(segments...)
-}
-
-// EntryKey returns a dispatch table's key for a method of the type, as Dispatch looks it up.
-func EntryKey(typeName, method string) (string, error) {
-	base, err := event.NewBaseType(typeName)
+// EntryKey returns a dispatch table's key for a method, as Dispatch looks it up.
+// form is the form field a form event decodes, or empty.
+func EntryKey(method, form string) (string, error) {
+	m, err := event.NewMethod(livectx.PageID(), method)
 	if err != nil {
 		return "", err
 	}
-	m, err := event.NewMethod(event.NewReceiver(livectx.PageID(), base), method)
-	if err != nil {
-		return "", err
+	if form != "" {
+		m = m.WithParam("for", form)
 	}
 	return m.Key(), nil
 }
@@ -3731,8 +3674,8 @@ func EntryKey(typeName, method string) (string, error) {
 // handlerBinding is an event's binding to a handler method.
 type handlerBinding struct {
 	template         string // the binding's template, such as cell
-	key              string // the table's key, the receiver's type and the method, such as cell:Inc
-	typ              string // the receiver's base type name
+	key              string // the table's key, the method and its parameters, such as Inc
+	typ              string // the type that declares the method
 	method           string // the method's name
 	field            string
 	sig              gosrc.Signature
@@ -3766,9 +3709,9 @@ func (h handlerBinding) formPtr(recv string) string {
 
 // event returns the binding's event name, without a component id.
 //
-//	"profile:Changed": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
-//	 ^^^^^^^ ^^^^^^^
-//	 type    method   the receiver's type, not the field's name Profile
+//	"Changed": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+//	 ^^^^^^^
+//	 method   the key holds no type, since a table holds one type's methods
 func (h handlerBinding) event() string { return h.key }
 
 // handlerBindings lists the handlers of the template's element with their signatures and fills.
@@ -3783,25 +3726,18 @@ func (at sourceElement) handlerBindings(template, bennuName string, state gosrc.
 			return nil, err
 		}
 		sig, found := typ.Method(ref.method)
-		key, err := ref.entryKey(base)
-		if err != nil {
-			return nil, fmt.Errorf("phx-%s={ %s }: %w", ref.event, ref, err)
-		}
 		passLv := !found || templsrc.LeadsWithCtx(sig.Params)
-		callKey, err := livegen.EntryKey(base, ref.method)
-		if err != nil {
-			return nil, fmt.Errorf("phx-%s={ %s }: %w", ref.event, ref, err)
+		form := ""
+		if ref.target != nil {
+			form = ref.target.field
 		}
-		ref.call.complete(callKey, witnessSig(bennuName, sig, found, passLv))
+		ref.call.complete(witnessSig(bennuName, sig, found, passLv))
+		key := ref.call.key
 		if ref.recorded {
 			list = append(list, newRecordedHandlerBinding(template, key, base, ref.method, sig, passLv, ref.recordedFill()))
 			continue
 		}
-		fill := ""
-		if ref.target != nil {
-			fill = ref.target.field
-		}
-		list = append(list, newHandlerBinding(template, key, base, ref.method, ref.field, sig, passLv, fill))
+		list = append(list, newHandlerBinding(template, key, base, ref.method, ref.field, sig, passLv, form))
 	}
 	return list, nil
 }
@@ -3829,21 +3765,6 @@ func witnessSig(bennuName string, sig gosrc.Signature, found, passLv bool) strin
 
 #+name: livegen-handler-bindings
 #+begin_src go :tangle internal/generator/bindings.go
-// entryKey is the handler's table key: the WithID segments, then the receiver's type and the method.
-func (r handlerRef) entryKey(base string) (string, error) {
-	key, err := livegen.EntryKey(base, r.method)
-	if err != nil {
-		return "", err
-	}
-	for i := len(r.ids) - 1; i >= 0; i-- {
-		if _, err := livegen.NewComponentID(r.ids[i]); err != nil {
-			return "", err
-		}
-		key = r.ids[i] + "/" + key
-	}
-	return key, nil
-}
-
 // recordedFill is the form a recorded receiver's entry decodes: the receiver itself, a field of it, or none.
 func (r handlerRef) recordedFill() string {
 	switch {
@@ -3852,7 +3773,7 @@ func (r handlerRef) recordedFill() string {
 	case r.target.field == r.field:
 		return fillReceiver
 	}
-	return r.target.field // decodeTargetFor allows only the receiver's own form or one on a method of the receiver
+	return r.target.field // the sugar allows only the receiver's own form or one on a method of the receiver
 }
 
 // collectHandlerBindings lists the template's handlers, each once,
@@ -3878,14 +3799,8 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package, structs formstruct.S
 				table = h.typ + " " + table // a recorded receiver's entry goes into its type's table
 			}
 			prev, ok := seen[table]
-			if ok && prev.field != h.field {
-				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s give one event name, so call one field's method from a method of the state", state.Name, prev.field, state.Name, h.field, h.typ)
-			}
-			if ok && prev.fill != h.fill && prev.fill != "" && h.fill != "" {
-				return nil, fmt.Errorf("%s is bound on two forms, %s and %s, so bind another method on one of them", h.event(), prev.fill, h.fill)
-			}
-			if ok && prev.fill != h.fill {
-				return nil, fmt.Errorf("%s is bound on a form and on another element, so bind another method on the other element", h.event())
+			if ok && (prev.field != h.field || prev.fill != h.fill) {
+				return nil, fmt.Errorf("%s: internal error: two handlers under one key differ in their field or form", h.event())
 			}
 			if ok {
 				continue
@@ -3899,7 +3814,7 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package, structs formstruct.S
 }
 #+end_src
 
-DRAFT: =generateDispatchTable= writes every table of the package: the table of a state type, with the entries of every template on the type, and the table of a recorded type without templates (see [[#one-table][One table per state type]]). The table's comment names the templates whose handlers it holds. It says event names rather than the event names, since the handlers of one template on other types go into the tables of those types. A state type gets no table when no template on the type has handlers of its own and no handler of the package has a receiver of the type. =collectHandlerBindings= rejects a template that binds one method on two form fields of one type.
+DRAFT: =generateDispatchTable= writes every table of the package: the table of a state type, with the entries of every template on the type, and the table of a recorded type without templates (see [[#one-table][One table per state type]]). The table's comment names the templates whose handlers it holds. It says event names rather than the event names, since the handlers of one template on other types go into the tables of those types. A state type gets no table when no template on the type has handlers of its own and no handler of the package has a receiver of the type.
 
 #+name: generate-dispatch-table-func
 #+begin_src go :tangle internal/generator/live_qudy.go
@@ -3950,7 +3865,7 @@ its output lines inside =qudyCapture=, which returns them as a string.
 #+begin_src go :tangle internal/generator/live_qudy.go
 // generateDispatchEntry writes a table entry that calls the handler on recv.
 //
-//	"item:Add": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+//	"Add": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 //	 ^^^^^^^^                     ^^^^^
 //	 h.key                        the event, named once a parameter reads it
 //		n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")     one per value parameter
@@ -4167,7 +4082,7 @@ func (at sourceElement) bindValues(state gosrc.Param, pkg gosrc.Package, structs
 		list = append(list, bound...)
 	}
 	for _, c := range at.conds {
-		for _, branch := range c {
+		for _, branch := range []sourceElement{c.thenBranch, c.elseBranch} {
 			bound, taken, err := branch.bindValues(state, pkg, structs, values)
 			if err != nil {
 				return nil, nil, err
@@ -4397,7 +4312,7 @@ source.
 | the attribute may come first | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-value-n="5" phx-click={ c.Add }>hi</b> }~ | ~c.Add(lv, n_qd2)~ |
 | two parameters bind in order | ~type C struct{}; func (c *C) Move(lv bennu.Ctx, x int, y string) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Move } phx-value-x="1" phx-value-y="a">hi</b> }~ | ~c.Move(lv, x_qd2, y_qd4)~ |
 | two handlers on one element share its values | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}; func (c *C) Key(lv bennu.Ctx, k string) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add } phx-keyup={ c.Key } phx-value-n="5" phx-value-k="x">hi</b> }~ | ~c.Key(lv, k_qd2)~ |
-| a handler without parameters ignores the event | ~type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }~ | ~"C:Inc": func(lv bennu.Ctx, _ livegen.Event) error {~ |
+| a handler without parameters ignores the event | ~type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }~ | ~"Inc": func(lv bennu.Ctx, _ livegen.Event) error {~ |
 | a handler without lv                                  | ~type C struct{}; func (c *C) Tick() {}~                                                             | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Tick() }>hi</b> }~                                                                            | <<parameters-a-handler-without-lv-want>> |
 | a sugared call binds its value                        | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}~                                            | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add(lv, 5) }>hi</b> }~                                                                        | ~n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")~                          |
 | the value of a sugared call goes into the tree        | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}~                                            | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add(lv, 5) }>hi</b> }~                                                                        | ~livegen.Text(livegen.Arg[int](/*line~                                         |
@@ -4405,15 +4320,15 @@ source.
 | an expression opens a slot inside the attribute | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add } phx-value-n={ c.N }>hi</b> }~ | ~var pTreeStatics = [][]string{\n\t{"<b phx-click=\"", "\" phx-value-n=\"", "\">hi</b>"},~ |
 | an expression gets a witness for the parameter's type | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add } phx-value-n={ c.N }>hi</b> }~ | ~livegen.Text(livegen.Arg[int](/*line~ |
 | the directives return to the generated file | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add } phx-value-n={ c.N }>hi</b> }~ | ~c.N/*line~ |
-| a component call's arguments carry directives         | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}~                                            | ~templ p(lv bennu.Ctx, c *C) { <div>@child(lv.WithID("Left"), &c.Left)</div> }~                                                               | ~p.templ:5:43*/lv.WithID("#Left"), &c.Left/*line~                          |
+| a component call's arguments carry directives         | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}~                                            | ~templ p(lv bennu.Ctx, c *C) { <div>@child(lv.WithID("Left"), &c.Left)</div> }~                                                               | ~p.templ:5:43*/lv.WithField("Left").WithID("Left"), &c.Left/*line~                          |
 | an expression is left to the compiler | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add } phx-value-n={ "five" }>hi</b> }~ | ~livegen.Arg[int](~ |
-| a handler in a conditional attribute gets an entry | ~type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ c.Inc } }>hi</b> }~ | ~"C:Inc": func(lv bennu.Ctx, _ livegen.Event) error {~ |
+| a handler in a conditional attribute gets an entry | ~type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ c.Inc } }>hi</b> }~ | ~"Inc": func(lv bennu.Ctx, _ livegen.Event) error {~ |
 | a value in a conditional attribute gets a witness | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ c.Add } phx-value-n={ c.N } }>hi</b> }~ | ~livegen.Text(livegen.Arg[int](/*line~ |
 | two calls may pass one value for one parameter | ~type C struct{ N int }; func (c *C) Add(lv bennu.Ctx, n int) {}; func (c *C) Sub(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add(lv, c.N) } phx-keyup={ c.Sub(lv, c.N) }>hi</b> }~ | ~c.Sub(lv, n_qd2)~ |
 
 #+name: parameters-a-handler-without-lv-want
 #+begin_src go -i :exports none
-"C:Tick": func(lv bennu.Ctx, _ livegen.Event) error {
+"Tick": func(lv bennu.Ctx, _ livegen.Event) error {
 			c.Tick()
 #+end_src
 
@@ -4469,8 +4384,8 @@ A template calls another template with templ's =@= syntax, and a live template
 passes it =lv= and a state: =@cellPanel(lv, &b.Cell)=. A call without =lv= is
 a plain templ call. Before the bennu CLI reads a live call, the sugar transform
 ([[file:TRANSFORMS.org::#sugar][=lv=, written once]]) gives it the field's
-name as the component's id: =@cellPanel(lv.WithID("Cell"), &b.Cell)=.
-The cell's button holds =Cell/cell:Inc=. During the render, the cell's
+path as the component's id: =@cellPanel(lv.WithField("Cell"), &b.Cell)=.
+The cell's button holds =Cell:Inc=. During the render, the cell's
 tree function records its state under =Cell=, and dispatch uses that id to find
 the state (see
 [[file:implementation/DYNAMICS.org::#dynamic-dispatch][Dispatch to nested components]]).
@@ -4498,10 +4413,10 @@ type componentSlot struct {
 	excerpt
 	callee   string
 	id       bennu.ComponentID
-	key      string // an id from an expression, as Go source: "#" + b.Key
+	key      string // an id from an expression, as Go source: lv.WithField("Left").WithID(b.Key)
 	state    string
 	children bool        // the call passes children
-	rowName  string      // the row id's name for a call in a row: Items
+	row      string      // the row's chain of With calls, for a call in a row
 	loops    []loopScope // the loops around a call in a row, the outermost first
 }
 
@@ -4510,8 +4425,8 @@ func newComponentSlot(callee string, id bennu.ComponentID, key, state string, ch
 }
 
 // newRowComponentSlot returns the slot of a call in a row, under its row id.
-func newRowComponentSlot(callee, rowName string, loops []loopScope, state string, children bool, args excerpt) componentSlot {
-	return componentSlot{excerpt: args, callee: callee, rowName: rowName, loops: loops, state: state, children: children}
+func newRowComponentSlot(callee, row string, loops []loopScope, state string, children bool, args excerpt) componentSlot {
+	return componentSlot{excerpt: args, callee: callee, row: row, loops: loops, state: state, children: children}
 }
 #+end_src
 
@@ -4568,21 +4483,7 @@ func nestedSlots(s slot) [][]slot {
 }
 #+end_src
 
-The parser reads the call, its arguments by position through
-=parseComponentCallArgs=. The first argument is the template's =lv=, alone or
-with =WithID= and an id, a literal or an expression. The sugar transform has
-put a =#= in front of a written id, and has given every call with =lv= alone
-an id from its state argument, so a written id never equals a derived one
-(see
-[[file:TRANSFORMS.org::#sugar][=lv=, written once]]).
-The bennu CLI writes a literal id into the generated code and checks its
-uniqueness within the template. An id expression gets its value at run
-time, when the render records the component under that id. Every call has
-an id, so the bennu CLI never names a component after its type. The second
-argument supplies the state and is copied as written. It may be any
-expression: a field path, a Go code block's variable, another parameter or
-a call such as =pick(b)=. The callee's tree function records the pointer
-it receives.
+The parser uses =parseComponentCallArgs= to read a component call's arguments by position. The first argument is the template's =lv=, either alone, followed by the =With= calls that describe a path, or followed by that path and a single =WithID= whose id is a literal or an expression. Outside a loop, the sugar transform supplies the state argument's path when the call has only =lv= or a written =WithID=. It leaves =lv= alone when the argument is the state parameter itself and rejects any other state argument. In a row, it supplies the row's path, or the state's own path when the argument names no loop element (see [[#loops-components][Components in loops]]). A written id follows the path after =#= and therefore cannot equal a path (see [[file:TRANSFORMS.org::#sugar][=lv=, written once]]). A call with =lv= but no state argument is rejected by the parser. =componentID= reads the id: =pathCtx= applies the path calls to a =bennu.Ctx= using the render's methods, and a literal =WithID= qualifies that path with its text. An id expression is evaluated at run time, when the render records the component under that id; the bennu CLI refers to the expression by its Go text. The bennu CLI copies the call into generated code without changing it. It also copies the second argument, the state, as written. Unless the path was supplied by hand, this argument is a field path from the state parameter or a loop's element, or the state parameter itself. The callee's tree function records the pointer under its id. An empty id, as in a call on the page's own state, records nothing, and events go to the page's state.
 
 A template from another package, =@ui.Counter(lv, &b.UI)=, works the same
 way. Its tree rendering function carries the package, =ui.CounterTree=, and
@@ -4606,7 +4507,6 @@ import (
 	"github.com/bilus/bennu"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
-	"github.com/bilus/bennu/livegen"
 )
 #+end_src
 
@@ -4615,9 +4515,9 @@ import (
 // parseComponentCallArgs splits a component call's arguments: lv,
 // the state, then the rest, false without the first two.
 //
-//	cellPanel(lv.WithID("Left"), &b.Left, opts)
-//	          ^^^^^^^^^^^^^^^^^  ^^^^^^^  ^^^^
-//	          lv                 state    rest
+//	cellPanel(lv.WithField("Left"), &b.Left, opts)
+//	          ^^^^^^^^^^^^^^^^^^^^  ^^^^^^^  ^^^^
+//	          lv                    state    rest
 func parseComponentCallArgs(call gosrc.Call) (lv, state string, rest []string, ok bool) {
 	if len(call.Args) < 2 {
 		return "", "", nil, false
@@ -4627,9 +4527,9 @@ func parseComponentCallArgs(call gosrc.Call) (lv, state string, rest []string, o
 
 // consumeComponentCall opens a slot for a call of another template.
 //
-//	<div>@cellPanel(lv.WithID("Left"), &b.Left)</div>
-//	     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the slot, between the statics
-//	                ^^^^^^^^^^^^^^^^^^^^^^^^^^   its excerpt: cellPanelTree(lv.WithID("Left"), &b.Left)
+//	<div>@cellPanel(lv.WithField("Left"), &b.Left)</div>
+//	     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the slot, between the statics
+//	                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^   its excerpt: cellPanelTree(lv.WithField("Left"), &b.Left)
 //	<li>@badge(it.ID)</li>
 //	     ^^^^^^^^^^^^  a plain call's excerpt: livegen.Markup(lv, badge(it.ID))
 func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) error {
@@ -4648,21 +4548,16 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	if handler, ok := childHandler(n.Children); ok {
 		return fmt.Errorf("@%s: %s inside the children of @%s: the tree never renders a live call's children, so the handler gets no entry", expr, handler, call.Fun)
 	}
-	if mp.row {
+	if mp.row && mp.rowCall(call) {
 		return mp.consumeRowCall(n, call, expr)
 	}
 	lvArg, state, _, ok := parseComponentCallArgs(call)
 	if !ok {
-		return fmt.Errorf("@%s: want %s, alone or with WithID, and the state as arguments", expr, mp.lv)
+		return fmt.Errorf("@%s: want %s, alone or with With calls, and the state as arguments", expr, mp.lv)
 	}
 	id, key, err := componentID(lvArg, mp.lv)
 	if err != nil {
 		return fmt.Errorf("@%s: %w", expr, err)
-	}
-	for _, prev := range componentSlots(mp.slots) {
-		if !id.IsEmpty() && prev.id.String() == id.String() {
-			return fmt.Errorf("@%s: the id %q is used twice", expr, id)
-		}
 	}
 	open := strings.IndexByte(expr, '(')
 	at := n.Expression.Range.From
@@ -4672,12 +4567,12 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	return nil
 }
 
-// consumeRowCall opens a row call's slot under the row id the sugar wrote.
+// consumeRowCall opens a row call's slot under the row's path the sugar wrote.
 //
-//	<li key={ it.ID }>@rowCounter(lv.WithID(livegen.RowID("Items", _key13_7)).WithID("Counter"), &it.Counter)</li>
+//	<li key={ it.ID }>@rowCounter(lv.WithField("Items").WithKey(_key13_7).WithField("Counter"), &it.Counter)</li>
 //	                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the excerpt
-//	                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the row id: name Items, keys _key13_7
-//	                                                                          ^^^^^^^^^^^^^^^^^^  stripped by withoutFieldIDs
+//	                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the row's path: field Items, key _key13_7
+//	                                                                     ^^^^^^^^^^^^^^^^^^^^^  the element's field
 func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call gosrc.Call, expr string) error {
 	lvArg, state, _, ok := parseComponentCallArgs(call)
 	if !ok {
@@ -4689,12 +4584,8 @@ func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call go
 	if lvArg == mp.lv {
 		return fmt.Errorf("%s: @%s: internal error: the call in a row has no row id, so the sugar transform did not run", lineCol(n.Expression.Range.From), expr)
 	}
-	_, written, err := componentID(withoutFieldIDs(lvArg), mp.lv)
-	if err != nil {
-		return fmt.Errorf("@%s: %w", expr, err)
-	}
-	name, keys, ok := rowIDOf(written)
-	if !ok || !slices.Equal(keys, mp.keyVars()) {
+	keys, ok := rowKeysOf(lvArg, mp.lv)
+	if vars := mp.keyVars(); !ok || len(keys) == 0 || keys[len(keys)-1] != vars[len(vars)-1] || !inOrder(keys, vars) {
 		return fmt.Errorf("%s: @%s: a component call in a row gets its id from the row's key, so write %s alone", lineCol(n.Expression.Range.From), expr, mp.lv)
 	}
 	if l := mp.loops[len(mp.loops)-1]; !l.keyRead {
@@ -4704,25 +4595,55 @@ func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call go
 	at := n.Expression.Range.From
 	at.Col += uint32(open + 1)
 	argText := expr[open+1 : strings.LastIndexByte(expr, ')')]
-	mp.openSlot(newRowComponentSlot(call.Fun, name, slices.Clone(mp.loops), state, len(n.Children) > 0, newExcerpt(argText, at)))
+	mp.openSlot(newRowComponentSlot(call.Fun, lvArg, slices.Clone(mp.loops), state, len(n.Children) > 0, newExcerpt(argText, at)))
 	return nil
 }
 
-// rowIDOf reads the name and the key variables out of a livegen.RowID call.
+// rowCall reports whether a call in a row takes the row's checks.
+// A call on a state path, or with lv alone, takes the ordinary ones.
+func (mp *markupParser) rowCall(call gosrc.Call) bool {
+	if slices.ContainsFunc(mp.loops, func(l loopScope) bool { return l.stream != "" }) || len(call.Args) == 0 {
+		return true
+	}
+	keys, ok := rowKeysOf(call.Args[0], mp.lv)
+	return !ok || len(keys) > 0
+}
+
+// rowKeysOf reads the key variables out of a row's chain of With calls.
 //
-//	livegen.RowID("Rows", _key14_8, _key16_10)
-//	           ^^^^^^  ^^^^^^^^^^^^^^^^^^^
-//	           name    keys, one per loop around the call
-func rowIDOf(expr string) (string, []string, bool) {
-	call, err := gosrc.ParseCall(expr)
-	if err != nil || call.Fun != templsrc.LivegenPkgName+".RowID" || len(call.Args) < 2 {
-		return "", nil, false
+//	lv.WithField("Rows").WithKey(_key14_8).WithField("Cells").WithKey(_key16_10)
+//	                             ^^^^^^^^                             ^^^^^^^^^
+//	                             the key variables, in the order of their loops
+func rowKeysOf(expr, lv string) ([]string, bool) {
+	var keys []string
+	for expr != lv {
+		call, err := gosrc.ParseCall(expr)
+		dot := strings.LastIndexByte(call.Fun, '.')
+		if err != nil || len(call.Args) != 1 || dot < 0 {
+			return nil, false
+		}
+		switch call.Fun[dot+1:] {
+		case "WithKey":
+			keys = append(keys, call.Args[0])
+		case "WithField", "WithCall":
+		default:
+			return nil, false
+		}
+		expr = call.Fun[:dot]
 	}
-	name, err := gosrc.ParseStringLiteral(call.Args[0])
-	if err != nil {
-		return "", nil, false
+	slices.Reverse(keys)
+	return keys, true
+}
+
+// inOrder reports whether every key is one of the vars, in their order.
+func inOrder(keys, vars []string) bool {
+	i := 0
+	for _, v := range vars {
+		if i < len(keys) && keys[i] == v {
+			i++
+		}
 	}
-	return name, call.Args[1:], true
+	return i == len(keys)
 }
 
 // keyVars lists the key variables of the loops around the parsed nodes.
@@ -4732,24 +4653,6 @@ func (mp *markupParser) keyVars() []string {
 		keys[i] = l.key
 	}
 	return keys
-}
-
-// withoutFieldIDs removes the field WithID calls after a row id.
-//
-//	lv.WithID(livegen.RowID("Items", _key13_7)).WithID("Counter")
-//	^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  what remains
-//	                                        ^^^^^^^^^^^^^^^^^^  stripped, with any literal WithID after it
-func withoutFieldIDs(arg string) string {
-	for {
-		call, err := gosrc.ParseCall(arg)
-		if err != nil || !strings.HasSuffix(call.Fun, ".WithID") || len(call.Args) != 1 {
-			return arg
-		}
-		if _, err := gosrc.ParseStringLiteral(call.Args[0]); err != nil {
-			return arg
-		}
-		arg = strings.TrimSuffix(call.Fun, ".WithID")
-	}
 }
 
 // isLoopVar reports whether a name is a variable of an enclosing loop.
@@ -4764,15 +4667,15 @@ func (mp *markupParser) isLoopVar(name string) bool {
 
 // handlerRef parses a handler attribute and resolves a recorded receiver's type path.
 //
-//	livegen.On(lv, r.Reverse)                                        the state's method, no type path
-//	            ^^^^^^^^^
-//	livegen.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit)              recorded, type path Stats
-//	                                    ^^^^^^^^^^^
-//	livegen.On(_lv_Items_Owner.Target(it.Owner), it.Owner.Promote)   recorded, type path Items [] Owner
-//	                                          ^^^^^^^^^^^^^^^^
-func (mp *markupParser) handlerRef(element, event string, attr *parser.ExpressionAttribute, target *decodeTarget) (handlerRef, error) {
+//	livegen.On(lv, "Reverse", r.Reverse)                                         the state's method, no type path
+//	                          ^^^^^^^^^
+//	livegen.On(_lv_1.Target(&r.Stats), "Hit", r.Stats.Hit)                       recorded, type path Stats
+//	                                          ^^^^^^^^^^^
+//	livegen.On(_lv_2.Target(it.Owner), "Promote", it.Owner.Promote)              recorded, type path Items [] Owner
+//	                                              ^^^^^^^^^^^^^^^^
+func (mp *markupParser) handlerRef(event string, attr *parser.ExpressionAttribute, target *decodeTarget) (handlerRef, error) {
 	expr := attr.Expression.Value
-	ref, err := handlerRefOf(element, event, attr, mp.lv, target)
+	ref, err := handlerRefOf(event, attr, mp.lv, target)
 	if err != nil || !ref.recorded {
 		return ref, err
 	}
@@ -4814,7 +4717,7 @@ func (mp *markupParser) elementTypePath(name string) ([]string, error) {
 	return append(outer, fields...), nil
 }
 
-// isLiveCall reports whether a call passes the template's lv first, alone or with WithID.
+// isLiveCall reports whether a call passes the template's lv first, alone or with With calls.
 //
 //	cellPanel(lv, &b.Left)                  live
 //	          ^^
@@ -4826,7 +4729,15 @@ func (mp *markupParser) isLiveCall(call gosrc.Call) bool {
 		return false
 	}
 	first := call.Args[0]
-	return first == mp.lv || strings.HasPrefix(first, mp.lv+".WithID(")
+	if first == mp.lv {
+		return true
+	}
+	for _, with := range []string{".WithID(", ".WithField(", ".WithCall(", ".WithKey("} {
+		if strings.HasPrefix(first, mp.lv+with) {
+			return true
+		}
+	}
+	return false
 }
 
 // isTemplateName reports whether a callee names a template, as name or pkg.Name.
@@ -4838,29 +4749,61 @@ func isTemplateName(fun string) bool {
 	return token.IsIdentifier(pkg) && token.IsIdentifier(name)
 }
 
-// componentID reads a literal id or a key expression from lv.WithID.
+// componentID reads an id from lv's path calls or from a literal lv.WithID, or a key expression.
 //
-//	lv.WithID("Left")    id Left, no key
-//	          ^^^^^^
-//	lv.WithID(b.Key)     no id, the key expression b.Key
-//	          ^^^^^
-//	lv                   the empty id, for a call without WithID
+//	lv.WithField("LP").WithField("Inner")   id LP.Inner, no key
+//	lv.WithCall("Cell")                     id Cell()
+//	lv.WithField("Left").WithID("L")        id Left#L
+//	lv.WithField("Left").WithID(b.Key)      no id, and the argument's text as the key
+//	lv                                      the empty id, for a call on the caller's state
 func componentID(arg, lv string) (bennu.ComponentID, string, error) {
-	if arg == lv {
-		return bennu.ComponentID{}, "", nil // the view's own id, the empty one
+	if path, ok := pathCtx(arg, lv); ok {
+		return path.ID(), "", nil // the empty id for lv alone
 	}
 	call, err := gosrc.ParseCall(arg)
-	if err != nil || call.Fun != lv+".WithID" || len(call.Args) != 1 {
-		return bennu.ComponentID{}, "", fmt.Errorf("want %s, alone or with WithID, as the first argument", lv)
+	unwritten := fmt.Errorf("want %s, alone or with WithField and WithCall calls, and at most one WithID after them, as the first argument", lv)
+	if err != nil || !strings.HasSuffix(call.Fun, ".WithID") || len(call.Args) != 1 {
+		return bennu.ComponentID{}, "", unwritten
 	}
-	written := call.Args[0]
-	id, err := gosrc.ParseStringLiteral(written)
-	isStringLiteral := err == nil
-	if !isStringLiteral {
-		return bennu.ComponentID{}, written, nil
+	path, ok := pathCtx(strings.TrimSuffix(call.Fun, ".WithID"), lv)
+	if !ok {
+		return bennu.ComponentID{}, "", unwritten
 	}
-	parsed, err := livegen.NewComponentID(id)
-	return parsed, "", err
+	id, err := gosrc.ParseStringLiteral(call.Args[0])
+	if err != nil {
+		return bennu.ComponentID{}, arg, nil // an id from an expression, named by its Go text
+	}
+	return path.WithID(id).ID(), "", nil
+}
+
+// pathCtx returns the Ctx that a chain of WithField and WithCall calls on lv builds from the page's.
+func pathCtx(arg, lv string) (bennu.Ctx, bool) {
+	var calls []gosrc.Call
+	for arg != lv {
+		call, err := gosrc.ParseCall(arg)
+		dot := strings.LastIndexByte(call.Fun, '.')
+		if err != nil || len(call.Args) != 1 || dot < 0 {
+			return bennu.Ctx{}, false
+		}
+		calls = append(calls, call)
+		arg = call.Fun[:dot]
+	}
+	path := bennu.Ctx{}
+	for _, call := range slices.Backward(calls) {
+		name, err := gosrc.ParseStringLiteral(call.Args[0])
+		if err != nil {
+			return bennu.Ctx{}, false
+		}
+		switch call.Fun[strings.LastIndexByte(call.Fun, '.')+1:] {
+		case "WithField":
+			path = path.WithField(name)
+		case "WithCall":
+			path = path.WithCall(name)
+		default:
+			return bennu.Ctx{}, false
+		}
+	}
+	return path, true
 }
 #+end_src
 
@@ -4906,21 +4849,14 @@ of the join chapter allows:
 
 #+caption: One call in the board's tree rendering function, as the bennu CLI writes it into e2e/support/board_live.go
 #+begin_src go :tangle no
-	child_qd2, err_qd3 := cellPanelTree(lv.WithID("Left"), &b.Left)
+	child_qd2, err_qd3 := cellPanelTree(lv.WithField("Left"), &b.Left)
 	if err_qd3 != nil {
 		return nil, err_qd3
 	}
 	t_qd1.Set(0, child_qd2)
 #+end_src
 
-=generateTemplateCode= runs =checkComponentIDs= after generating the tree
-function and the table. Within a template, each component call must have a
-unique id. Across the templates on one state type, an id must refer to the
-same state, or one render could overwrite another component's recorded
-state. =renameState= replaces each template's state parameter name with the
-first template's state parameter name before comparison, so =&b.Left= and
-=&s.Left= compare equal. A template with component calls needs a state parameter after =lv=:
-a pointer to a type in this package, for the table and the recording.
+When the package loads, =stateTables= runs =checkComponentIDs= on each state group. A component id must name the same state across all templates on one state type. Otherwise, a render that reaches both states would fail with =RenderError=; the check reports this conflict before run time. Two calls on the same path within one template pass because they name the same state. Before comparing arguments, =renameState= replaces each template's state parameter name with that of the first template, making =&b.Left= and =&s.Left= equal. A component call named by the sugar requires a state parameter after =lv=, pointing to a type in this package so that the state can have a table and be recorded.
 
 =TestGenerate= checks the call in its test case "a component call nests the
 callee's tree", and =TestGenerateRejects= checks the rejections, with "one id,
@@ -4932,7 +4868,7 @@ checks the directives around the arguments.
 :CUSTOM_ID: plain-calls
 :END:
 
-A call whose first argument is not =lv=, alone or with =WithID=, is a plain
+A call whose first argument is not =lv=, alone or with its =With= calls, is a plain
 templ call, such as =@badge(3)=. Its callee may be a plain template, a Go
 function or a template of another package, and the bennu CLI needs none of their
 signatures. The dead render gets the callee's markup from templ. The live
@@ -5065,9 +5001,9 @@ func TestAPlainTemplateGetsNoTreeFunction(t *testing.T) {
 What if two calls render the same template? The board renders the cell twice,
 so the type does not tell the two components apart, and each call gets its
 own id from its field, =Left= and =Right=. The event names differ,
-=Left/cell:Inc= and =Right/cell:Inc=, and a click on the right cell reaches
-the right cell's handler. A second call on the same field would get the id
-=Left~2=, so two calls never share an id.
+=Left:Inc= and =Right:Inc=, and a click on the right cell reaches
+the right cell's handler. A second call on the same field gets the same id,
+=Left=, and reaches the same state.
 
 #+name: board-templ
 #+begin_src go :tangle e2e/support/board.templ
@@ -5125,9 +5061,9 @@ distinguish the two components:
 
 #+caption: The board's two calls, as the bennu CLI writes them into e2e/support/board_live.go
 #+begin_src go :tangle no
-	child_qd2, err_qd3 := cellPanelTree(lv.WithID("Left"), &b.Left)
+	child_qd2, err_qd3 := cellPanelTree(lv.WithField("Left"), &b.Left)
 	...
-	child_qd4, err_qd5 := cellPanelTree(lv.WithID("Right"), &b.Right)
+	child_qd4, err_qd5 := cellPanelTree(lv.WithField("Right"), &b.Right)
 #+end_src
 
 The board's test checks the tree against templ's render, byte for byte, as
@@ -5182,7 +5118,7 @@ test('board: a click reaches the component it names', async ({ page }) => {
   expect(resp.status()).toBe(200);
   await syncLV(page);
 
-  await expect(page.locator('#right button')).toHaveAttribute('phx-click', 'Right/cell:Inc');
+  await expect(page.locator('#right button')).toHaveAttribute('phx-click', 'Right:Inc');
   await page.click('#right button');
   await syncLV(page);
   await expect(page.locator('#right .count')).toHaveText('1');
@@ -5367,7 +5303,7 @@ func TestWalkTreeMatchesRender(t *testing.T) {
 }
 #+end_src
 
-The spec checks that the button's event name is =Hand/Hand:Inc=, then clicks
+The spec checks that the button's event name is =Hand:Inc=, then clicks
 it and expects the count to read 1. This checks both the field-derived id
 and dispatch through the runtime walk.
 
@@ -5382,7 +5318,7 @@ test('walk: a click reaches a component of another package', async ({ page }) =>
   expect(resp.status()).toBe(200);
   await syncLV(page);
 
-  await expect(page.locator('#walk button')).toHaveAttribute('phx-click', 'Hand/Hand:Inc');
+  await expect(page.locator('#walk button')).toHaveAttribute('phx-click', 'Hand:Inc');
   await page.click('#walk button');
   await syncLV(page);
   await expect(page.locator('#walk .count')).toHaveText('1');
@@ -5462,7 +5398,7 @@ func stateTables(groups [][]liveTempl, bindings, recorded map[string][]handlerBi
 	return tables, nil
 }
 
-// checkComponentIDs rejects a repeated id in a template, or one id over two states.
+// checkComponentIDs rejects one id over two states.
 func checkComponentIDs(group []liveTempl) error {
 	owner := ""
 	if state, err := group[0].State(); err == nil {
@@ -5475,19 +5411,14 @@ func checkComponentIDs(group []liveTempl) error {
 		if err != nil {
 			continue
 		}
-		var names []string
 		for _, c := range componentSlots(t.slots) {
-			if c.rowName != "" {
+			if c.row != "" {
 				continue
 			}
 			name := c.key
 			if name == "" {
 				name = c.id.String()
 			}
-			if slices.Contains(names, name) {
-				return fmt.Errorf("template %s: @%s: two components share the id %s", t.Name, c.callee, name)
-			}
-			names = append(names, name)
 			nested, err := renameState(c.state, state.Name, owner)
 			if err != nil {
 				return fmt.Errorf("template %s: %w", t.Name, err)
@@ -5552,10 +5483,7 @@ func andList(names []string) string {
 }
 #+end_src
 
-=checkComponentIDs= applies two rules to the group's component calls. An
-id may occur only once within a template. Across the group's templates,
-the same id may recur with the same state, but a different state for that
-id is rejected.
+For the group's component calls outside rows, =checkComponentIDs= permits an id to recur only with the same state. This holds both within a template and across two templates; a different state under that id is rejected.
 
 *** Tests
 
@@ -5604,7 +5532,7 @@ func TestAnotherFileOwnsTheTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(owner), `"C:Dec"`) {
+	if !strings.Contains(string(owner), `"Dec"`) {
 		t.Fatalf("a_live.go lacks the entry of p:\n%s", owner)
 	}
 }
@@ -5615,14 +5543,7 @@ func TestAnotherFileOwnsTheTable(t *testing.T) {
 :CUSTOM_ID: component-ids
 :END:
 
-An event reaches one component through its id, so two components must never
-share an id, even when the state arguments of the two components point to the
-same value. The test cases of =TestComponentIDs= below list every way a
-template can call a component, with the expected events and routes of each
-page, or the expected rejection. Some test cases describe behavior missing from
-the bennu CLI today. Each of them names the missing work in =skip=, and the test
-skips it until then. =todo.org= lists the work under "Every test case of
-=TestComponentIDs= passes".
+A component id must always identify one state, because events reach components through their ids. Two calls following the same path share an id and direct the event to the same counter: =@mid(lv, &b.LP)=, with =@cell(lv, &p.Inner)= in its template, and =@cell(lv, &b.LP.Inner)= both produce =LP.Inner:Inc=. Two calls in one template on the same field share the id =Left= as well. The cases in =TestComponentIDs= below cover every way a template can call a component, specifying each page's expected events and routes or its expected rejection. A case can describe unfinished work in =skip= to have the test skip it, though no case currently does so.
 
 For each test case, the test puts the page template into a package of its
 own, together with =cell=, the other callees named in the template,
@@ -5634,15 +5555,7 @@ then true, so both branches of an =if= add their events. Then the probe sends
 each event to a freshly mounted page over the websocket and records each
 field with a changed counter.
 
-For a test case without a rejection, the test checks three things: the probe
-reports no errors, no two events share a name, and the list of routes, one
-per event in page order, equals the test case's list. The route of an event
-lists the path of each counter changed by the event, joined by =+=, with =b=
-for the page's own counter, or =none= without a changed counter. When a test
-case lists events, the test also checks the page's event names against the
-list, in order. When a test case lists no events, the test does not check the
-event names. For a test case with a rejection, the test checks only that
-the bennu CLI fails with an error containing the rejection text of the test case.
+When a case expects no rejection, the test fails if the bennu CLI rejects the page or the probe produces no report. Otherwise, it checks that the probe reports no errors and that the routes match the case's list, with one route per event in discovery order. The probe lists events from the render with =On= false first, followed by events added only by the render with =On= true. To find a route, the probe sends the event's name. Events sharing a name therefore always share a route, and two states under one name fail the render, which the probe reports as an error. Each route lists the paths of counters changed by the event, joined with =+=; =b= denotes the page's own counter, and =none= means no counter changed. If a case supplies an event list, the test also checks the page's event names in order. Without that list, it does not check event names. For a case expecting rejection, the only check is that the bennu CLI fails with an error containing the case's rejection text.
 
 #+name: component-ids
 #+header: :tangle internal/generator/testdata/testcases/component-ids.yaml
@@ -5650,56 +5563,56 @@ the bennu CLI fails with an error containing the rejection text of the test case
 | name                                               | template                                                                                                                            | events                                   | routes                                   | rejects | skip     |
 |----------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------+------------------------------------------+------------------------------------------+---------+----------|
 | a plain templ call                                 | ~templ page(lv bennu.Ctx, b *B) { <div>@badge(3)</div> }~                                                                            |                                          |                                          |         |          |
-| lv written                                         | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div> }~                                                                    | ~Left/C:Inc~                             | ~Left~                                   |         |          |
-| an id written by hand                              | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("L"), &b.Left)</div> }~                                                        | ~#L/C:Inc~                               | ~Left~                                   |         |          |
-| callee in another file                             | ~templ page(lv bennu.Ctx, b *B) { <div>@other(lv, &b.Far)</div> }~                                                                    | ~Far/O:Inc~                              | ~Far~                                    |         |          |
-| callee in another package                          | ~templ page(lv bennu.Ctx, b *B) { <div>@ui.Counter(lv, &b.UI)</div> }~                                                                | ~UI/Tally:Inc~                           | ~UI~                                     |         |          |
-| call with children                                 | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left) { <i>x</i> }</div> }~                                                           | ~Left/C:Inc~                             | ~Left~                                   |         |          |
-| nested field                                       | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.LP.Inner)</div> }~                                                                    | ~LP.Inner/C:Inc~                         | ~LP.Inner~                               |         |          |
-| pointer field                                      | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, b.Ptr)</div> }~                                                                          | ~Ptr/C:Inc~                              | ~Ptr~                                    |         |          |
-| promoted field                                     | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Inner)</div> }~                                                                       | ~Inner/C:Inc~                            | ~Base.Inner~                             |         |          |
-| promoted field by its full path                    | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Base.Inner)</div> }~                                                                  | ~Base.Inner/C:Inc~                       | ~Base.Inner~                             |         |          |
-| field named like its type                          | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.C)</div> }~                                                                           | ~C/C:Inc~                                | ~C~                                      |         |          |
-| method call                                        | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, b.Cell())</div> }~                                                                       | ~Cell()/C:Inc~ | ~Left~                                   |         |          |
-| slice element                                      | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Items[0])</div> }~                                                                    | ~Items[0]/C:Inc~ | ~Items.0~                                |         |          |
-| field in parentheses                               | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &(b.Left))</div> }~                                                                      | ~Left/C:Inc~                             | ~Left~                                   |         |          |
-| map element                                        | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, b.M["k"])</div> }~                                                                       | ~M["k"]/C:Inc~ | ~M.k~                                    |         |          |
-| the page's own state                               | ~templ page(lv bennu.Ctx, b *B) { <main phx-click={ b.Save }><div>@summary(lv, b)</div></main> }~                                         | ~B:Save, @summary/B:Save~ | ~b, b~                                   |         |          |
-| a handler promoted from an embedded type          | ~templ page(lv bennu.Ctx, b *B) { <button phx-click={ b.Clear }>clear</button> }~ | ~Base:Clear~ | ~Base~ |         |          |
-| an empty id                                        | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID(""), &b.Left)</div> }~                                                         |                                          |                                          | empty   |          |
-| an id with a slash                                 | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("a/b"), &b.Left)</div> }~                                                      |                                          |                                          | slash   |          |
-| an id with a colon                                 | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("a:b"), &b.Left)</div> }~                                                      |                                          |                                          | colon   |          |
-| an id from an expression                           | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID(b.Key), &b.Left)</div> }~                                                      | ~#k/C:Inc~                               | ~Left~                                   |         |          |
+| lv written | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div> }~ | ~Left:Inc~ | ~Left~ |  |  |
+| an id written by hand                              | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("L"), &b.Left)</div> }~                                                        | ~Left#L:Inc~                               | ~Left~                                   |         |          |
+| callee in another file | ~templ page(lv bennu.Ctx, b *B) { <div>@other(lv, &b.Far)</div> }~ | ~Far:Inc~ | ~Far~ |  |  |
+| callee in another package | ~templ page(lv bennu.Ctx, b *B) { <div>@ui.Counter(lv, &b.UI)</div> }~ | ~UI:Inc~ | ~UI~ |  |  |
+| call with children | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left) { <i>x</i> }</div> }~ | ~Left:Inc~ | ~Left~ |  |  |
+| nested field                                       | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.LP.Inner)</div> }~                                                                    | ~LP.Inner:Inc~                         | ~LP.Inner~                               |         |          |
+| pointer field | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, b.Ptr)</div> }~ | ~Ptr:Inc~ | ~Ptr~ |  |  |
+| promoted field | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Inner)</div> }~ | ~Inner:Inc~ | ~Base.Inner~ |  |  |
+| promoted field by its full path                    | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Base.Inner)</div> }~                                                                  | ~Base.Inner:Inc~                       | ~Base.Inner~                             |         |          |
+| field named like its type | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.C)</div> }~ | ~C:Inc~ | ~C~ |  |  |
+| method call | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, b.Cell())</div> }~ |  |  | not a field path |  |
+| slice element | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Items[0])</div> }~ |  |  | not a field path |  |
+| field in parentheses | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &(b.Left))</div> }~ | ~Left:Inc~ | ~Left~ |  |  |
+| map element | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, b.M["k"])</div> }~ |  |  | not a field path |  |
+| the page's own state | ~templ page(lv bennu.Ctx, b *B) { <main phx-click={ b.Save }><div>@summary(lv, b)</div></main> }~ | ~Save, Save~ | ~b, b~ |  |  |
+| two calls on the page's own state | ~templ page(lv bennu.Ctx, b *B) { <main phx-click={ b.Save }><div>@summary(lv, b)</div><div>@summary(lv, b)</div></main> }~ | ~Save, Save, Save~ | ~b, b, b~ | | |
+| a handler promoted from an embedded type | ~templ page(lv bennu.Ctx, b *B) { <button phx-click={ b.Clear }>clear</button> }~ | ~Clear~ | ~Base~ |  |  |
+| an empty id                                        | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID(""), &b.Left)</div> }~                                                         | ~Left#%:Inc~ | ~Left~ |  |          |
+| an id with a slash                                 | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("a/b"), &b.Left)</div> }~                                                      | ~Left#a%2Fb:Inc~ | ~Left~ |  |          |
+| an id with a colon                                 | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("a:b"), &b.Left)</div> }~                                                      | ~Left#a%3Ab:Inc~ | ~Left~ |  |          |
+| an id from an expression                           | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID(b.Key), &b.Left)</div> }~                                                      | ~Left#k:Inc~                               | ~Left~                                   |         |          |
 | two ids chained                                    | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("a").WithID("b"), &b.Left)</div> }~                                            |                                          |                                          | WithID  |          |
-| two fields                                         | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@cell(lv, &b.Right)</div> }~                                              | ~Left/C:Inc, Right/C:Inc~                | ~Left, Right~                            |         |          |
-| two fields with the same last name                 | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.LP.Inner)</div><div>@cell(lv, &b.RP.Inner)</div> }~                                       | ~LP.Inner/C:Inc, RP.Inner/C:Inc~         | ~LP.Inner, RP.Inner~                     |         |          |
-| one field, promoted and by its full path           | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Inner)</div><div>@cell(lv, &b.Base.Inner)</div> }~                                        | ~Inner/C:Inc, Base.Inner/C:Inc~          | ~Base.Inner, Base.Inner~                 |         |          |
-| one field, two callees                             | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@view(lv, &b.Left)</div> }~                                               | =Left/C:Inc, Left~2/C:Inc= | ~Left, Left~                             |         |          |
-| two callees on one state type                      | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@view(lv, &b.Right)</div> }~                                              | ~Left/C:Inc, Right/C:Inc~                | ~Left, Right~                            |         |          |
-| one call twice                                     | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@cell(lv, &b.Left)</div> }~                                               | =Left/C:Inc, Left~2/C:Inc= | ~Left, Left~                             |         |          |
-| an id written by hand equal to a field             | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("Left"), &b.Right)</div><div>@cell(lv, &b.Left)</div> }~                           | ~#Left/C:Inc, Left/C:Inc~                | ~Right, Left~                            |         |          |
-| an id written by hand equal to a field path        | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("LP.Inner"), &b.Right)</div><div>@cell(lv, &b.LP.Inner)</div> }~                   | ~#LP.Inner/C:Inc, LP.Inner/C:Inc~        | ~Right, LP.Inner~                        |         |          |
-| one state by field and by method                   | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@cell(lv, b.Cell())</div> }~                                              | ~Left/C:Inc, Cell()/C:Inc~ | ~Left, Left~                             |         |          |
-| two by method, one type                            | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, b.Cell())</div><div>@cell(lv, b.Other())</div> }~                                            | ~Cell()/C:Inc, Other()/C:Inc~ | ~Left, Right~                            |         |          |
-| two by method, two types                           | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, b.Cell())</div><div>@dee(lv, b.Dee())</div> }~                                               | ~Cell()/C:Inc, Dee()/D:Dec~ | ~Left, Down~                             |         |          |
-| a field named like a sibling's type                | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.C)</div><div>@cell(lv, b.Cell())</div> }~                                                 | ~C/C:Inc, Cell()/C:Inc~ | ~C, Left~                                |         |          |
-| two parents, one child field                       | ~templ page(lv bennu.Ctx, b *B) { <div>@mid(lv, &b.LP)</div><div>@mid(lv, &b.RP)</div> }~                                                     | ~LP/Inner/C:Inc, RP/Inner/C:Inc~         | ~LP.Inner, RP.Inner~                     |         |          |
-| a parent and a direct path to its child            | ~templ page(lv bennu.Ctx, b *B) { <div>@mid(lv, &b.LP)</div><div>@cell(lv, &b.LP.Inner)</div> }~                                              | ~LP/Inner/C:Inc, LP.Inner/C:Inc~         | ~LP.Inner, LP.Inner~                     |         |          |
-| parent by method, sibling with the child's id      | ~templ page(lv bennu.Ctx, b *B) { <div>@mid(lv, b.Pairs())</div><div>@cell(lv, &b.Inner)</div> }~                                             | ~Pairs()/Inner/C:Inc, Inner/C:Inc~ | ~LP.Inner, Base.Inner~                   |         |          |
-| parent and child by method                         | ~templ page(lv bennu.Ctx, b *B) { <div>@midT(lv, b.Pairs())</div> }~                                                                      | ~Pairs()/InnerPtr()/C:Inc~ | ~LP.Inner~                               |         |          |
-| parent and child by method, sibling by method      | ~templ page(lv bennu.Ctx, b *B) { <div>@midT(lv, b.Pairs())</div><div>@cell(lv, b.Cell())</div> }~                                            | ~Pairs()/InnerPtr()/C:Inc, Cell()/C:Inc~ | ~LP.Inner, Left~                         |         |          |
-| parent by field, child and sibling by method       | ~templ page(lv bennu.Ctx, b *B) { <div>@midT(lv, &b.LP)</div><div>@cell(lv, b.Cell())</div> }~                                                | ~LP/InnerPtr()/C:Inc, Cell()/C:Inc~ | ~LP.Inner, Left~                         |         |          |
-| inside a component from another package            | ~templ page(lv bennu.Ctx, b *B) { <div>@ui.Pair(lv, &b.Duo)</div> }~                                                                  | ~Duo/Inner/Tally:Inc~                    | ~Duo.Inner~                              |         |          |
-| an if around a call                                | <<component-ids-an-if-around-a-call-template>> | ~Left/C:Inc~                             | ~Left~                                   |         |          |
-| an if and an else on one field                     | <<component-ids-an-if-and-an-else-on-one-field-template>> |                                          | ~Left, Left~                             |         |          |
-| a switch on one field                              | <<component-ids-a-switch-on-one-field-template>> |                                          | ~Left, Left~                             |         |          |
-| a for over a slice                                 | <<component-ids-a-for-over-a-slice-template>> | ~Items[0]/C:Inc, Items[1]/C:Inc~         | ~Items.0, Items.1~                       |         |          |
-| a for inside a for                                 | <<component-ids-a-for-inside-a-for-template>> | ~Grid[0][0]/C:Inc, Grid[0][1]/C:Inc, Grid[1][0]/C:Inc, Grid[1][1]/C:Inc~ | ~Grid.0.0, Grid.0.1, Grid.1.0, Grid.1.1~ |         |          |
-| a guard before the row                             | <<component-ids-a-guard-before-the-row-template>> | ~Items[1]/C:Inc~                     | ~Items.1~                                |         |          |
-| a stale row                                        | <<component-ids-a-stale-row-template>> | ~Items[0]/C:Inc, Items[1]/C:Inc, Items[9]/C:Inc~ | ~Items.0, Items.1, none~          |         |          |
-| a loop variable read only by the markup           | <<component-ids-a-loop-variable-read-only-by-the-markup-template>> | ~Items[0]/C:Inc, Items[1]/C:Inc~ | ~Items.0, Items.1~ | | |
-| a loop variable named keys                        | <<component-ids-a-loop-variable-named-keys-template>> | ~Items[0]/C:Inc, Items[1]/C:Inc~ | ~Items.0, Items.1~ | | |
-| a loop variable named component                   | <<component-ids-a-loop-variable-named-component-template>> | ~Items[0]/C:Inc, Items[1]/C:Inc~ | ~Items.0, Items.1~ | | |
+| two fields | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@cell(lv, &b.Right)</div> }~ | ~Left:Inc, Right:Inc~ | ~Left, Right~ |  |  |
+| two fields with the same last name                 | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.LP.Inner)</div><div>@cell(lv, &b.RP.Inner)</div> }~                                       | ~LP.Inner:Inc, RP.Inner:Inc~         | ~LP.Inner, RP.Inner~                     |         |          |
+| one field, promoted and by its full path | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Inner)</div><div>@cell(lv, &b.Base.Inner)</div> }~ | ~Inner:Inc, Base.Inner:Inc~ | ~Base.Inner, Base.Inner~ |  |  |
+| one field, two callees | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@view(lv, &b.Left)</div> }~ | ~Left:Inc, Left:Inc~ | ~Left, Left~ |  |  |
+| two callees on one state type | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@view(lv, &b.Right)</div> }~ | ~Left:Inc, Right:Inc~ | ~Left, Right~ |  |  |
+| one call twice | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@cell(lv, &b.Left)</div> }~ | ~Left:Inc, Left:Inc~ | ~Left, Left~ |  |  |
+| an id written by hand equal to a field             | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("Left"), &b.Right)</div><div>@cell(lv, &b.Left)</div> }~                           | ~Right#Left:Inc, Left:Inc~                | ~Right, Left~                            |         |          |
+| an id written by hand equal to a field path        | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("LP.Inner"), &b.Right)</div><div>@cell(lv, &b.LP.Inner)</div> }~                   | ~Right#LP%2EInner:Inc, LP.Inner:Inc~        | ~Right, LP.Inner~                        |         |          |
+| one state by field and by method | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@cell(lv, b.Cell())</div> }~ |  |  | not a field path |  |
+| two by method, one type | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, b.Cell())</div><div>@cell(lv, b.Other())</div> }~ |  |  | not a field path |  |
+| two by method, two types | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, b.Cell())</div><div>@dee(lv, b.Dee())</div> }~ |  |  | not a field path |  |
+| a field named like a sibling's type | ~templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.C)</div><div>@cell(lv, b.Cell())</div> }~ |  |  | not a field path |  |
+| two parents, one child field                       | ~templ page(lv bennu.Ctx, b *B) { <div>@mid(lv, &b.LP)</div><div>@mid(lv, &b.RP)</div> }~                                                     | ~LP.Inner:Inc, RP.Inner:Inc~         | ~LP.Inner, RP.Inner~                     |         |          |
+| a parent and a direct path to its child            | ~templ page(lv bennu.Ctx, b *B) { <div>@mid(lv, &b.LP)</div><div>@cell(lv, &b.LP.Inner)</div> }~                                              | ~LP.Inner:Inc, LP.Inner:Inc~         | ~LP.Inner, LP.Inner~                     |         |          |
+| parent by method, sibling with the child's id | ~templ page(lv bennu.Ctx, b *B) { <div>@mid(lv, b.Pairs())</div><div>@cell(lv, &b.Inner)</div> }~ |  |  | not a field path |  |
+| a child on a method's result inside a parent | ~templ page(lv bennu.Ctx, b *B) { <div>@midT(lv, &b.LP)</div> }~ |  |  | p.InnerPtr() is not a field path from p |  |
+| inside a component from another package            | ~templ page(lv bennu.Ctx, b *B) { <div>@ui.Pair(lv, &b.Duo)</div> }~                                                                  | ~Duo.Inner:Inc~                    | ~Duo.Inner~                              |         |          |
+| an if around a call | <<component-ids-an-if-around-a-call-template>> | ~Left:Inc~ | ~Left~ |  |  |
+| an if and an else on one field | <<component-ids-an-if-and-an-else-on-one-field-template>> |  | ~Left~ |  |  |
+| a switch on one field | <<component-ids-a-switch-on-one-field-template>> |  | ~Left~ |  |  |
+| a for over a slice                                 | <<component-ids-a-for-over-a-slice-template>> | ~Items[0]:Inc, Items[1]:Inc~         | ~Items.0, Items.1~                       |         |          |
+| a state field in a row | <<component-ids-a-state-field-in-a-row-template>> | ~Left:Inc, Left:Inc~ | ~Left, Left~ | | |
+| a for inside a for                                 | <<component-ids-a-for-inside-a-for-template>> | ~Grid[0][0]:Inc, Grid[0][1]:Inc, Grid[1][0]:Inc, Grid[1][1]:Inc~ | ~Grid.0.0, Grid.0.1, Grid.1.0, Grid.1.1~ |         |          |
+| a guard before the row                             | <<component-ids-a-guard-before-the-row-template>> | ~Items[1]:Inc~                     | ~Items.1~                                |         |          |
+| a stale row                                        | <<component-ids-a-stale-row-template>> | ~Items[0]:Inc, Items[1]:Inc, Items[9]:Inc~ | ~Items.0, Items.1, none~          |         |          |
+| a loop variable read only by the markup           | <<component-ids-a-loop-variable-read-only-by-the-markup-template>> | ~Items[0]:Inc, Items[1]:Inc~ | ~Items.0, Items.1~ | | |
+| a loop variable named keys                        | <<component-ids-a-loop-variable-named-keys-template>> | ~Items[0]:Inc, Items[1]:Inc~ | ~Items.0, Items.1~ | | |
+| a loop variable named component                   | <<component-ids-a-loop-variable-named-component-template>> | ~Items[0]:Inc, Items[1]:Inc~ | ~Items.0, Items.1~ | | |
 
 #+name: component-ids-an-if-around-a-call-template
 #+begin_src go -i :exports none
@@ -5742,6 +5655,15 @@ templ page(lv bennu.Ctx, b *B) {
 }
 #+end_src
 
+#+name: component-ids-a-state-field-in-a-row-template
+#+begin_src go -i :exports none
+templ page(lv bennu.Ctx, b *B) {
+	for i := range b.Items {
+		<div key={ i }>@cell(lv, &b.Left)</div>
+	}
+}
+#+end_src
+
 #+name: component-ids-a-for-inside-a-for-template
 #+begin_src go -i :exports none
 templ page(lv bennu.Ctx, b *B) {
@@ -5771,7 +5693,7 @@ templ page(lv bennu.Ctx, b *B) {
 	for i := range b.Items {
 		<div key={ i }>@cell(lv, &b.Items[i])</div>
 	}
-	<button phx-click="Items[9]/C:Inc">stale</button>
+	<button phx-click="Items[9]:Inc">stale</button>
 }
 #+end_src
 
@@ -5803,8 +5725,8 @@ templ page(lv bennu.Ctx, b *B) {
 #+end_src
 
 The test writes the page and its local callees into =p.templ=, with =other=
-in =other.templ=. Every page gets =cell= so that =mid= and =midT= can render
-it. The remaining callees are included only when the page calls them.
+in =other.templ=. Every page gets =cell= so that =mid= can render it, and so that the sugar
+reaches =midT='s call of =cell= on a method's result, which it rejects. The remaining callees are included only when the page calls them.
 This limits =view= and =summary= to the cases for two templates on one state
 type: =view= shares =C= with =cell=, and =summary= shares =B= with the page.
 
@@ -5929,7 +5851,7 @@ func PageTree(lv bennu.Ctx, b *B) (*livegen.Tree, error) { return pageTree(lv, b
 The =ui= package supplies two templates: =ui.Counter= with state =ui.Tally=,
 and =ui.Pair= with state =ui.Duo=. =ui.Pair= renders =ui.Counter= for its
 =Inner= field. The case for nesting inside a component from another package
-calls =@ui.Pair(lv, &b.Duo)= and expects the event =Duo/Inner/Tally:Inc= at
+calls =@ui.Pair(lv, &b.Duo)= and expects the event =Duo.Inner:Inc= at
 the route =Duo.Inner=. =componentIDModule= runs the bennu CLI on the whole =ui=
 directory so that both templates get their generated Go files.
 
@@ -6060,8 +5982,7 @@ func newReport(events, routes, errs []string) report {
 
 =TestProbe= collects the names with =On= false first. From the pass with
 =On= true, =TestProbe= adds only the names missing from the first pass, so a
-component in both passes appears once in the list. Two components with one
-name in the same pass give an error.
+component in both passes appears once in the list.
 
 #+caption: internal/generator/testdata/componentids/probe_test.go
 #+begin_src go :tangle internal/generator/testdata/componentids/probe_test.go
@@ -6080,9 +6001,6 @@ func TestProbe(t *testing.T) {
 		if err != nil {
 			errs = append(errs, err.Error())
 			continue
-		}
-		if name, ok := repeated(names); ok {
-			errs = append(errs, fmt.Sprintf("with On %v two components share the event %s", on, name))
 		}
 		earlier := slices.Clone(events)
 		for _, name := range names {
@@ -6128,18 +6046,6 @@ func pageEvents(t *testing.T, srv *httptest.Server, on bool) ([]string, error) {
 		return nil, fmt.Errorf("with On %v the dead render has %v and the live tree %v", on, dead, inTree)
 	}
 	return dead, nil
-}
-
-// repeated returns the first name that appears twice in the list.
-func repeated(names []string) (string, bool) {
-	seen := map[string]bool{}
-	for _, name := range names {
-		if seen[name] {
-			return name, true
-		}
-		seen[name] = true
-	}
-	return "", false
 }
 
 // eventsIn returns the unescaped event names in the markup, in order.
@@ -6396,9 +6302,6 @@ func TestComponentIDs(t *testing.T) {
 			if len(got.Errors) > 0 {
 				t.Errorf("the probe found: %s", strings.Join(got.Errors, "; "))
 			}
-			if name, ok := duplicate(got.Events); ok {
-				t.Errorf("two components share the event %s in %v", name, got.Events)
-			}
 			if want := list(c.Events); want != nil && !slices.Equal(got.Events, want) {
 				t.Errorf("the page's events are %v, want %v", got.Events, want)
 			}
@@ -6493,18 +6396,6 @@ func list(value string) []string {
 		parts[i] = strings.TrimSpace(part)
 	}
 	return parts
-}
-
-// duplicate returns the first name that appears twice in the list.
-func duplicate(names []string) (string, bool) {
-	seen := map[string]bool{}
-	for _, name := range names {
-		if seen[name] {
-			return name, true
-		}
-		seen[name] = true
-	}
-	return "", false
 }
 #+end_src
 
@@ -7104,7 +6995,7 @@ func checkLoops(t liveTempl, pkg gosrc.Package) error {
 // checkLoopSlots checks the loops among the slots, and the loops inside them.
 func checkLoopSlots(slots []slot, state gosrc.Param, pkg gosrc.Package) error {
 	for _, s := range slots {
-		if c, ok := s.(componentSlot); ok && c.rowName != "" {
+		if c, ok := s.(componentSlot); ok && c.row != "" {
 			if err := checkRowElement(c, state, pkg); err != nil {
 				return err
 			}
@@ -7228,31 +7119,9 @@ A handler in a row may take a loop variable's value through =phx-value=, and
 :CUSTOM_ID: loops-components
 :END:
 
-A click in a row's component, =@counter(lv, &it.Counter)=, must find
-the component's state after the loop variables have gone out of scope.
-The sugar transform builds its id from the loop's collection, the row's
-key and the field after the element: =Items[3]/Counter=. It writes
-=livegen.RowID= followed by a further =WithID= in the template (see
-[[file:TRANSFORMS.org::#sugar][=lv=, written once]]). Both renders give
-the button the event name =Items[3]/Counter/counter:Inc=. The component's
-tree function records its state under the id, allowing dispatch to find
-it again. =@cell(lv, it)= gets the bare row id. To read the row id,
-=consumeRowCall= first uses =withoutFieldIDs= to strip the field's
-=WithID= calls, then reads the row name and the enclosing loops' key
-variables. A call with an explicit =WithID= in a row is rejected because
-the row's key determines its id. A hand-written row id with other keys
-is also rejected. The state argument may start at a loop variable or
-the state parameter: =&it.Counter= selects a field of the element =it=.
+Dispatch must recover the state of a row's component after the loop variables leave scope when a click comes from =@counter(lv, &it.Counter)=. The sugar transform combines the row's path, its key and the field after the element into the id =Items[3].Counter=. It writes that id as a chain of =With= calls on =lv=: =lv.WithField("Items").WithKey(_key3_5).WithField("Counter")= (see [[file:TRANSFORMS.org::#sugar][=lv=, written once]]). Both renders assign the button the event name =Items[3].Counter:Inc=. The component's tree function records its state under that id for dispatch to find. A call such as =@cell(lv, it)= receives the bare row path. =consumeRowCall= uses =rowKeysOf= to read the chain's key variables backwards, from the last call to =lv=, passing over =WithField= and =WithCall= steps. Every key must belong to an enclosing loop, and their order must match the loops' order, with the innermost loop's key last. Since the row key determines the id, a row cannot use an explicit =lv.WithID= or a hand-written path with other keys. The bennu CLI checks only the keys in the chain. If a state argument starts at an outer loop's element, the sugar gives it that loop's path; its final key then belongs to the outer loop, so the call is rejected. A field path after the element contributes field steps: =&it.Counter= adds =Counter=. A state field gets the state's own path, and any other state argument, such as a code block's variable, =&it.Tags[0]= or =it.Cell()=, is rejected.
 
-A row's keyed element must come before its component call. The keys
-transform declares the key variable before that element, and the row id
-uses the variable. =consumeCode= sets the loop's =keyRead= flag when it
-reads the key's value block, and =consumeRowCall= checks that flag and rejects
-a call before the keyed element. This ordering check imposes no other
-restriction on the row's computations. The loop may range over anything,
-including another parameter or a method's result, and both the key and the
-state argument may use a Go code block's variable. The render records the
-component under the resulting row id.
+A component call in a row must follow the row's keyed element. The keys transform declares the key variable before that element, and the row id depends on this variable. When =consumeCode= reads the key's value block, it sets the loop's =keyRead= flag. =consumeRowCall= checks the flag and rejects a call that precedes the keyed element. The ordering rule places no further restriction on computations in the row: the key can use a variable from a Go code block. The sugar transform's rules also apply. If a row calls a component on its element, the loop must range over a path from the state or an outer loop's element; that path may pass through a method's result. A call on a field of the state uses the state's own path, and any other state argument is rejected. The render records the component under the resulting row id.
 
 The address of a loop variable is a trap: since Go 1.22 each iteration has
 a variable of its own, so for =[]Item= the argument =&it= is the address of
@@ -7284,19 +7153,17 @@ nested loop, a guard and a stale row.
 | a code block runs once per row          | ~type B struct{ Items []string }~                                          | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t{{ n := len(s) }}\n\t\t<b key={ s }>{ strconv.Itoa(n) }</b>\n\t}\n}~                            | ~n := len(s)\n\t\t_key5_5 := s\n\t\troot_qd4 := livegen.NewRoot(pTreeStatics[2])\n\t\troot_qd4.Set(0, livegen.Text(strconv.Itoa(n)))~                                                                                 |
 | a nested loop fills a row's slot        | ~type B struct{ Grid [][]string }~                                         | ~templ p(lv bennu.Ctx, b *B) {\n\tfor i, r := range b.Grid {\n\t\t<tr key={ i }>\n\t\t\tfor _, c := range r {\n\t\t\t\t<td key={ c }>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ | ~root_qd4.Set(0, rows_qd6)~                                                                                                  |
 | a break before the row's markup         | ~type B struct{ Items []string; N int }~                                   | ~templ p(lv bennu.Ctx, b *B) {\n\tfor i, s := range b.Items {\n\t\t{{ if i >= b.N { break } }}\n\t\t<b key={ s }>{ s }</b>\n\t}\n}~                                | ~if i >= b.N {\n\t\t\tbreak\n\t\t}\n\t\t_key5_5 := s\n\t\troot_qd4 := livegen.NewRoot(~                                                                         |
-| a component in a row                    | ~type B struct{ Items []*C }; type C struct{ ID int }~                     | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> }\ntempl p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~                       | ~child_qd5, err_qd6 := childTree(lv.WithID(livegen.RowID("Items", _key6_5)), it)~ |
+| a component in a row                    | ~type B struct{ Items []*C }; type C struct{ ID int }~                     | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> }\ntempl p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~                       | ~child_qd5, err_qd6 := childTree(lv.WithField("Items").WithKey(_key6_5), it)~ |
 | a stream loop consumes the batch        | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv bennu.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | ~batch_qd4 := t.Users.Consume(lv)~ |
 | a plain call in a stream row | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ badge(name string) { <b>{ name }</b> }\ntempl p(lv bennu.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }>@badge(u.Name)</tr>\n\t\t}\n\t</tbody>\n}~ | ~livegen.Markup(lv, badge(u.Name))~ |
 | a stream's list carries the batch's operations | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv bennu.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | ~rows_qd3 := livegen.NewStreamList(pTreeStatics[1], batch_qd4.Ops())~ |
 | a handler takes a loop variable's value | ~type B struct{ Items []string }; func (b *B) Pick(lv bennu.Ctx, i int) {}~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor i := range b.Items {\n\t\t<button key={ i } phx-click={ b.Pick(lv, i) }>x</button>\n\t}\n}~                                  | ~root_qd4.Set(1, livegen.Text(livegen.Arg[int](i)))~                                                                                                 |
-| a key from a code block                 | ~type B struct{ Items []*C }; type C struct{ ID int }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> }\ntempl p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ k := it.ID }}\n\t\t<div key={ k }>@child(lv, it)</div>\n\t}\n}~ | ~childTree(lv.WithID(livegen.RowID("Items", _key6_5)), it)~ |
-| a loop over another parameter           | ~type B struct{ Items []*C }; type C struct{ ID int }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> }\ntempl p(lv bennu.Ctx, b *B, xs []*C) {\n\tfor _, it := range xs {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~ | ~childTree(lv.WithID(livegen.RowID("xs", _key6_5)), it)~ |
-| a state argument from a code block      | ~type B struct{ Items []*C }; type C struct{ ID int }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> }\ntempl p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ c := it }}\n\t\t<div key={ it.ID }>@child(lv, c)</div>\n\t}\n}~ | ~childTree(lv.WithID(livegen.RowID("Items", _key6_5)), c)~ |
-| a handler on the element gets its type's table | ~type B struct{ Items []*C }; type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | ~func (c *C) DispatchTable() livegen.DispatchTable {\n\treturn livegen.DispatchTable{\n\t\t"C:Bump": func(lv bennu.Ctx, _ livegen.Event) error {\n\t\t\tc.Bump(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
-| a handler on a field of the state gets its type's table | ~type B struct{ Stats S }; type S struct{}; func (s *S) Hit(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, b *B) { <button phx-click={ b.Stats.Hit }>x</button> }~ | ~func (s *S) DispatchTable() livegen.DispatchTable {\n\treturn livegen.DispatchTable{\n\t\t"S:Hit": func(lv bennu.Ctx, _ livegen.Event) error {\n\t\t\ts.Hit(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
-| a recorded receiver's handler joins its template's table | ~type B struct{ Left C }; type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}; func (c *C) Dec(lv bennu.Ctx) {}~ | ~templ cell(lv bennu.Ctx, c *C) { <button phx-click={ c.Inc }>x</button> }\ntempl p(lv bennu.Ctx, b *B) { @cell(lv, &b.Left) <button phx-click={ b.Left.Dec }>d</button> }~ | ~"C:Dec": func(lv bennu.Ctx, _ livegen.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},~ |
-| the page's table keeps the page's own handlers | ~type B struct{ Items []*C }; type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}; func (b *B) Clear(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, b *B) {\n\t<button phx-click={ b.Clear }>c</button>\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | ~func (b *B) DispatchTable() livegen.DispatchTable {\n\treturn livegen.DispatchTable{\n\t\t"B:Clear": func(lv bennu.Ctx, _ livegen.Event) error {\n\t\t\tb.Clear(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
-| one handler on an element type in two templates gives one entry | ~type B struct{ Items []*C }; type D struct{ Items []*C }; type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}\ntempl q(lv bennu.Ctx, d *D) {\n\tfor _, it := range d.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | ~func (c *C) DispatchTable() livegen.DispatchTable {\n\treturn livegen.DispatchTable{\n\t\t"C:Bump": func(lv bennu.Ctx, _ livegen.Event) error {\n\t\t\tc.Bump(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
+| a key from a code block                 | ~type B struct{ Items []*C }; type C struct{ ID int }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> }\ntempl p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ k := it.ID }}\n\t\t<div key={ k }>@child(lv, it)</div>\n\t}\n}~ | ~childTree(lv.WithField("Items").WithKey(_key6_5), it)~ |
+| a handler on the element gets its type's table | ~type B struct{ Items []*C }; type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | ~func (c *C) DispatchTable() livegen.DispatchTable {\n\treturn livegen.DispatchTable{\n\t\t"Bump": func(lv bennu.Ctx, _ livegen.Event) error {\n\t\t\tc.Bump(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
+| a handler on a field of the state gets its type's table | ~type B struct{ Stats S }; type S struct{}; func (s *S) Hit(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, b *B) { <button phx-click={ b.Stats.Hit }>x</button> }~ | ~func (s *S) DispatchTable() livegen.DispatchTable {\n\treturn livegen.DispatchTable{\n\t\t"Hit": func(lv bennu.Ctx, _ livegen.Event) error {\n\t\t\ts.Hit(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
+| a recorded receiver's handler joins its template's table | ~type B struct{ Left C }; type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}; func (c *C) Dec(lv bennu.Ctx) {}~ | ~templ cell(lv bennu.Ctx, c *C) { <button phx-click={ c.Inc }>x</button> }\ntempl p(lv bennu.Ctx, b *B) { @cell(lv, &b.Left) <button phx-click={ b.Left.Dec }>d</button> }~ | ~"Dec": func(lv bennu.Ctx, _ livegen.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},~ |
+| the page's table keeps the page's own handlers | ~type B struct{ Items []*C }; type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}; func (b *B) Clear(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, b *B) {\n\t<button phx-click={ b.Clear }>c</button>\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | ~func (b *B) DispatchTable() livegen.DispatchTable {\n\treturn livegen.DispatchTable{\n\t\t"Clear": func(lv bennu.Ctx, _ livegen.Event) error {\n\t\t\tb.Clear(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
+| one handler on an element type in two templates gives one entry | ~type B struct{ Items []*C }; type D struct{ Items []*C }; type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}\ntempl q(lv bennu.Ctx, d *D) {\n\tfor _, it := range d.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | ~func (c *C) DispatchTable() livegen.DispatchTable {\n\treturn livegen.DispatchTable{\n\t\t"Bump": func(lv bennu.Ctx, _ livegen.Event) error {\n\t\t\tc.Bump(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
 
 #+name: loop-rejects
 #+header: :tangle internal/generator/testdata/testcases/loop-rejects.yaml
@@ -7304,7 +7171,9 @@ nested loop, a guard and a stale row.
 | name                                   | state                                                         | template                                                                                                                                           | rejects                                     |
 |----------------------------------------+---------------------------------------------------------------+----------------------------------------------------------------------------------------------------------------------------------------------------+---------------------------------------------|
 | a call with an id in a row              | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> }\ntempl p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv.WithID("x"), it)</div>\n\t}\n}~ | gets its id from the row's key |
-| a call with a row id of other keys      | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> }\ntempl p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv.WithID(livegen.RowID("Items", it.ID)), it)</div>\n\t}\n}~ | gets its id from the row's key |
+| a call with a row id of other keys      | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> }\ntempl p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv.WithField("Items").WithKey(it.ID), it)</div>\n\t}\n}~ | gets its id from the row's key |
+| a loop over another parameter | ~type B struct{ Items []*C }; type C struct{ ID int }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> }\ntempl p(lv bennu.Ctx, b *B, xs []*C) {\n\tfor _, it := range xs {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~ | xs is not a field path from b |
+| a state argument from a code block | ~type B struct{ Items []*C }; type C struct{ ID int }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> }\ntempl p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ c := it }}\n\t\t<div key={ it.ID }>@child(lv, c)</div>\n\t}\n}~ | c is not a field path from b or from a loop's element |
 | the address of a copy of the element    | ~type B struct{ Items []C }; type C struct{ ID int }~         | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> }\ntempl p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, &it)</div>\n\t}\n}~ | address of a copy of the element |
 | a call before the element with the key  | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> }\ntempl p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<b>@child(lv, it)</b>\n\t\t<i key={ it.ID }>x</i>\n\t}\n}~ | must follow the element with the key |
 | a break in a stream row                 | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv bennu.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t{{ if u.Name == "" { break } }}\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | renders every pending insert |
@@ -7370,7 +7239,7 @@ first =Limit= items through a =break=, starting at one, and =#limit= raises
 the limit. =#panel= is a nested component with items and a loop of its own.
 =#reverse= and =#remove-last= act on the items, and =#stale= carries the
 literal event name of a row that never existed. The =#hidden= button has the literal
-=phx-click= event =Items[2]/counter:Inc=, the event a click on =b='s counter
+=phx-click= event =Items[2]:Inc=, the event a click on =b='s counter
 would send. With =#filter= on, =ul#first= omits =b=, so the button lets a
 spec send an event for a row absent from the last render. Handlers on other receivers exercise the same lookup. Each row of
 =ul#first= shows the item's =N= in =span.n=, =button.bump= calls
@@ -7606,6 +7475,7 @@ type panel struct{ Items []*item }
 // rows is the page state of /rows.
 type rows struct {
 	Items  []*item
+	Owned  []*item // the items again, under a key of their own
 	Panel  panel
 	Stats  stats
 	Limit  int
@@ -7619,12 +7489,14 @@ type stats struct{ Hits int }
 func (s *stats) Hit(lv bennu.Ctx) { s.Hits++ }
 
 func mountRows(bennu.Ctx) (*rows, error) {
+	items := []*item{
+		{ID: 1, Title: "a", Owner: &owner{Name: "ann"}},
+		{ID: 2, Title: "b", Hidden: true},
+		{ID: 3, Title: "c", Owner: &owner{Name: "cid"}},
+	}
 	return &rows{
-		Items: []*item{
-			{ID: 1, Title: "a", Owner: &owner{Name: "ann"}},
-			{ID: 2, Title: "b", Hidden: true},
-			{ID: 3, Title: "c", Owner: &owner{Name: "cid"}},
-		},
+		Items: items,
+		Owned: items,
 		Panel: panel{Items: []*item{{ID: 1, Title: "p"}}},
 		Limit: 1,
 	}, nil
@@ -7687,7 +7559,7 @@ templ rowsPage(lv bennu.Ctx, r *rows) {
 			}
 		</ul>
 		<ul id="owned">
-			for _, it := range r.Items {
+			for _, it := range r.Owned {
 				{{ if it.Owner == nil { continue } }}
 				<li key={ it.Owner.Name }>
 					@rowCounter(lv, &it.Counter)
@@ -7712,8 +7584,8 @@ templ rowsPage(lv bennu.Ctx, r *rows) {
 		<button id="reverse" phx-click={ r.Reverse }>reverse</button>
 		<button id="remove-last" phx-click={ r.RemoveLast }>remove last</button>
 		<button id="filter" phx-click={ r.ToggleFilter }>filter</button>
-		<button id="stale" phx-click="Items[999]/counter:Inc">stale</button>
-		<button id="hidden" phx-click="Items[2]/counter:Inc">hidden</button>
+		<button id="stale" phx-click="Items[999]:Inc">stale</button>
+		<button id="hidden" phx-click="Items[2]:Inc">hidden</button>
 		<p>hits <span id="stats">{ strconv.Itoa(r.Stats.Hits) }</span></p>
 		<button id="stats-hit" phx-click={ r.Stats.Hit }>hit</button>
 	</div>
@@ -8229,26 +8101,26 @@ test('rows: a panicking key behind a guard does not break routing', async ({ pag
   expect(await page.locator('#owned .count').allTextContents()).toEqual(['0', '1']);
 });
 
-// Two loops over one collection give their rows distinct ids, and a click in
-// one loop changes the shared item in both.
-test('rows: two loops over one collection route separately', async ({ page }) => {
+// Two loops over one collection with one key give an item one name, and a
+// click in one loop changes the shared item in both.
+test('rows: two loops over one collection share their rows\' names', async ({ page }) => {
   await page.goto('/rows');
   await syncLV(page);
   const first = page.locator('#first li').nth(0).locator('.inc');
   const second = page.locator('#second li').nth(0).locator('.inc');
-  expect(await first.getAttribute('phx-click')).not.toBe(await second.getAttribute('phx-click'));
+  expect(await first.getAttribute('phx-click')).toBe(await second.getAttribute('phx-click'));
   await second.click();
   await syncLV(page);
   await expect(page.locator('#first li').nth(0).locator('.count')).toHaveText('1');
   await expect(page.locator('#second li').nth(0).locator('.count')).toHaveText('1');
 });
 
-// A loop inside a nested component prefixes its rows with the component's id.
+// A loop inside a nested component continues the component's path.
 test('rows: a loop inside a nested component routes', async ({ page }) => {
   await page.goto('/rows');
   await syncLV(page);
   const inc = page.locator('#panel li').nth(0).locator('.inc');
-  expect(await inc.getAttribute('phx-click')).toMatch(/^Panel\//);
+  expect(await inc.getAttribute('phx-click')).toMatch(/^Panel\.Items\[/);
   await inc.click();
   await syncLV(page);
   await expect(page.locator('#panel li').nth(0).locator('.count')).toHaveText('1');
@@ -9589,8 +9461,7 @@ component ids include calls inside branches. =checkLoopSlots= descends
 too, so its checks of map ranges and row elements apply there as well.
 Both descend through =nestedSlots=, which lists the slots inside a loop, a root, and each branch of a conditional through =condSlot.all=, with the =else= last.
 A call on =Left= in one branch and another on =Left= in a different branch
-get the ids =Left= and =Left~2=, just as two calls outside an =if= do.
-Both route to =Left=.
+both get the id =Left=, as two calls outside an =if= do, and both route to =Left=.
 
 The bennu CLI rejects a =break= or =continue= in a code block inside any branch
 of an =if= or a =switch=, whether or not the branch is in a loop row.
@@ -10478,27 +10349,27 @@ output. The error for a =class= expression suggests
 #+name: livegen-consume-cond-attr
 #+begin_src go :tangle internal/generator/templ.go
 // consumeCondAttr opens a cond slot for an if among the attributes, returning its bindings.
-func (mp *markupParser) consumeCondAttr(e *parser.Element, a *parser.ConditionalAttribute, target *decodeTarget) ([2]sourceElement, error) {
+func (mp *markupParser) consumeCondAttr(e *parser.Element, a *parser.ConditionalAttribute, target *decodeTarget) (conditionalAttr, error) {
 	f, err := gosrc.ParseIf(a.Expression.Value)
 	if err != nil {
-		return [2]sourceElement{}, err
+		return conditionalAttr{}, err
 	}
 	for _, v := range f.Vars {
 		if v == mp.state || v == mp.lv {
-			return [2]sourceElement{}, fmt.Errorf("<%s> if %s: the name %s shadows the template's parameter", e.Name, a.Expression.Value, v)
+			return conditionalAttr{}, fmt.Errorf("<%s> if %s: the name %s shadows the template's parameter", e.Name, a.Expression.Value, v)
 		}
 	}
 	locals := append(slices.Clone(mp.locals), f.Vars...)
 	then, thenBindings, err := mp.attrBranch(e, excerptOf(a.Expression), a.Then, locals, target)
 	if err != nil {
-		return [2]sourceElement{}, err
+		return conditionalAttr{}, err
 	}
 	orElse, elseBindings, err := mp.attrBranch(e, excerpt{}, a.Else, locals, target)
 	if err != nil {
-		return [2]sourceElement{}, err
+		return conditionalAttr{}, err
 	}
 	mp.openSlot(newCondSlot([]condBranch{then}, orElse))
-	return [2]sourceElement{thenBindings, elseBindings}, nil
+	return conditionalAttr{thenBindings, elseBindings}, nil
 }
 
 // attrBranch parses a branch's attributes with its own parser, returning its bindings too.
@@ -10575,7 +10446,7 @@ func (at sourceElement) valueKeys() (map[string]bool, error) {
 	}
 	for _, c := range at.conds {
 		inCond := map[string]bool{}
-		for _, branch := range c {
+		for _, branch := range []sourceElement{c.thenBranch, c.elseBranch} {
 			branchKeys, err := branch.valueKeys()
 			if err != nil {
 				return nil, err
@@ -10718,10 +10589,9 @@ test('cond attrs: a handler inside a branch', async ({ page }) => {
 The handlers so far are methods of the state parameter. A form's handler can
 also be a method of a form field: a field of the state with a type that embeds
 =form.Form= (see [[file:implementation/FORMS.org::#forms][Forms]]). A template
-binds such a handler with =phx-change={ s.MyForm.Validate }=, and the sugar writes =livegen.On(lv, s.MyForm.Validate)=. When =MyForm= has
-the type =Profile=, =livegen.On= names the event =Profile:Validate=, after the
-receiver type and the method, and the bennu CLI writes the page's table entry under
-that name.
+binds such a handler with =phx-change={ s.MyForm.Validate }=.
+
+The sugar treats a form field like any other state field: it records the field as the handler's receiver under the field's id, =MyForm=, and writes =livegen.On(_lv_1.Target(&s.MyForm), "Validate?for=MyForm", s.MyForm.Validate)=. If =MyForm= has type =Profile=, the bennu CLI places the form's change-event entry in =Profile='s own table under =Validate?for=MyForm=. That entry decodes into its receiver, the form itself.
 
 =handlerRefOf= puts the field's name from the method expression into the handler
 reference.
@@ -10729,15 +10599,15 @@ reference.
 the package, through [[file:PKG.org::#gosrc][gosrc]]. It accepts the field when
 that type embeds =form.Form= by value. For a handler without a field, it starts
 from the state's type. It names the type that declares the method, found by
-=gosrc='s =DeclaringType=, as =livegen.On= names it at run time, and returns that
+=gosrc='s =DeclaringType=, which picks a recorded receiver's table, and returns that
 type's methods for the handler's signature. When the scan cannot tell, it
 keeps the selected type. It rejects any other receiver.
 
 The generator also binds handlers on receivers recorded by the sugar
-transform: non-form fields of the state, loop elements and fields of
+transform: fields of the state, form fields included, loop elements and fields of
 those elements (see [[file:TRANSFORMS.org::#receivers][A handler's receiver]]).
-=transform.IsReceiverVar= recognizes the receiver's =lv= argument,
-whether it is =_lv_Stats.Target(&b.Stats)= or =_lv_Stats=.
+A first argument other than the template's =lv=, such as
+=_lv_1.Target(&b.Stats)= or =_lv_1=, marks the receiver as recorded.
 =handlerRefOf= extracts the receiver's path from the method expression
 into a recorded reference. =markupParser.handlerRef= supplies its type
 path from the state. For a loop element, =elementTypePath= follows the
@@ -10755,11 +10625,11 @@ the table to the first template with a handler on that type, and
 =generateDispatchTable= writes it with a receiver variable named after
 the type's first letter.
 
-DRAFT: =recordedBindings= adds each recorded binding to the list of its type through =addEntry=, the same as =stateTables= does for the table of a state. Two templates that bind one method on one element type, such as =it.Bump= in a loop of each, give one entry, where the table had two entries under one key before, and the package did not compile. A method that one template binds on a form and another on a button stops the generator with an error that names both templates.
+DRAFT: =recordedBindings= adds each recorded binding to the list of its type through =addEntry=, the same as =stateTables= does for the table of a state. Two templates that bind one method on one element type, such as =it.Bump= in a loop of each, give one entry, where the table had two entries under one key before, and the package did not compile.
 
 #+name: livegen-receiver-type
 #+begin_src go :tangle internal/generator/bindings.go
-// receiverType returns the handler method's receiver base type name and the type's declarations.
+// receiverType returns the name of the type that declares the method, and its declarations.
 func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package, structs formstruct.Structs) (string, gosrc.Type, error) {
 	if !r.recorded && r.receiver != state.Name {
 		return "", gosrc.Type{}, fmt.Errorf("phx-%s={ %s }: want a method of %s, the state parameter", r.event, r, state.Name)
@@ -10873,7 +10743,7 @@ for the method without a local declaration in the entry.
 
 #+caption: The entry for a handler on a form field, with the fill
 #+begin_src go :tangle no
-		"Profile:Validate": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Validate": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -10888,41 +10758,34 @@ for the method without a local declaration in the entry.
 
 Only a form event's handler fills. A click has no form in its payload, so a
 handler on a form field bound with =phx-click= calls the method on the field
-without a decode. =decodeTargetFor= gives the decode target to a =phx-change=
-or =phx-submit= handler on a =<form>=: the field named by the form's =for=
-attribute, =for={ s.MyForm }=, or else the handler's own form
-field. The handler's path, receiver and field, has the shape of a decode
-target, so =handlerRefOf= passes it as one. A handler on the page's state
-without a =for= fills nothing. A =for= that names another field than the
-handler's own form field is an error.
+without a decode.
 
-The element's name matters beside the event. =phx-change= on an =<input>=
-sends that input alone, and a decode of the whole form would read the other
-inputs as absent, so only a =<form>='s handlers decode.
+The sugar selects the field to decode for a handler's event and records that choice in the key's =for= parameter (see [[file:TRANSFORMS.org::#sugar][=lv=, written once]]). =decodeTargetFor= reads the choice from the key. Without =for=, there is no decode target. A =for= naming the field in the form's =for= attribute selects that target; a =for= naming the handler's own form field selects that field. The handler's path consists of its receiver and field and has the shape of a decode target, so =handlerRefOf= passes it as one. If the key's =for= names neither field, it is an internal error: the sugar never writes such a key.
 
 #+name: livegen-decode-target-for
 #+begin_src go :tangle internal/generator/handler.go
-// decodeTargetFor is the field for a form event's inputs, nil for other events.
+// decodeTargetFor reads the field a form event decodes from the key's for, nil without one:
+// the field that for names, or else the method's own.
 //
-//	<form for={ livegen.For(lv, &s.MyForm, _form.Sync) } phx-submit={ livegen.On(lv, s.Save) }>   target, from for: s.MyForm
-//	 ^^^^                                      ^^^^^^
-//	<form phx-change={ livegen.On(lv, s.MyForm.Validate) }>                       own, the method's field: s.MyForm
-//	 ^^^^     ^^^^^^               ^^^^^^^^
-//	<button phx-click={ livegen.On(lv, s.MyForm.Validate) }>                      nil, not a form's change or submit
-func decodeTargetFor(element, event string, own decodeTarget, target *decodeTarget) (*decodeTarget, error) {
-	if element != "form" || (event != "change" && event != "submit") {
+//	livegen.On(lv, "Save?for=MyForm", s.Save)                 under for={ livegen.For(lv, &s.MyForm, _form.Sync) }: s.MyForm
+//	livegen.On(lv, "Validate?for=MyForm", s.MyForm.Validate)  own, the method's field: s.MyForm
+//	livegen.On(lv, "Validate", s.MyForm.Validate)             nil, no for in the key
+func decodeTargetFor(key string, own decodeTarget, target *decodeTarget) (*decodeTarget, error) {
+	_, query, _ := strings.Cut(key, "?")
+	params, err := url.ParseQuery(query)
+	if err != nil {
+		return nil, fmt.Errorf("internal error: the key %s: %w", key, err)
+	}
+	field := params.Get("for")
+	switch {
+	case field == "":
 		return nil, nil
-	}
-	if target != nil && own.field != "" && own.field != target.field {
-		return nil, fmt.Errorf("for names %s, but the handler is a method of %s", target.field, own.field)
-	}
-	if target != nil {
+	case target != nil && target.field == field:
 		return target, nil
+	case own.field == field:
+		return &own, nil
 	}
-	if own.field == "" {
-		return nil, nil
-	}
-	return &own, nil
+	return nil, fmt.Errorf("internal error: the key %s decodes %s, the field of neither for nor the method", key, field)
 }
 #+end_src
 
@@ -11007,9 +10870,7 @@ literal value if none of the fields for that name has a matching =value:=
 tag. It does not check values computed by expressions or inspect inputs
 inside called components.
 
-Binding the same method on two form fields of one type, as in =s.A.Validate= and =s.B.Validate=, makes =livegen.On= produce the same event name for both calls. The exception is when each call is on the =<form>= element itself, bound to its field with =for=: the sugar adds the form's id to the call's =lv=. Because a table has only one entry per name, =collectHandlerBindings= rejects a template with the conflicting bindings.
-
-{{{missing(A template cannot bind one method of two form fields of one type on elements other than their forms under separate event names.)}}}
+The sugar records each form field of the state under its own id. A method on two form fields of the same type, such as =s.A.Validate= and =s.B.Validate=, therefore reaches each field through that field's id, whether bound on a form or on another element. On other elements the two calls share one entry in the form type's table; on their forms each call has an entry of its own, under its =?for== key. =collectHandlerBindings= retains one entry per key. Two handlers with different fields or forms under the same key would constitute an internal error, but the key's =?for== part prevents that conflict.
 
 The form cases run beside the =forms= fixture. =S= has two =Profile= fields,
 a =Notes= field that is not a form, and an =Optional= form with a field behind
@@ -11316,40 +11177,44 @@ func generateWithFixture(t *testing.T, fixture, template string) (string, error)
 | a for that is not livegen.For is a text slot                                     | ~templ p(lv bennu.Ctx, s *S, id string) { <label for={ id }>x</label> }~                                                                                                       | ~var pTreeStatics = [][]string{\n\t{"<label for=\"", "\">x</label>"},~                                                                                                                                                                                   |
 | a click on a form field's handler fills nothing | ~templ p(lv bennu.Ctx, s *S) { <button phx-click={ s.MyForm.Validate }>check</button> }~ | <<forms-a-click-on-a-form-field-s-handler-fills-nothing-want>> |
 | a blur on an input inside a form runs its handler without a decode | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" for={ s.MyForm } phx-change={ s.MyForm.Validate }><input name="name" phx-blur={ s.Save }/></form> }~ | <<forms-a-blur-on-an-input-inside-a-form-runs-its-handler-without-a-decode-want>> |
-| a bool per value fills | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Finish.Validate }></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
+| a bool per value fills | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Finish.Validate }></form> }~ | ~form.Decode(f, e_qd1)~ |
 | a box with a value: tag's value fills | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.Finish } phx-submit={ s.Save }><input type="checkbox" name="finish[]" value="gloss"/></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
 | a box with a value from an expression fills | ~templ p(lv bennu.Ctx, s *S, v string) { <form for={ s.Finish } phx-submit={ s.Save }><input type="checkbox" name="finish[]" value={ v }/></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
-| one method on two forms with their ids | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ s.Save }></form> <form for={ s.Other } phx-submit={ s.Save }></form> }~ | ~"Other/S:Save"~ |
-| one method on a form with its id and on a button | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" for={ s.MyForm } phx-change={ s.MyForm.Validate }></form> <button phx-click={ s.MyForm.Validate }>check</button> }~ | ~"Profile:Validate": func(lv bennu.Ctx, _ livegen.Event) error {~ |
+| one method on two forms with their ids | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ s.Save }></form> <form for={ s.Other } phx-submit={ s.Save }></form> }~ | ~"Save?for=Other"~ |
+| one method on a form with its id and on a button | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" for={ s.MyForm } phx-change={ s.MyForm.Validate }></form> <button phx-click={ s.MyForm.Validate }>check</button> }~ | ~"Validate": func(lv bennu.Ctx, _ livegen.Event) error {~ |
 | a form on a field path decodes into it | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.Query.Editor } phx-submit={ s.Save }></form> }~ | ~form.Decode(&s.Query.Editor, e_qd1)~ |
 | a row's method on the row's form decodes into the row's field | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form id="form1" key={ r.ID } for={ r.Edit } phx-change={ r.Edit.Validate } phx-submit={ r.Save }></form>\n\t}\n}~ | ~form.Decode(&r.Edit, e_qd1)~ |
 | the form's own method in a row decodes into the form | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form id="form1" key={ r.ID } for={ r.Edit } phx-change={ r.Edit.Validate } phx-submit={ r.Save }></form>\n\t}\n}~ | ~form.Decode(p, e_qd1)~ |
-| named types of the package fill | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Swatch.Validate }></form> }~ | ~form.Decode(&s.Swatch, e_qd1)~ |
-| a field behind a pointer fills | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Optional.Validate }></form> }~ | ~form.Decode(&s.Optional, e_qd1)~ |
-| a checkbox group and a radio of a named type fill | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Groups.Validate }></form> }~ | ~form.Decode(&s.Groups, e_qd1)~ |
-| the sugar of a form names its events with the field | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ s.Save }><input name="age" value={ s.MyForm.Age }/></form> }~ | ~"MyForm/S:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {\n\t\t\tif err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {~ |
-| a form field's method takes a value | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ s.MyForm.Submit(lv, 5) }></form> }~ | ~"MyForm/Profile:Submit": func(lv bennu.Ctx, e_qd1 livegen.Event) error {\n\t\t\tn_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")~ |
-| a form field's method with a value has its witness | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ s.MyForm.Submit(lv, 5) }></form> }~ | ~livegen.On(lv.WithID("MyForm"), "Profile:Submit", livegen.Method[func(bennu.Ctx, int)](~ |
-| the sugar of two forms of one type keeps their events apart | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" for={ s.MyForm } phx-change={ s.MyForm.Validate }></form> <form id="form2" for={ s.Other } phx-change={ s.Other.Validate }></form> }~ | ~"Other/Profile:Validate": func(lv bennu.Ctx, e_qd1 livegen.Event) error {\n\t\t\tif err_qd2 := form.Decode(&s.Other, e_qd1); err_qd2 != nil {~ |
+| named types of the package fill | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Swatch.Validate }></form> }~ | ~"Validate?for=Swatch": func(lv bennu.Ctx, e_qd1 livegen.Event) error {\n\t\t\tif err_qd2 := form.Decode(s, e_qd1)~ |
+| a field behind a pointer fills | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Optional.Validate }></form> }~ | ~form.Decode(o, e_qd1)~ |
+| a checkbox group and a radio of a named type fill | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Groups.Validate }></form> }~ | ~form.Decode(g, e_qd1)~ |
+| the sugar of a form names its events with the field | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ s.Save }><input name="age" value={ s.MyForm.Age }/></form> }~ | ~"Save?for=MyForm": func(lv bennu.Ctx, e_qd1 livegen.Event) error {\n\t\t\tif err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {~ |
+| a form field's method takes a value | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ s.MyForm.Submit(lv, 5) }></form> }~ | ~"Submit?for=MyForm": func(lv bennu.Ctx, e_qd1 livegen.Event) error {\n\t\t\tn_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")~ |
+| a form field's method with a value has its witness | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ s.MyForm.Submit(lv, 5) }></form> }~ | ~livegen.On(_lv_1.Target(&s.MyForm), "Submit?for=MyForm", livegen.Method[func(bennu.Ctx, int)](~ |
+| two forms of one type without for get entries of their own | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.MyForm.Validate }></form> <form id="form2" phx-change={ s.Other.Validate }></form> }~ | ~"Validate?for=Other"~ |
+| one method on two forms of a row gets an entry for each | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<div key={ r.ID }><form for={ r.Edit } phx-submit={ r.Save }></form><form for={ r.Draft } phx-submit={ r.Save }></form></div>\n\t}\n}~ | ~"Save?for=Draft"~ |
+| one form method on its form and on a button gets two entries | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.MyForm.Validate }></form> <button phx-click={ s.MyForm.Validate }>check</button> }~ | ~"Validate": func(lv bennu.Ctx, _ livegen.Event) error {~ |
+| one element method on a form and on a button in two templates gets two entries | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form key={ r.ID } for={ r.Edit } phx-submit={ r.Save }></form>\n\t}\n}\ntempl q(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<button key={ r.ID } phx-click={ r.Save }>x</button>\n\t}\n}~ | ~"Save": func(lv bennu.Ctx, _ livegen.Event) error {~ |
+| the sugar of two forms of one type keeps their events apart | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" for={ s.MyForm } phx-change={ s.MyForm.Validate }></form> <form id="form2" for={ s.Other } phx-change={ s.Other.Validate }></form> }~ | ~"Validate?for=Other": func(lv bennu.Ctx, e_qd1 livegen.Event) error {\n\t\t\tif err_qd2 := form.Decode(p, e_qd1); err_qd2 != nil {~ |
 
 #+name: forms-an-entry-under-the-form-s-type-fills-the-form-and-calls-the-method-on-the-field-want
 #+begin_src go -i :exports none
-"Profile:Validate": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
-			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
+"Validate?for=MyForm": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+			if err_qd2 := form.Decode(p, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
-			if err_qd3 := form.Validate(&s.MyForm); err_qd3 != nil {
+			if err_qd3 := form.Validate(p); err_qd3 != nil {
 				return err_qd3
 			}
-			return form.Update(&s.MyForm, func() {
-				s.MyForm.Validate(lv)
+			return form.Update(p, func() {
+				p.Validate(lv)
 			})
 		},
 #+end_src
 
 #+name: forms-a-page-handler-fills-the-form-for-names-want
 #+begin_src go -i :exports none
-"MyForm/S:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+"Save?for=MyForm": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -11363,19 +11228,19 @@ func generateWithFixture(t *testing.T, fixture, template string) (string, error)
 
 #+name: forms-a-page-handler-without-for-fills-nothing-want
 #+begin_src go -i :exports none
-"S:Save": func(lv bennu.Ctx, _ livegen.Event) error {
+"Save": func(lv bennu.Ctx, _ livegen.Event) error {
 			s.Save(lv)
 #+end_src
 
 #+name: forms-a-click-on-a-form-field-s-handler-fills-nothing-want
 #+begin_src go -i :exports none
-"Profile:Validate": func(lv bennu.Ctx, _ livegen.Event) error {
-			s.MyForm.Validate(lv)
+"Validate": func(lv bennu.Ctx, _ livegen.Event) error {
+			p.Validate(lv)
 #+end_src
 
 #+name: forms-a-blur-on-an-input-inside-a-form-runs-its-handler-without-a-decode-want
 #+begin_src go -i :exports none
-"S:Save": func(lv bennu.Ctx, _ livegen.Event) error {
+"Save": func(lv bennu.Ctx, _ livegen.Event) error {
 			s.Save(lv)
 #+end_src
 
@@ -11401,7 +11266,6 @@ with a message that contains =rejects=.
 | a field whose type does not embed form.Form | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Notes.Add }></form> }~ | embeds form.Form |
 | a field missing from the state | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Missing.Validate }></form> }~ | embeds form.Form |
 | a method past a form field | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.MyForm.Inner.Validate }></form> }~ | whose type embeds form.Form |
-| two form fields of one type | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.MyForm.Validate }></form> <form id="form2" phx-change={ s.Other.Validate }></form> }~ | two form fields of type Profile |
 | a box whose name no field tags | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.Finish } phx-submit={ s.Save }><input type="checkbox" name="sizes[]" value="s"/></form> }~ | no field has the tag form:"sizes[]" |
 | a box whose value no value: tag declares | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.Finish } phx-submit={ s.Save }><input type="checkbox" name="finish[]" value="satin"/></form> }~ | no field has the tag value:"satin" |
 | a radio whose name no field tags | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.Groups } phx-submit={ s.Save }><label><input type="radio" name="tint" value="x"/></label></form> }~ | no field has the tag form:"tint" |
@@ -11409,10 +11273,7 @@ with a message that contains =rejects=.
 | for naming another form than the handler's | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" for={ s.Other } phx-change={ s.MyForm.Validate }></form> }~ | for names Other |
 | for on another receiver | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &x.MyForm) } phx-submit={ s.Save }></form> }~ | reference an object with embedded form.Form, for={ x.MyForm } |
 | for without lv | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(s.MyForm) } phx-submit={ s.Save }></form> }~ | reference an object with embedded form.Form, for={ s.MyForm } |
-| one method bound on two forms of a row      | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<div key={ r.ID }><form for={ r.Edit } phx-submit={ r.Save }></form><form for={ r.Draft } phx-submit={ r.Save }></form></div>\n\t}\n}~ | bound on two forms                     |
 | a hand-written On with a form's id          | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> }~ | On belongs to generated code |
-| one method bound on a form and on a button | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.MyForm.Validate }></form> <button phx-click={ s.MyForm.Validate }>check</button> }~ | bound on a form and on another element |
-| one element method on a form and on a button in two templates | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form key={ r.ID } for={ r.Edit } phx-submit={ r.Save }></form>\n\t}\n}\ntempl q(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<button key={ r.ID } phx-click={ r.Save }>x</button>\n\t}\n}~ | the event Row:Save has another handler in p |
 
 #+name: TestFormHandlersRejects
 #+begin_src go :tangle internal/generator/generator_test.go :exports none
@@ -11509,7 +11370,7 @@ the model's named types fills.
 #+caption: =TestFormHandlersReadImportedTypes=
 | name                                          | template                                                                                          | want                               | rejects                |
 |-----------------------------------------------+---------------------------------------------------------------------------------------------------+------------------------------------+------------------------|
-| named types of another package fill | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Imported.Validate }></form> }~ | ~form.Decode(&s.Imported, e_qd1)~ |  |
+| named types of another package fill | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Imported.Validate }></form> }~ | ~form.Decode(i, e_qd1)~ |  |
 
 #+name: TestFormHandlersReadImportedTypes
 #+begin_src go :tangle internal/generator/generator_test.go :exports none
@@ -11968,7 +11829,7 @@ func TestCompileContract(t *testing.T) {
 
 TestPromotedHandlerCompiles compiles the promoted fixture. Its handler =Reset=
 takes no =lv= and reaches =T= from the embedded =base=, so the bennu CLI finds the
-method on =base=, calls it without =lv=, and keys the entry =base:Reset=, the
+method on =base=, calls it without =lv=, and keys the entry =Reset=, the
 name =livegen.On= renders.
 
 #+name: TestPromotedHandlerCompiles

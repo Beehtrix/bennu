@@ -16,8 +16,8 @@ var _ = bennu_start
 func startPageTree(lv bennu.Ctx, s *start) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(startPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line start.templ:8:25*/livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync)/*line start_live.go:19:139*/))
-	t_qd1.Set(1, livegen.Text(livegen.On(lv.WithID("Profile"), "start:Save", livegen.Method[func(bennu.Ctx)](/*line start.templ:8:50*/s.Save/*line start_live.go:20:167*/))))
+	t_qd1.Set(0, livegen.Text(/*line start.templ:8:25*/livegen.For(lv, &s.Profile, _form.Sync)/*line start_live.go:19:121*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv, "Save?for=Profile", livegen.Method[func(bennu.Ctx)](/*line start.templ:8:50*/s.Save/*line start_live.go:20:155*/))))
 	t_qd1.Set(2, livegen.Text(/*line start.templ:9:42*/s.Profile.Text("name")/*line start_live.go:21:104*/))
 	t_qd1.Set(3, livegen.Text(/*line start.templ:12:21*/s.Saved/*line start_live.go:22:89*/))
 	return t_qd1, nil
@@ -33,7 +33,7 @@ var startPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (s *start) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"Profile/start:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Save?for=Profile": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&s.Profile, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}

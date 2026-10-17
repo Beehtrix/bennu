@@ -14,7 +14,7 @@ var _ = bennu_fixtures
 func probePageTree(lv bennu.Ctx, p *CtxProbe) (*livegen.Tree, error) {
 	lv.Target(p)
 	t_qd1 := livegen.New(probePageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(livegen.On(lv, "CtxProbe:Right", livegen.Method[func(bennu.Ctx)](/*line fixtures.templ:8:22*/p.Right/*line fixtures_live.go:17:160*/))))
+	t_qd1.Set(0, livegen.Text(livegen.On(lv, "Right", livegen.Method[func(bennu.Ctx)](/*line fixtures.templ:8:22*/p.Right/*line fixtures_live.go:17:151*/))))
 	return t_qd1, nil
 }
 
@@ -28,7 +28,7 @@ var probePageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (p *CtxProbe) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"CtxProbe:Right": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Right": func(lv bennu.Ctx, _ livegen.Event) error {
 			p.Right(lv)
 			return nil
 		},
@@ -38,7 +38,7 @@ func (p *CtxProbe) DispatchTable() livegen.DispatchTable {
 func setterPageTree(lv bennu.Ctx, s *Setter) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(setterPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(livegen.On(lv, "Setter:Set", livegen.Method[func(bennu.Ctx, int)](/*line fixtures.templ:12:22*/s.Set/*line fixtures_live.go:41:160*/))))
+	t_qd1.Set(0, livegen.Text(livegen.On(lv, "Set", livegen.Method[func(bennu.Ctx, int)](/*line fixtures.templ:12:22*/s.Set/*line fixtures_live.go:41:153*/))))
 	t_qd1.Set(1, livegen.Text(livegen.Arg[int](/*line fixtures.templ:12:44*/s.N/*line fixtures_live.go:42:109*/)))
 	return t_qd1, nil
 }
@@ -53,7 +53,7 @@ var setterPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (s *Setter) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"Setter:Set": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Set": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")
 			if err_qd3 != nil {
 				return err_qd3
@@ -67,7 +67,7 @@ func (s *Setter) DispatchTable() livegen.DispatchTable {
 func clickerPageTree(lv bennu.Ctx, c *Clicker) (*livegen.Tree, error) {
 	lv.Target(c)
 	t_qd1 := livegen.New(clickerPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(livegen.On(lv, "Clicker:Ping", livegen.Method[func(bennu.Ctx)](/*line fixtures.templ:16:22*/c.Ping/*line fixtures_live.go:70:158*/))))
+	t_qd1.Set(0, livegen.Text(livegen.On(lv, "Ping", livegen.Method[func(bennu.Ctx)](/*line fixtures.templ:16:22*/c.Ping/*line fixtures_live.go:70:150*/))))
 	t_qd1.Set(1, livegen.Text(/*line fixtures.templ:16:33*/c.Pings/*line fixtures_live.go:71:95*/))
 	return t_qd1, nil
 }
@@ -82,7 +82,7 @@ var clickerPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (c *Clicker) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"Clicker:Ping": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Ping": func(lv bennu.Ctx, _ livegen.Event) error {
 			c.Ping(lv)
 			return nil
 		},
@@ -92,8 +92,8 @@ func (c *Clicker) DispatchTable() livegen.DispatchTable {
 func devProbePageTree(lv bennu.Ctx, p *DevProbe) (*livegen.Tree, error) {
 	lv.Target(p)
 	t_qd1 := livegen.New(devProbePageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(livegen.On(lv, "DevProbe:Warn", livegen.Method[func(bennu.Ctx)](/*line fixtures.templ:20:22*/p.Warn/*line fixtures_live.go:95:159*/))))
-	t_qd1.Set(1, livegen.Text(livegen.On(lv, "DevProbe:Boom", livegen.Method[func(bennu.Ctx)](/*line fixtures.templ:21:22*/p.Boom/*line fixtures_live.go:96:159*/))))
+	t_qd1.Set(0, livegen.Text(livegen.On(lv, "Warn", livegen.Method[func(bennu.Ctx)](/*line fixtures.templ:20:22*/p.Warn/*line fixtures_live.go:95:150*/))))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv, "Boom", livegen.Method[func(bennu.Ctx)](/*line fixtures.templ:21:22*/p.Boom/*line fixtures_live.go:96:150*/))))
 	return t_qd1, nil
 }
 
@@ -107,11 +107,11 @@ var devProbePageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (p *DevProbe) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"DevProbe:Boom": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Boom": func(lv bennu.Ctx, _ livegen.Event) error {
 			p.Boom(lv)
 			return nil
 		},
-		"DevProbe:Warn": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Warn": func(lv bennu.Ctx, _ livegen.Event) error {
 			p.Warn(lv)
 			return nil
 		},

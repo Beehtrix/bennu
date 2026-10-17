@@ -39,7 +39,7 @@ value.
 Here's what the client sends to the server, when a form is submitted or changed.
 
 #+begin_example
-["4","12","lv:phx-abc","event",{"type":"form","event":"Profile:Validate",
+["4","12","lv:phx-abc","event",{"type":"form","event":"Validate",
   "value":"name=Ada&email=ada%40example.com&_unused_age=","meta":{"_target":"email"}}]
 #+end_example
 
@@ -1008,7 +1008,7 @@ func TestServeKeepsEveryValueOfAFormKey(t *testing.T) {
 	topic, payload := joinOf(t, e, "/recorder", "http://example.com/recorder")
 	sock.in <- fmt.Appendf(nil, `["1","1",%q,"phx_join",%s]`, topic, payload)
 	sink.next(t)
-	sock.in <- fmt.Appendf(nil, `["1","2",%q,"event",{"type":"form","event":"Recorder:Save","value":"agree=false&agree=on&_unused_age=&colors%%5B%%5D=red&colors%%5B%%5D=blue&_csrf_token=x"}]`, topic)
+	sock.in <- fmt.Appendf(nil, `["1","2",%q,"event",{"type":"form","event":"Save","value":"agree=false&agree=on&_unused_age=&colors%%5B%%5D=red&colors%%5B%%5D=blue&_csrf_token=x"}]`, topic)
 
 	select {
 	case ev := <-events:
@@ -1726,7 +1726,7 @@ func TestMetaOverridesTheQueryString(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/set")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"form","event":"Setter:Set","value":"n=3","meta":{"n":"7","_target":"n"}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"form","event":"Set","value":"n=3","meta":{"n":"7","_target":"n"}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -1808,7 +1808,7 @@ func TestEventRunsTheHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Clicker:Ping","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Ping","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -1924,13 +1924,13 @@ test('counter: a click increments the count', async ({ page }) => {
   expect(resp.status()).toBe(200);
   await syncLV(page);
 
-  await page.click('#counter button[phx-click="counter:Inc"]');
+  await page.click('#counter button[phx-click="Inc"]');
   await syncLV(page);
   await expect(page.locator('#counter .count')).toHaveText('1');
 
   // Back to zero: the second diff exists only if the first render
   // became the baseline, so a stale baseline leaves the DOM at 1.
-  await page.click('#counter button[phx-click="counter:Dec"]');
+  await page.click('#counter button[phx-click="Dec"]');
   await syncLV(page);
   await expect(page.locator('#counter .count')).toHaveText('0');
 

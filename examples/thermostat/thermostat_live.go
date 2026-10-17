@@ -15,9 +15,9 @@ func thermostatPageTree(lv bennu.Ctx, t *Thermostat) (*livegen.Tree, error) {
 	lv.Target(t)
 	t_qd1 := livegen.New(thermostatPageTreeStatics[0])
 	t_qd1.Set(0, livegen.Text(/*line thermostat.templ:8:28*/t.Temperature/*line thermostat_live.go:17:105*/))
-	t_qd1.Set(1, livegen.Text(livegen.On(lv, "Thermostat:IncTemperature", livegen.Method[func(bennu.Ctx)](/*line thermostat.templ:9:22*/t.IncTemperature/*line thermostat_live.go:18:184*/))))
-	t_qd1.Set(2, livegen.Text(livegen.On(lv, "Thermostat:SetTemperature", livegen.Method[func(bennu.Ctx, int)](/*line thermostat.templ:10:22*/t.SetTemperature/*line thermostat_live.go:19:190*/))))
-	t_qd1.Set(3, livegen.Text(livegen.On(lv, "Thermostat:SetTemperature", livegen.Method[func(bennu.Ctx, int)](/*line thermostat.templ:11:22*/t.SetTemperature/*line thermostat_live.go:20:190*/))))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv, "IncTemperature", livegen.Method[func(bennu.Ctx)](/*line thermostat.templ:9:22*/t.IncTemperature/*line thermostat_live.go:18:173*/))))
+	t_qd1.Set(2, livegen.Text(livegen.On(lv, "SetTemperature", livegen.Method[func(bennu.Ctx, int)](/*line thermostat.templ:10:22*/t.SetTemperature/*line thermostat_live.go:19:179*/))))
+	t_qd1.Set(3, livegen.Text(livegen.On(lv, "SetTemperature", livegen.Method[func(bennu.Ctx, int)](/*line thermostat.templ:11:22*/t.SetTemperature/*line thermostat_live.go:20:179*/))))
 	return t_qd1, nil
 }
 
@@ -31,11 +31,11 @@ var thermostatPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (t *Thermostat) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"Thermostat:IncTemperature": func(lv bennu.Ctx, _ livegen.Event) error {
+		"IncTemperature": func(lv bennu.Ctx, _ livegen.Event) error {
 			t.IncTemperature(lv)
 			return nil
 		},
-		"Thermostat:SetTemperature": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"SetTemperature": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			degrees_qd2, err_qd3 := livegen.Param[int](e_qd1, "degrees")
 			if err_qd3 != nil {
 				return err_qd3

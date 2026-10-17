@@ -33,7 +33,7 @@ import (
 // about the live page's process, in addition to the state struct.
 type Ctx = livectx.Ctx
 
-// ComponentID is a component's id, the path WithID builds and Ctx.ID returns.
+// ComponentID is a component's id: the value of Ctx.ID.
 type ComponentID = livectx.ID
 
 // NewCtx creates a context for a dead render or a connected process.
@@ -49,7 +49,7 @@ it. An example's test or an application's test that calls its tree functions
 directly can build its =lv= with =bennu.NewCtx=.
 
 =bennu.ComponentID= names the type of a component's id, returned by =lv.ID()=
-and extended by =lv.WithID(...)=. The application can name this type without
+and extended by the path methods and =lv.WithID(...)=. The application can name this type without
 importing the runtime's internal =livectx= package. The =generator= package
 reads a template's component ids as =bennu.ComponentID= too, so the application
 and the generator share one name for the type.

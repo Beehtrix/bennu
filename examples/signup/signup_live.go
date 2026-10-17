@@ -17,49 +17,51 @@ var _ = bennu_signup
 func signupPageTree(lv bennu.Ctx, s *signup) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(signupPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line signup.templ:14:38*/livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync)/*line signup_live.go:20:142*/))
-	t_qd1.Set(1, livegen.Text(livegen.On(lv.WithID("Profile"), "profile:Changed", livegen.Method[func(bennu.Ctx)](/*line signup.templ:14:63*/s.Profile.Changed/*line signup_live.go:21:186*/))))
-	t_qd1.Set(2, livegen.Text(livegen.On(lv.WithID("Profile"), "signup:Save", livegen.Method[func(bennu.Ctx)](/*line signup.templ:14:96*/s.Save/*line signup_live.go:22:171*/))))
-	t_qd1.Set(3, livegen.Text(/*line signup.templ:15:43*/s.Profile.Text("name")/*line signup_live.go:23:107*/))
-	t_qd1.Set(4, livegen.Text(/*line signup.templ:16:39*/s.Profile.Error("name")/*line signup_live.go:24:108*/))
-	t_qd1.Set(5, livegen.Text(/*line signup.templ:17:58*/s.Profile.Text("email")/*line signup_live.go:25:108*/))
-	t_qd1.Set(6, livegen.Text(/*line signup.templ:18:40*/s.Profile.Error("email")/*line signup_live.go:26:109*/))
-	t_qd1.Set(7, livegen.Text(/*line signup.templ:19:61*/s.Profile.Text("age")/*line signup_live.go:27:106*/))
-	t_qd1.Set(8, livegen.Text(/*line signup.templ:20:38*/s.Profile.Error("age")/*line signup_live.go:28:107*/))
-	t_qd1.Set(9, livegen.Text(/*line signup.templ:21:62*/s.Profile.Text("nickname")/*line signup_live.go:29:111*/))
-	t_qd1.Set(10, livegen.If(/*line signup.templ:22:58*/s.Profile.Agree/*line signup_live.go:30:98*/, " checked"))
-	t_qd1.Set(11, livegen.Text(/*line signup.templ:23:40*/s.Profile.Error("agree")/*line signup_live.go:31:110*/))
-	t_qd1.Set(12, livegen.Text(livegen.On(lv, "signup:Load", livegen.Method[func(bennu.Ctx)](/*line signup.templ:25:38*/s.Load/*line signup_live.go:32:154*/))))
-	t_qd1.Set(13, livegen.Text(/*line signup.templ:27:33*/s.Saved/*line signup_live.go:33:92*/))
-	t_qd1.Set(14, livegen.Text(/*line signup.templ:29:32*/livegen.For(lv.WithID("Choice"), &s.Choice, _form.Sync)/*line signup_live.go:34:141*/))
-	t_qd1.Set(15, livegen.Text(livegen.On(lv.WithID("Choice"), "preferences:Changed", livegen.Method[func(bennu.Ctx)](/*line signup.templ:29:56*/s.Choice.Changed/*line signup_live.go:35:189*/))))
-	t_qd1.Set(16, livegen.Text(livegen.On(lv.WithID("Choice"), "signup:Choose", livegen.Method[func(bennu.Ctx)](/*line signup.templ:29:88*/s.Choose/*line signup_live.go:36:175*/))))
-	t_qd1.Set(17, livegen.If(/*line signup.templ:32:74*/slices.Contains(s.Choice.Colors, "red")/*line signup_live.go:37:123*/, " checked"))
-	t_qd1.Set(18, livegen.If(/*line signup.templ:33:75*/slices.Contains(s.Choice.Colors, "blue")/*line signup_live.go:38:124*/, " checked"))
-	t_qd1.Set(19, livegen.Text(/*line signup.templ:34:42*/s.Choice.Error("colors[]")/*line signup_live.go:39:112*/))
-	t_qd1.Set(20, livegen.If(/*line signup.templ:38:76*/s.Choice.Gloss/*line signup_live.go:40:97*/, " checked"))
-	t_qd1.Set(21, livegen.If(/*line signup.templ:39:76*/s.Choice.Matte/*line signup_live.go:41:97*/, " checked"))
-	t_qd1.Set(22, livegen.Text(/*line signup.templ:40:42*/s.Choice.Error("finish[]")/*line signup_live.go:42:112*/))
-	t_qd1.Set(23, livegen.If(/*line signup.templ:44:70*/s.Choice.Shade == light/*line signup_live.go:43:107*/, " checked"))
-	t_qd1.Set(24, livegen.If(/*line signup.templ:45:69*/s.Choice.Shade == dark/*line signup_live.go:44:106*/, " checked"))
-	t_qd1.Set(25, livegen.Text(/*line signup.templ:46:41*/s.Choice.Error("shade")/*line signup_live.go:45:109*/))
-	t_qd1.Set(26, livegen.Text(/*line signup.templ:50:34*/s.Chosen/*line signup_live.go:46:93*/))
+	/*line signup.templ:11:7*/_lv_1 := lv.WithField("Profile")/*line signup_live.go:20:89*/
+	/*line signup.templ:11:7*/_lv_2 := lv.WithField("Choice")/*line signup_live.go:21:88*/
+	t_qd1.Set(0, livegen.Text(/*line signup.templ:14:38*/livegen.For(lv, &s.Profile, _form.Sync)/*line signup_live.go:22:124*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(_lv_1.Target(&s.Profile), "Changed?for=Profile", livegen.Method[func(bennu.Ctx)](/*line signup.templ:14:63*/s.Profile.Changed/*line signup_live.go:23:194*/))))
+	t_qd1.Set(2, livegen.Text(livegen.On(lv, "Save?for=Profile", livegen.Method[func(bennu.Ctx)](/*line signup.templ:14:96*/s.Save/*line signup_live.go:24:158*/))))
+	t_qd1.Set(3, livegen.Text(/*line signup.templ:15:43*/s.Profile.Text("name")/*line signup_live.go:25:107*/))
+	t_qd1.Set(4, livegen.Text(/*line signup.templ:16:39*/s.Profile.Error("name")/*line signup_live.go:26:108*/))
+	t_qd1.Set(5, livegen.Text(/*line signup.templ:17:58*/s.Profile.Text("email")/*line signup_live.go:27:108*/))
+	t_qd1.Set(6, livegen.Text(/*line signup.templ:18:40*/s.Profile.Error("email")/*line signup_live.go:28:109*/))
+	t_qd1.Set(7, livegen.Text(/*line signup.templ:19:61*/s.Profile.Text("age")/*line signup_live.go:29:106*/))
+	t_qd1.Set(8, livegen.Text(/*line signup.templ:20:38*/s.Profile.Error("age")/*line signup_live.go:30:107*/))
+	t_qd1.Set(9, livegen.Text(/*line signup.templ:21:62*/s.Profile.Text("nickname")/*line signup_live.go:31:111*/))
+	t_qd1.Set(10, livegen.If(/*line signup.templ:22:58*/s.Profile.Agree/*line signup_live.go:32:98*/, " checked"))
+	t_qd1.Set(11, livegen.Text(/*line signup.templ:23:40*/s.Profile.Error("agree")/*line signup_live.go:33:110*/))
+	t_qd1.Set(12, livegen.Text(livegen.On(lv, "Load", livegen.Method[func(bennu.Ctx)](/*line signup.templ:25:38*/s.Load/*line signup_live.go:34:147*/))))
+	t_qd1.Set(13, livegen.Text(/*line signup.templ:27:33*/s.Saved/*line signup_live.go:35:92*/))
+	t_qd1.Set(14, livegen.Text(/*line signup.templ:29:32*/livegen.For(lv, &s.Choice, _form.Sync)/*line signup_live.go:36:124*/))
+	t_qd1.Set(15, livegen.Text(livegen.On(_lv_2.Target(&s.Choice), "Changed?for=Choice", livegen.Method[func(bennu.Ctx)](/*line signup.templ:29:56*/s.Choice.Changed/*line signup_live.go:37:192*/))))
+	t_qd1.Set(16, livegen.Text(livegen.On(lv, "Choose?for=Choice", livegen.Method[func(bennu.Ctx)](/*line signup.templ:29:88*/s.Choose/*line signup_live.go:38:162*/))))
+	t_qd1.Set(17, livegen.If(/*line signup.templ:32:74*/slices.Contains(s.Choice.Colors, "red")/*line signup_live.go:39:123*/, " checked"))
+	t_qd1.Set(18, livegen.If(/*line signup.templ:33:75*/slices.Contains(s.Choice.Colors, "blue")/*line signup_live.go:40:124*/, " checked"))
+	t_qd1.Set(19, livegen.Text(/*line signup.templ:34:42*/s.Choice.Error("colors[]")/*line signup_live.go:41:112*/))
+	t_qd1.Set(20, livegen.If(/*line signup.templ:38:76*/s.Choice.Gloss/*line signup_live.go:42:97*/, " checked"))
+	t_qd1.Set(21, livegen.If(/*line signup.templ:39:76*/s.Choice.Matte/*line signup_live.go:43:97*/, " checked"))
+	t_qd1.Set(22, livegen.Text(/*line signup.templ:40:42*/s.Choice.Error("finish[]")/*line signup_live.go:44:112*/))
+	t_qd1.Set(23, livegen.If(/*line signup.templ:44:70*/s.Choice.Shade == light/*line signup_live.go:45:107*/, " checked"))
+	t_qd1.Set(24, livegen.If(/*line signup.templ:45:69*/s.Choice.Shade == dark/*line signup_live.go:46:106*/, " checked"))
+	t_qd1.Set(25, livegen.Text(/*line signup.templ:46:41*/s.Choice.Error("shade")/*line signup_live.go:47:109*/))
+	t_qd1.Set(26, livegen.Text(/*line signup.templ:50:34*/s.Chosen/*line signup_live.go:48:93*/))
 	rows_qd3 := livegen.NewList(signupPageTreeStatics[1])
-	for/*line signup.templ:53:8*/_, t := range s.Items/*line signup_live.go:48:81*/{
+	for/*line signup.templ:53:8*/_, t := range s.Items/*line signup_live.go:50:81*/{
 		row_qd2 := livegen.NewRow(rows_qd3)
-		/*line signup.templ:54:15*/_key52_7 := t.ID/*line signup_live.go:50:75*/
-		/*line signup.templ:53:8*//* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key52_7))/*line signup_live.go:51:128*/
-		/*line signup.templ:53:8*//* row lv */ _lv_Items_Edit := _lv_Items.WithID("Edit")/*line signup_live.go:52:114*/
+		/*line signup.templ:54:15*/_key52_7 := t.ID/*line signup_live.go:52:75*/
+		/*line signup.templ:53:8*//* row lv */ _lv_3 := lv.WithField("Items").WithKey(_key52_7)/*line signup_live.go:53:120*/
+		/*line signup.templ:53:8*//* row lv */ _lv_4 := _lv_3.WithField("Edit")/*line signup_live.go:54:104*/
 		root_qd4 := livegen.NewRoot(signupPageTreeStatics[2])
-		root_qd4.Set(0, livegen.Text(/*line signup.templ:54:27*/"task-"+t.ID/*line signup_live.go:54:101*/))
-		root_qd4.Set(1, livegen.Text(/*line signup.templ:55:25*/t.Title/*line signup_live.go:55:95*/))
-		root_qd4.Set(2, livegen.Text(/*line signup.templ:56:17*/"edit-"+t.ID/*line signup_live.go:56:101*/))
-		root_qd4.Set(3, livegen.Text(/*line signup.templ:56:40*/livegen.For(lv, &t.Edit, _form.Sync)/*line signup_live.go:57:125*/))
-		root_qd4.Set(4, livegen.Text(livegen.On(_lv_Items_Edit.Target(&t.Edit), "taskForm:Changed", livegen.Method[func(bennu.Ctx)](/*line signup.templ:56:62*/t.Edit.Changed/*line signup_live.go:58:198*/))))
-		root_qd4.Set(5, livegen.Text(livegen.On(_lv_Items.Target(t), "task:Save", livegen.Method[func(bennu.Ctx)](/*line signup.templ:56:92*/t.Save/*line signup_live.go:59:172*/))))
-		root_qd4.Set(6, livegen.Text(/*line signup.templ:57:47*/t.Edit.Text("title")/*line signup_live.go:60:109*/))
-		root_qd4.Set(7, livegen.Text(/*line signup.templ:58:26*/t.Edit.Error("title")/*line signup_live.go:61:110*/))
-		root_qd4.Set(8, livegen.Text(livegen.On(_lv_Items, "task:Undo", livegen.Method[func(bennu.Ctx)](/*line signup.templ:60:41*/t.Undo/*line signup_live.go:62:162*/))))
+		root_qd4.Set(0, livegen.Text(/*line signup.templ:54:27*/"task-"+t.ID/*line signup_live.go:56:101*/))
+		root_qd4.Set(1, livegen.Text(/*line signup.templ:55:25*/t.Title/*line signup_live.go:57:95*/))
+		root_qd4.Set(2, livegen.Text(/*line signup.templ:56:17*/"edit-"+t.ID/*line signup_live.go:58:101*/))
+		root_qd4.Set(3, livegen.Text(/*line signup.templ:56:40*/livegen.For(lv, &t.Edit, _form.Sync)/*line signup_live.go:59:125*/))
+		root_qd4.Set(4, livegen.Text(livegen.On(_lv_4.Target(&t.Edit), "Changed?for=Edit", livegen.Method[func(bennu.Ctx)](/*line signup.templ:56:62*/t.Edit.Changed/*line signup_live.go:60:189*/))))
+		root_qd4.Set(5, livegen.Text(livegen.On(_lv_3.Target(t), "Save?for=Edit", livegen.Method[func(bennu.Ctx)](/*line signup.templ:56:92*/t.Save/*line signup_live.go:61:172*/))))
+		root_qd4.Set(6, livegen.Text(/*line signup.templ:57:47*/t.Edit.Text("title")/*line signup_live.go:62:109*/))
+		root_qd4.Set(7, livegen.Text(/*line signup.templ:58:26*/t.Edit.Error("title")/*line signup_live.go:63:110*/))
+		root_qd4.Set(8, livegen.Text(livegen.On(_lv_3, "Undo", livegen.Method[func(bennu.Ctx)](/*line signup.templ:60:41*/t.Undo/*line signup_live.go:64:153*/))))
 		row_qd2.Set(0, root_qd4)
 		if err_qd5 := row_qd2.Add(_key52_7); err_qd5 != nil {
 			return nil, err_qd5
@@ -81,18 +83,7 @@ var signupPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (s *signup) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"Choice/preferences:Changed": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
-			if err_qd2 := form.Decode(&s.Choice, e_qd1); err_qd2 != nil {
-				return err_qd2
-			}
-			if err_qd3 := form.Validate(&s.Choice); err_qd3 != nil {
-				return err_qd3
-			}
-			return form.Update(&s.Choice, func() {
-				s.Choice.Changed(lv)
-			})
-		},
-		"Choice/signup:Choose": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Choose?for=Choice": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&s.Choice, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -103,18 +94,11 @@ func (s *signup) DispatchTable() livegen.DispatchTable {
 				s.Choose(lv)
 			})
 		},
-		"Profile/profile:Changed": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
-			if err_qd2 := form.Decode(&s.Profile, e_qd1); err_qd2 != nil {
-				return err_qd2
-			}
-			if err_qd3 := form.Validate(&s.Profile); err_qd3 != nil {
-				return err_qd3
-			}
-			return form.Update(&s.Profile, func() {
-				s.Profile.Changed(lv)
-			})
+		"Load": func(lv bennu.Ctx, _ livegen.Event) error {
+			s.Load(lv)
+			return nil
 		},
-		"Profile/signup:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Save?for=Profile": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&s.Profile, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -125,9 +109,41 @@ func (s *signup) DispatchTable() livegen.DispatchTable {
 				s.Save(lv)
 			})
 		},
-		"signup:Load": func(lv bennu.Ctx, _ livegen.Event) error {
-			s.Load(lv)
-			return nil
+	}
+}
+
+// DispatchTable maps event names of signupPage to the functions that
+// bind their values and call their methods.
+func (p *preferences) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"Changed?for=Choice": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+			if err_qd2 := form.Decode(p, e_qd1); err_qd2 != nil {
+				return err_qd2
+			}
+			if err_qd3 := form.Validate(p); err_qd3 != nil {
+				return err_qd3
+			}
+			return form.Update(p, func() {
+				p.Changed(lv)
+			})
+		},
+	}
+}
+
+// DispatchTable maps event names of signupPage to the functions that
+// bind their values and call their methods.
+func (p *profile) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"Changed?for=Profile": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+			if err_qd2 := form.Decode(p, e_qd1); err_qd2 != nil {
+				return err_qd2
+			}
+			if err_qd3 := form.Validate(p); err_qd3 != nil {
+				return err_qd3
+			}
+			return form.Update(p, func() {
+				p.Changed(lv)
+			})
 		},
 	}
 }
@@ -136,7 +152,7 @@ func (s *signup) DispatchTable() livegen.DispatchTable {
 // bind their values and call their methods.
 func (t *task) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"task:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Save?for=Edit": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&t.Edit, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -147,7 +163,7 @@ func (t *task) DispatchTable() livegen.DispatchTable {
 				t.Save(lv)
 			})
 		},
-		"task:Undo": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Undo": func(lv bennu.Ctx, _ livegen.Event) error {
 			t.Undo(lv)
 			return nil
 		},
@@ -158,7 +174,7 @@ func (t *task) DispatchTable() livegen.DispatchTable {
 // bind their values and call their methods.
 func (t *taskForm) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"taskForm:Changed": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Changed?for=Edit": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(t, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}

@@ -30,8 +30,9 @@ interpreter. The interpreter, =event= and =livegen= all import
 is an alias of =livectx.Ctx=.
 
 
-The context also contains a component id. =WithID= derives a context for a
-nested component while retaining the same request and cancellation data.
+The context also contains a component id. The path methods derive a context
+for a nested component, and =WithID= qualifies its path, while the context
+keeps the same request and cancellation data.
 
 #+name: source-interpreter-ctx-go-12
 #+begin_src go :tangle no :exports none
@@ -66,8 +67,11 @@ type Ctx struct {
 
 	connected bool
 
-	// id is the component id, built by WithID.
+	// id is the component id, built by WithID and the path's steps.
 	id ID
+
+	// paths holds the text of the ids the current render builds.
+	paths *strings.Builder
 
 	// refs counts the refs of the page's streams.
 	refs *int
@@ -108,7 +112,7 @@ func Connect(lv Ctx) Ctx {
 	return newCtx(lv.Context, lv.URL, lv.pathValues, lv.session, lv.id, true)
 }
 
-// newCtx creates a context with fresh stream refs, warnings and targets.
+// newCtx creates a context with fresh stream refs, warnings, targets and paths.
 func newCtx(
 	ctx context.Context,
 	u *url.URL,
@@ -116,13 +120,15 @@ func newCtx(
 	id ID,
 	connected bool,
 ) Ctx {
+	paths := &strings.Builder{}
 	return Ctx{
 		Context:    ctx,
 		URL:        u,
 		pathValues: pathValues,
 		session:    session,
 		connected:  connected,
-		id:         id,
+		id:         ID{text: id.text, buf: paths},
+		paths:      paths,
 		refs:       new(int),
 		warnings:   newWarnings(connected),
 		targets:    newTargets(connected),
@@ -186,11 +192,15 @@ package livectx_test
 
 import (
 	"net/url"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/internal/testcases"
+	"pgregory.net/rapid"
 )
 
 // pathCase is a test case of TestPathValue.
@@ -230,47 +240,19 @@ func TestPathValue(t *testing.T) {
 ** Identifying a nested component
 
 The root context has an empty component id. A callback can derive a context
-for a nested component with =WithID("Left")=. Applying =WithID("Inner")= to
-that context produces =Left/Inner=, while the original context keeps its id.
+for a nested component with =WithField("Left")=. Applying =WithField("Inner")=
+to that context produces =Left.Inner=, while the original context keeps its id.
 The copy retains the same URL, session and cancellation context.
 
-An id cannot be empty, and it cannot contain a slash or a colon. Slashes
-separate nested ids; the event naming operations described later reserve the
-colon for a method name. This gives those operations an unambiguous component
-id.
+A written id qualifies the path of =lv= through =WithID=, which appends =#= followed by the id. It escapes as =%XX= any byte with meaning in an event name or path, along with control characters and invalid UTF-8 bytes. A colon separates the id from the method name; question marks, ampersands and equals signs mark parameters; a slash remains escaped because it separated nested ids in earlier names; a percent sign starts an escape; and dots, brackets, parentheses and =#= mark path steps. Consequently, =a/b= becomes =#a%2Fb=, =a:b= becomes =#a%3Ab=, =a.b= becomes =#a%2Eb=, and =50%= becomes =#50%25=. An id cannot start with a bracket: the Phoenix client treats an event name beginning with a bracket as a list of JS commands. A path beginning with a key therefore writes =.[k]=, while a written id begins with =#=. Browsers replace a carriage return in an attribute with a line feed and a NUL with U+FFFD; Go's JSON encoder also replaces invalid bytes with U+FFFD. Without escaping, names differing only at these points would arrive at the server as the same name. =WithID= escapes all controls from U+0000 through U+001F and DEL, rather than just the two characters browsers change, keeping the rule independent of browser details. Controls from U+0080 through U+009F remain unescaped. The empty string is represented by a lone percent sign. No other string can produce that text, because every percent sign in any other escaped text begins an escape with two hexadecimal digits. Distinct strings therefore produce distinct qualifiers, giving the event naming operations an unambiguous component id.
 
-An event's address is split between two packages. =livectx.ID= identifies
-the component and belongs alongside =Ctx=, which stores it. The =event=
-package defines the rest: =BaseType= names the receiver's base type,
-=Receiver= pairs an =ID= with a base type, and =Method= adds the method
-name. =Method.String= returns the event name, such as =Left/Counter:Inc=.
-=ID= cannot belong to =event= because =event= already imports =livectx=
-for the =Ctx= argument of =Handler=. =bennu= writes event names during
-rendering, =livegen= uses them to build keys for its generated dispatch
-tables, and =event= reads them back to route an event.
+Two packages define an event's address. =livectx.ID= identifies the component and sits alongside the =Ctx= that stores it. Package =event= supplies the rest: =Method= combines an =ID= with a method name and parameters, and =Method.String= returns an event name such as =Left:Inc=. =ID= cannot belong to =event= because =event= already imports =livectx= for the =Ctx= argument of =Handler=. During rendering, =bennu= writes event names; =livegen= uses them to construct keys for generated dispatch tables; and =event= reads them to route events.
 
-An =ID= is a list of segments that starts at the innermost one. Each element
-points to the id of the component around it, and =Plus= creates new elements
-and changes none. Two components nested in one component therefore share that
-component's id, and neither can change the other's.
+An =ID= represents its path with a single text value, such as =Box.Inner=, which =String= returns. That text never changes once written: each method returns a new =ID= and leaves existing ones unchanged. Two components nested within the same component can therefore share its id without either changing the other's.
 
-A string becomes an id in one place. =NewID= takes the segments from the page
-inward, and it rejects an empty segment and one with a slash or a colon.
-=MustID= panics on the same segments, for an id that the program itself
-writes. No segment is empty, so the zero =ID= is the empty id, and =View=
-returns it. The empty id belongs to the view itself. A component id is a
-path through nested components, starting at the view. The view needs no
-segment of its own because the frame's channel topic, =engine.viewID=,
-already identified it before the event reached its process. Its handlers
-therefore have event names without an id, such as =counter:Inc=. A component
-call without an id also has the empty id and adds nothing to the surrounding
-id.
-=Plus= takes two ids and cannot fail: the empty id changes nothing on either
-side, and any other right side goes on top of the left one segment by segment.
+The two operations that turn strings into ids serve different purposes. =WithID= accepts and escapes any string. =ParseID= accepts the id from an event name as written, because the render has already escaped it, and rejects only a colon. Since =TargetMethod= splits the name at the first colon, the id text it passes to =ParseID= contains none. Rejecting a colon ensures that every =Method= can make a round trip through its name: otherwise, the colon would end the id early, and =TargetMethod= would interpret the remaining id text as the method. All other text is a valid id, though an id absent from the last render finds no component. A literal id, such as =Left= in =lv.WithID("Left")=, is passed to =WithID= by the generated code and escaped like any other string. The bennu CLI therefore accepts any literal.
 
-=Segments= takes the segments of the outer id first and appends its own. Its
-callers get the segments from the page inward, so none of them sees the order
-inside the list. =String= joins them by slashes.
+The zero value of =ID= is the empty id: =PageID= returns it, as does =ParseID= for empty text. It identifies the view itself; component ids are paths from that view. The view needs no separate id because the frame's channel topic, =engine.viewID=, identifies it before an event reaches its process. Its handlers thus have event names without an id, such as =Inc=. A call on the state itself retains the caller's id, so a call on the page's own state also has the empty id.
 
 #+name: component-id-imports
 #+begin_src go :tangle no :exports none
@@ -278,32 +260,31 @@ package livectx
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 #+end_src
 
 #+name: component-id
 #+caption: internal/livectx/id.go
 #+begin_src go :tangle no
-// ID is a component id, innermost segment first. The zero ID is empty.
+// ID is a component id, its text kept in the render's builder.
 type ID struct {
-	segment string
-	outer   *ID
+	text string           // the path, such as Box.Inner
+	buf  *strings.Builder // the render's builder, or nil
+	end  int              // where text may end in buf
 }
 
 // PageID returns the page's own id, the empty id the component path starts at.
 func PageID() ID { return ID{} }
 
-// NewID returns the id with the segments, from the page inward.
-func NewID(segments ...string) (ID, error) {
-	id := PageID()
-	for _, segment := range segments {
-		if err := CheckPart("an id", segment); err != nil {
-			return ID{}, err
-		}
-		id = id.Plus(ID{segment: segment})
+// ParseID returns the id with the text, or an error for a colon.
+func ParseID(text string) (ID, error) {
+	if strings.Contains(text, ":") {
+		return ID{}, fmt.Errorf("an id cannot contain a colon: %q", text)
 	}
-	return id, nil
+	return ID{text: text}, nil
 }
 
 // CheckPart rejects a part of an event name that is empty or holds a slash or a colon.
@@ -317,50 +298,70 @@ func CheckPart(what, part string) error {
 	return nil
 }
 
-// MustID returns the id with the segments, and panics where NewID fails.
-func MustID(segments ...string) ID {
-	id, err := NewID(segments...)
-	if err != nil {
-		panic("live: " + err.Error())
+// stepChars holds the characters escaped in a step or a written id.
+const stepChars = "%/:?&=.[]()#"
+
+// writeEscaped writes s with %XX escapes, and "" as %.
+func writeEscaped(b *strings.Builder, s, chars string) {
+	if s == "" {
+		b.WriteByte('%')
+		return
 	}
-	return id
+	const hex = "0123456789ABCDEF"
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if escapes(r, size, i, chars) {
+			b.WriteByte('%')
+			b.WriteByte(hex[s[i]>>4])
+			b.WriteByte(hex[s[i]&15])
+		} else {
+			b.WriteString(s[i : i+size])
+		}
+		i += size
+	}
 }
 
-// IsEmpty reports whether id has no segments.
-func (id ID) IsEmpty() bool { return id.segment == "" }
-
-// Plus returns the id of other nested inside id.
-func (id ID) Plus(other ID) ID {
-	if other.IsEmpty() {
-		return id
-	}
-	if id.IsEmpty() {
-		return other
-	}
-	outer := id
-	if other.outer != nil {
-		outer = id.Plus(*other.outer)
-	}
-	return ID{segment: other.segment, outer: &outer}
+// escapes reports whether the rune at byte offset i takes an escape.
+func escapes(r rune, size, i int, chars string) bool {
+	invalid := r == utf8.RuneError && size == 1
+	control := r < 0x20 || r == 0x7f
+	return invalid || control || strings.ContainsRune(chars, r) || i == 0 && r == '['
 }
 
-// Segments returns the id's segments, from the page inward.
-func (id ID) Segments() []string {
-	if id.IsEmpty() {
-		return nil
+// writeKey writes the key's escaped text, an int's digits without fmt.
+func writeKey(b *strings.Builder, key any) {
+	switch k := key.(type) {
+	case int:
+		var digits [20]byte
+		b.Write(strconv.AppendInt(digits[:0], int64(k), 10))
+	case string:
+		writeEscaped(b, k, stepChars)
+	default:
+		writeEscaped(b, fmt.Sprint(key), stepChars)
 	}
-	if id.outer == nil {
-		return []string{id.segment}
-	}
-	return append(id.outer.Segments(), id.segment)
 }
 
-// String joins the id's segments by slashes.
-func (id ID) String() string {
-	if id.outer == nil {
-		return id.segment // an empty id has an empty segment
+// IsEmpty reports whether id is the page's.
+func (id ID) IsEmpty() bool { return id.text == "" }
+
+// String returns the id's text.
+func (id ID) String() string { return id.text }
+
+// extend returns the id with write's text after its own.
+func (id ID) extend(write func(*strings.Builder)) ID {
+	if id.buf == nil {
+		var b strings.Builder
+		b.WriteString(id.text)
+		write(&b)
+		return ID{text: b.String()}
 	}
-	return id.outer.String() + "/" + id.segment
+	b, start := id.buf, id.end-len(id.text)
+	if id.end != b.Len() || start < 0 || b.String()[start:id.end] != id.text {
+		start = b.Len()
+		b.WriteString(id.text) // a sibling, or a stale id: its text goes to the end first
+	}
+	write(b)
+	return ID{text: b.String()[start:], buf: b, end: b.Len()}
 }
 #+end_src
 
@@ -377,80 +378,24 @@ import (
 )
 #+end_src
 
-Each test case of =TestPlusNestsTheRightID= parses two joined ids, adds the
-right one to the left one, and compares the joined result. A test case with an
-empty right side is a round trip through =NewID= and =String=. Without the
-last two test cases, =Plus= could drop all but the last segment of its right
-side.
-
-#+name: component-id-plus-cases
-#+header: :tangle internal/livectx/testdata/testcases/id-plus.yaml
-#+caption: =TestPlusNestsTheRightID=
-| description                        | left       | right        | expectedText      |
-|------------------------------------+------------+--------------+-------------------|
-| the empty id on both sides         |            |              |                   |
-| the empty id on the left           |            | ~Left~       | ~Left~            |
-| the empty id on the right          | ~Left~     |              | ~Left~            |
-| a nested id, parsed and joined     | ~Left/Inner~ |            | ~Left/Inner~      |
-| one segment on the right           | ~Left~     | ~Inner~      | ~Left/Inner~      |
-| several segments on the right      | ~Left~     | ~Inner/Leaf~ | ~Left/Inner/Leaf~ |
-| several segments on both sides     | ~A/B~      | ~C/D~        | ~A/B/C/D~         |
-
-#+name: TestPlusNestsTheRightID
-#+begin_src go :tangle no :exports none
-// idOf returns the id of a slash-joined string, the view's for an empty one.
-func idOf(t *testing.T, joined string) livectx.ID {
-	t.Helper()
-	if joined == "" {
-		return livectx.PageID()
-	}
-	id, err := livectx.NewID(strings.Split(joined, "/")...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return id
-}
-
-func TestPlusNestsTheRightID(t *testing.T) {
-	type testCase struct{ Description, Left, Right, ExpectedText string }
-	for _, c := range testcases.Read[testCase](t, "testdata/testcases/id-plus.yaml") {
-		t.Run(c.Description, func(t *testing.T) {
-			left, right := idOf(t, c.Left), idOf(t, c.Right)
-			if got := left.Plus(right).String(); got != c.ExpectedText {
-				t.Errorf("%q plus %q = %q, want %q", c.Left, c.Right, got, c.ExpectedText)
-			}
-			if got := strings.Join(left.Plus(right).Segments(), "/"); got != c.ExpectedText {
-				t.Errorf("the segments read %q, want %q", got, c.ExpectedText)
-			}
-			if got := left.String(); got != c.Left {
-				t.Errorf("Plus changed its receiver to %q, want %q", got, c.Left)
-			}
-		})
-	}
-}
-#+end_src
-
-=TestNewIDRejects= lists the rejected segments. Without the first test case an
-empty segment would make an id that reads as the page's.
+=TestParseIDRejects= lists the text that must be rejected: an id containing a colon, which would terminate the id prematurely in an event name.
 
 #+name: component-id-rejects
 #+header: :tangle internal/livectx/testdata/testcases/id-rejects.yaml
-#+caption: =TestNewIDRejects=
-| description        | segment | expectedError   |
-|--------------------+---------+-----------------|
-| an empty segment   |         | cannot be empty |
-| a slash            | ~a/b~   | slash           |
-| a colon            | ~a:b~   | colon           |
+#+caption: =TestParseIDRejects=
+| description | text  | expectedError |
+|-------------+-------+---------------|
+| a colon     | ~a:b~ | colon         |
 
-#+name: TestNewIDRejects
+#+name: TestParseIDRejects
 #+begin_src go :tangle no :exports none
-func TestNewIDRejects(t *testing.T) {
-	type testCase struct{ Description, Segment, ExpectedError string }
+func TestParseIDRejects(t *testing.T) {
+	type testCase struct{ Description, Text, ExpectedError string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/id-rejects.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
-			_, err := livectx.NewID("Left", c.Segment)
+			_, err := livectx.ParseID(c.Text)
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
-				t.Fatalf("NewID answered %v, want a rejection naming %q", err, c.ExpectedError)
+				t.Fatalf("ParseID answered %v, want a rejection naming %q", err, c.ExpectedError)
 			}
 		})
 	}
@@ -466,13 +411,107 @@ is behind a pointer, so the =Ctx= of a nested component counts on the page's
 counter. A =Ctx= built without =New= has no counter and returns an empty
 ref.
 
+=Within= assigns =lv= the id of the component at an =ID= without escaping it. Dispatch obtains this id from an event name, whose id text was already escaped by the render. Because the id is the full path from the page, =Within= replaces the id of =lv= rather than extending it. Passing that id to =WithID= would escape it a second time and add another =#=, turning =#50%25= into =#%2350%2525=. Like =TargetOf=, =Within= is a function so that it stays out of the method set of =bennu.Ctx=.
+
+Each of =WithField=, =WithCall= and =WithKey= extends the path of =lv= by one step. A field adds its name, preceded by a dot unless the id is empty. A method result follows the same rule, with =()= after its name. A key appears in brackets, with a preceding dot when the id is empty so that no id starts with a bracket. Each step escapes the same characters as =WithID=, among them the step markers =.=, =[=, =]=, =(= and =)= and the written-id marker =#=. This prevents the key =1][2= from posing as two keys; empty text becomes a lone percent sign. =WithID= adds =#= and an escaped written id after the path. A =Ctx= created by =New= or =Connect= holds a =strings.Builder= for one render's id text and shares it with its copies. Each method returns an id whose text occupies part of that shared text. Steps are written at the builder's end, so a chain such as =lv.WithField("Rows").WithKey(1)= extends its text in place without further allocation once the builder has grown. If an id's text is not at the builder's end, it is copied there before the new steps are added. This happens, for example, when a second row's path starts from the id of =lv=. Before writing in place, =extend= compares the builder's last bytes with the id's text, preventing an id from an earlier render from appending to bytes that are not its own. An id without a builder gets a new builder at every step. This includes the id of a =Ctx= created without =New= or =Connect=, and an id from =ParseID=. =writeKey= uses =strconv= for the digits of an =int= key, escapes a string key, and passes any other key through =fmt.Sprint= before escaping it. Because the key reaches =fmt=, Go boxes it on the heap when calling =WithKey=. Each key therefore costs one allocation, except for a constant, an =int= from 0 to 255 or the empty string.
+
 #+name: ctx-with-id
 #+caption: internal/livectx/ctx.go
 #+begin_src go :tangle no
-// WithID returns the Ctx of the nested component with the id.
+// WithID returns the Ctx of the component at the path, qualified by the escaped id, as in Panel#x.
 func (c Ctx) WithID(id string) Ctx {
-	c.id = c.id.Plus(MustID(id))
+	c.id = c.id.extend(func(b *strings.Builder) {
+		b.WriteByte('#')
+		writeEscaped(b, id, stepChars)
+	})
 	return c
+}
+
+// WithField returns the Ctx of the component at the field, a step of the path.
+//
+//	templ grid(lv bennu.Ctx, s *S) {
+//		for _, r := range s.Rows {
+//			<div key={ r.ID }>
+//				for _, c := range r.Cells {
+//					<i key={ c.ID }>@cell(lv, c)</i>
+//				}
+//			</div>
+//		}
+//	}
+//
+// The bennu CLI writes this call for each cell, whose id reads Rows[1].Cells[7]:
+//
+//	cellTree(lv.WithField("Rows").WithKey(_key1_5).WithField("Cells").WithKey(_key3_7), c)
+func (c Ctx) WithField(name string) Ctx {
+	dot := !c.id.IsEmpty()
+	c.id = c.id.extend(func(b *strings.Builder) {
+		if dot {
+			b.WriteByte('.')
+		}
+		writeEscaped(b, name, stepChars)
+	})
+	return c
+}
+
+// WithCall returns the Ctx of the component at the method's result, a step of the path.
+//
+//	templ visible(lv bennu.Ctx, s *S) {
+//		for _, c := range s.Visible() {
+//			<i key={ c.ID }>@cell(lv, c)</i>
+//		}
+//	}
+//
+// The bennu CLI writes this call for each cell, whose id reads Visible()[3]:
+//
+//	cellTree(lv.WithCall("Visible").WithKey(_key1_5), c)
+func (c Ctx) WithCall(name string) Ctx {
+	dot := !c.id.IsEmpty()
+	c.id = c.id.extend(func(b *strings.Builder) {
+		if dot {
+			b.WriteByte('.')
+		}
+		writeEscaped(b, name, stepChars)
+		b.WriteString("()")
+	})
+	return c
+}
+
+// WithKey returns the Ctx of the component at the element with the key, a step of the path.
+//
+//	templ list(lv bennu.Ctx, l *L) {
+//		for _, c := range *l {
+//			<i key={ c.ID }>@cell(lv, c)</i>
+//		}
+//	}
+//
+// The keys transform declares the key, and the first key's id reads .[3]:
+//
+//	_key1_5 := c.ID
+//	cellTree(lv.WithKey(_key1_5), c)
+func (c Ctx) WithKey(key any) Ctx {
+	first := c.id.IsEmpty()
+	c.id = c.id.extend(func(b *strings.Builder) {
+		if first {
+			b.WriteByte('.')
+		}
+		b.WriteByte('[')
+		writeKey(b, key)
+		b.WriteByte(']')
+	})
+	return c
+}
+
+// Within returns lv as the Ctx of the component at id.
+func Within(lv Ctx, id ID) Ctx {
+	lv.id = id
+	return lv
+}
+
+// resetPaths starts a new array for the ids of the next render.
+func (c Ctx) resetPaths() {
+	if c.paths != nil {
+		c.paths.Reset()
+	}
 }
 
 // ID returns the component id, the page's own for a Ctx without WithID.
@@ -511,19 +550,22 @@ func TestNextStreamRefCountsPerPage(t *testing.T) {
 }
 #+end_src
 
-#+name: TestWithIDJoinsTheIDs
+#+name: TestWithIDQualifiesThePath
 #+caption: internal/interpreter/ctx_test.go
 #+begin_src go :tangle no
-// TestWithIDJoinsTheIDs checks a nested component's id is the ids joined by slashes,
-// the page's is empty, and =WithID= leaves its receiver as it was.
-func TestWithIDJoinsTheIDs(t *testing.T) {
+// TestWithIDQualifiesThePath checks WithID adds # and its id after the path,
+// and leaves its receiver as it was.
+func TestWithIDQualifiesThePath(t *testing.T) {
 	page := livectx.New(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
-	left := page.WithID("Left")
-	if got := left.WithID("Inner").ID().String(); got != "Left/Inner" {
-		t.Fatalf("WithID twice gave %q, want Left/Inner", got)
+	box := page.WithField("Box")
+	if got := box.WithID("x").ID().String(); got != "Box#x" {
+		t.Fatalf("WithID after a field gave %q, want Box#x", got)
 	}
-	if page.ID().String() != "" || left.ID().String() != "Left" {
-		t.Fatalf("WithID changed its receiver: page %q, left %q", page.ID(), left.ID())
+	if got := page.WithID("x").ID().String(); got != "#x" {
+		t.Fatalf("WithID on the page gave %q, want #x", got)
+	}
+	if page.ID().String() != "" || box.ID().String() != "Box" {
+		t.Fatalf("WithID changed its receiver: page %q, box %q", page.ID(), box.ID())
 	}
 }
 #+end_src
@@ -531,45 +573,244 @@ func TestWithIDJoinsTheIDs(t *testing.T) {
 #+name: TestWithIDKeepsSiblingsApart
 #+caption: internal/interpreter/ctx_test.go
 #+begin_src go :tangle no
-// TestWithIDKeepsSiblingsApart checks two components nested in one Ctx keep
-// their own ids.
+// TestWithIDKeepsSiblingsApart checks two qualifiers of one path keep their own ids.
 func TestWithIDKeepsSiblingsApart(t *testing.T) {
 	page := livectx.New(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
-	left := page.WithID("Left")
-	inner, other := left.WithID("Inner"), left.WithID("Other")
-	if inner.ID().String() != "Left/Inner" || other.ID().String() != "Left/Other" {
-		t.Fatalf("the siblings got %q and %q, want Left/Inner and Left/Other", inner.ID(), other.ID())
+	box := page.WithField("Box")
+	a, b := box.WithID("a"), box.WithID("b")
+	if a.ID().String() != "Box#a" || b.ID().String() != "Box#b" {
+		t.Fatalf("the siblings got %q and %q, want Box#a and Box#b", a.ID(), b.ID())
 	}
 }
 #+end_src
 
-#+name: TestWithIDRejectsAnEmptyID
-#+caption: internal/interpreter/ctx_test.go
+=TestWithinReplacesTheID= calls =Within= on the component's =lv= at =Box=, passing the id =Box.Inner= from =ParseID=, and requires the result to be =Box.Inner=. An id taken from an event name is the full path from the page. If =Within= joined that path to the id of =lv=, it would produce an id such as =Box/Box.Inner=, which matches no recorded component.
+
+#+name: TestWithinReplacesTheID
+#+caption: internal/livectx/ctx_test.go
 #+begin_src go :tangle no
-// TestWithIDRejectsAnEmptyID checks an empty id panics, since the zero id is
-// the page's.
-func TestWithIDRejectsAnEmptyID(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("WithID accepted an empty id")
-		}
-	}()
-	livectx.New(t.Context(), "/b", &url.URL{Path: "/b"}, nil, true).WithID("")
+// TestWithinReplacesTheID checks Within on a component's lv.
+func TestWithinReplacesTheID(t *testing.T) {
+	page := livectx.New(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
+	id, err := livectx.ParseID("Box.Inner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := livectx.Within(page.WithField("Box"), id).ID().String(); got != "Box.Inner" {
+		t.Fatalf("Within gave %q, want Box.Inner", got)
+	}
 }
 #+end_src
 
-#+name: TestWithIDRejectsASeparator
-#+caption: internal/interpreter/ctx_test.go
+=TestWithIDEscapesTheID= checks each input id against its expected text and verifies that =ParseID= accepts the text, as it does when =TargetMethod= reads an event name. =TestWithIDEscapesControlsAndInvalidBytes= verifies the escapes for a carriage return, a line feed, a NUL, DEL and an invalid byte, and confirms that U+FFFD and =é= remain unchanged. =TestWithIDKeepsEveryIDApart= draws pairs of ids from the bytes =a=, =0=, =2=, =3=, =5=, =6=, =A=, =B=, =D=, =F=, =%=, =/=, =:=, =?=, =&=, the equals sign, =[=, a carriage return, a line feed, a NUL and the invalid byte =0xFF=. The hexadecimal digits in this set can spell the escape for every other byte in it, so a drawn id can contain both the text of an escape and the character that escape replaces. The test verifies that distinct ids produce distinct texts and that every text is free of control characters, invalid bytes and a leading bracket.
+
+#+name: with-id-cases
+#+header: :tangle internal/livectx/testdata/testcases/with-id.yaml
+#+caption: =TestWithIDEscapesTheID=
+| description       | id      | expectedText |
+|-------------------+---------+--------------|
+| a plain id        | ~Left~  | ~#Left~      |
+| brackets          | ~x[1]~  | ~#x%5B1%5D~  |
+| a dot             | ~a.b~   | ~#a%2Eb~     |
+| a hash            | ~a#b~   | ~#a%23b~     |
+| a slash           | ~a/b~   | ~#a%2Fb~     |
+| a colon           | ~a:b~   | ~#a%3Ab~     |
+| a percent sign    | ~50%~   | ~#50%25~     |
+| an escape         | ~a%2Fb~ | ~#a%252Fb~   |
+| a question mark   | ~a?b~   | ~#a%3Fb~     |
+| an ampersand      | ~a&b~   | ~#a%26b~     |
+| an equals sign    | ~a=b~   | ~#a%3Db~     |
+| a leading bracket | ~[x~    | ~#%5Bx~      |
+| the empty string  |         | ~#%~         |
+
+#+name: TestWithIDEscapesTheID
+#+caption: internal/livectx/ctx_test.go
 #+begin_src go :tangle no
-// TestWithIDRejectsASeparator checks an id with a slash panics, since the event
-// name could not be split back.
-func TestWithIDRejectsASeparator(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("WithID accepted an id with a slash")
+// TestWithIDEscapesTheID checks each id's text, and that ParseID accepts it.
+func TestWithIDEscapesTheID(t *testing.T) {
+	type testCase struct{ Description, ID, ExpectedText string }
+	page := livectx.New(t.Context(), "/b", &url.URL{Path: "/b"}, nil, true)
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/with-id.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			got := page.WithID(c.ID).ID().String()
+			if got != c.ExpectedText {
+				t.Errorf("WithID(%q) gave %q, want %q", c.ID, got, c.ExpectedText)
+			}
+			if _, err := livectx.ParseID(got); err != nil {
+				t.Errorf("ParseID rejects %q: %v", got, err)
+			}
+		})
+	}
+}
+#+end_src
+
+#+name: TestWithIDKeepsEveryIDApart
+#+caption: internal/livectx/ctx_test.go
+#+begin_src go :tangle no
+// TestWithIDKeepsEveryIDApart checks two different ids never share a text.
+func TestWithIDKeepsEveryIDApart(t *testing.T) {
+	page := livectx.New(t.Context(), "/b", &url.URL{Path: "/b"}, nil, true)
+	id := rapid.Custom(func(rt *rapid.T) string {
+		return string(rapid.SliceOf(rapid.SampledFrom([]byte("a02356ABDF%/:?&=[\r\n\x00\xff"))).Draw(rt, "bytes"))
+	})
+	rapid.Check(t, func(rt *rapid.T) {
+		a, b := id.Draw(rt, "a"), id.Draw(rt, "b")
+		text := page.WithID(a).ID().String()
+		if a != b && text == page.WithID(b).ID().String() {
+			rt.Fatalf("WithID(%q) and WithID(%q) both gave %q", a, b, text)
 		}
-	}()
-	livectx.New(t.Context(), "/b", &url.URL{Path: "/b"}, nil, true).WithID("a/b")
+		if _, err := livectx.ParseID(text); err != nil {
+			rt.Fatalf("ParseID rejects %q: %v", text, err)
+		}
+		if !browserSafe(text) {
+			rt.Fatalf("WithID(%q) gave %q, with a control character, an invalid byte or a leading bracket", a, text)
+		}
+	})
+}
+
+// browserSafe reports a text without control characters, invalid UTF-8 or a leading bracket.
+func browserSafe(s string) bool {
+	control := func(r rune) bool { return r < 0x20 || r == 0x7f }
+	return utf8.ValidString(s) && !strings.HasPrefix(s, "[") && !strings.ContainsFunc(s, control)
+}
+#+end_src
+
+#+name: TestWithIDEscapesControlsAndInvalidBytes
+#+caption: internal/livectx/ctx_test.go
+#+begin_src go :tangle no
+// TestWithIDEscapesControlsAndInvalidBytes checks escapes of control characters and invalid UTF-8 bytes.
+func TestWithIDEscapesControlsAndInvalidBytes(t *testing.T) {
+	page := livectx.New(t.Context(), "/b", &url.URL{Path: "/b"}, nil, true)
+	for id, want := range map[string]string{
+		"a\rb": "#a%0Db", "a\nb": "#a%0Ab", "x\x00y": "#x%00y", "a\x7fb": "#a%7Fb",
+		"\xff": "#%FF", "\uFFFD": "#\uFFFD", "é": "#é",
+	} {
+		if got := page.WithID(id).ID().String(); got != want {
+			t.Errorf("WithID(%q) gave %q, want %q", id, got, want)
+		}
+	}
+}
+#+end_src
+
+#+name: TestWithFieldWritesThePath
+#+caption: internal/livectx/ctx_test.go
+#+begin_src go :tangle no
+// step is a test's step of a path: a field, a method's result or a key.
+type step struct {
+	kind byte // 'f' a field, 'c' a method, 'k' a key
+	arg  any
+}
+
+func field(name string) step { return step{'f', name} }
+func call(name string) step  { return step{'c', name} }
+func key(k any) step         { return step{'k', k} }
+
+// walk applies each step's With method to lv.
+func walk(lv livectx.Ctx, steps ...step) livectx.Ctx {
+	for _, s := range steps {
+		switch s.kind {
+		case 'f':
+			lv = lv.WithField(s.arg.(string))
+		case 'c':
+			lv = lv.WithCall(s.arg.(string))
+		default:
+			lv = lv.WithKey(s.arg)
+		}
+	}
+	return lv
+}
+
+// TestWithFieldWritesThePath checks the text of each path, escapes included.
+func TestWithFieldWritesThePath(t *testing.T) {
+	page := livectx.New(t.Context(), "/b", &url.URL{Path: "/b"}, nil, true)
+	for _, c := range []struct {
+		steps []step
+		want  string
+	}{
+		{[]step{field("Items"), key(3)}, "Items[3]"},
+		{[]step{field("Rows"), key(1), field("Cells"), key(7)}, "Rows[1].Cells[7]"},
+		{[]step{field("Rows"), key(1), field("Others"), key(7)}, "Rows[1].Others[7]"},
+		{[]step{key(3)}, ".[3]"},
+		{[]step{call("Visible"), key(3)}, "Visible()[3]"},
+		{[]step{field("Rows"), key("1][2")}, "Rows[1%5D%5B2]"},
+		{[]step{field("Items"), key("a.b(c)#d")}, "Items[a%2Eb%28c%29%23d]"},
+		{[]step{field("Items"), key("")}, "Items[%]"},
+		{[]step{field("Items[1:]"), key(2)}, "Items%5B1%3A%5D[2]"},
+		{nil, ""},
+	} {
+		if got := walk(page, c.steps...).ID().String(); got != c.want {
+			t.Errorf("the steps %v gave %q, want %q", c.steps, got, c.want)
+		}
+	}
+	if got := page.WithID("Box").WithField("Items").WithKey(3).ID().String(); got != "#Box.Items[3]" {
+		t.Errorf("a path after an id gave %q, want #Box.Items[3]", got)
+	}
+}
+#+end_src
+
+#+name: TestWithFieldKeepsEveryPathApart
+#+caption: internal/livectx/ctx_test.go
+#+begin_src go :tangle no
+// TestWithFieldKeepsEveryPathApart checks two different paths never share a text.
+func TestWithFieldKeepsEveryPathApart(t *testing.T) {
+	page := livectx.New(t.Context(), "/b", &url.URL{Path: "/b"}, nil, true)
+	text := rapid.Custom(func(rt *rapid.T) string {
+		return string(rapid.SliceOf(rapid.SampledFrom([]byte("a0123456789ABCDEF%/:?&=.[]()#\r\x00\xff"))).Draw(rt, "bytes"))
+	})
+	one := rapid.Custom(func(rt *rapid.T) step {
+		return step{rapid.SampledFrom([]byte("fck")).Draw(rt, "kind"), text.Draw(rt, "text")}
+	})
+	path := rapid.SliceOfN(one, 1, 4)
+	rapid.Check(t, func(rt *rapid.T) {
+		a, b := path.Draw(rt, "a"), path.Draw(rt, "b")
+		at := walk(page, a...).ID().String()
+		if !reflect.DeepEqual(a, b) && at == walk(page, b...).ID().String() {
+			rt.Fatalf("the steps %v and %v both gave %q", a, b, at)
+		}
+		if _, err := livectx.ParseID(at); err != nil {
+			rt.Fatalf("ParseID rejects %q: %v", at, err)
+		}
+		if !browserSafe(at) {
+			rt.Fatalf("the steps %v gave %q, with a control character, an invalid byte or a leading bracket", a, at)
+		}
+	})
+}
+#+end_src
+
+#+name: TestASiblingKeepsItsText
+#+caption: internal/livectx/ctx_test.go
+#+begin_src go :tangle no
+// TestASiblingKeepsItsText checks paths that share a prefix keep their own texts.
+func TestASiblingKeepsItsText(t *testing.T) {
+	page := livectx.New(t.Context(), "/b", &url.URL{Path: "/b"}, nil, true)
+	row := page.WithField("Rows").WithKey(1)
+	cells := row.WithField("Cells").WithKey(7)
+	others := row.WithField("Others").WithKey(7)
+	more := row.WithField("Cells").WithKey(8)
+	for _, c := range []struct {
+		lv   livectx.Ctx
+		want string
+	}{{row, "Rows[1]"}, {cells, "Rows[1].Cells[7]"}, {others, "Rows[1].Others[7]"}, {more, "Rows[1].Cells[8]"}} {
+		if got := c.lv.ID().String(); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
+	}
+}
+
+// TestAnIDOutsideARenderExtends checks a Ctx built without New still builds paths.
+func TestAnIDOutsideARenderExtends(t *testing.T) {
+	var lv livectx.Ctx
+	if got := lv.WithField("Left").WithKey(2).ID().String(); got != "Left[2]" {
+		t.Fatalf("the path gave %q, want Left[2]", got)
+	}
+}
+
+// TestAChainAllocatesNothing checks a row's path costs no allocation once the builder has grown.
+func TestAChainAllocatesNothing(t *testing.T) {
+	page := livectx.New(t.Context(), "/b", &url.URL{Path: "/b"}, nil, true)
+	if n := testing.AllocsPerRun(100, func() { page.WithField("Rows").WithKey("a").WithField("Cells").WithKey("b") }); n != 0 {
+		t.Fatalf("a four-step chain made %v allocations, want none", n)
+	}
 }
 #+end_src
 
@@ -578,116 +819,13 @@ func TestWithIDRejectsASeparator(t *testing.T) {
 :CUSTOM_ID: row-keys
 :END:
 
-A component inside a live template's =for= gets its id from the row and
-any field path after the element. With collection =Items=, key =3= and
-field =Counter=, a click sends =Items[3]/Counter/counter:Inc= (see
-[[file:GENERATION.org::#loops-components][Components in loops]]). =RowID=
-combines the name with the enclosing loops' keys, formatting each key
-through =keySegment=. That function uses =fmt.Sprint= and percent-encodes
-only the slash, colon and percent sign: the slash separates component id
-segments, the colon precedes the method, and the percent sign introduces
-an escape. Brackets remain unchanged because nothing parses a row id:
-the render records the state under that id, and dispatch compares its
-text. An empty key produces an empty segment, which =WithID= rejects
-as a standalone id segment. Inside a row id, the empty key sits between
-brackets, as in =Items[]=. =RowID= and =keySegment= belong to the =livegen=
-package, in =livegen/keys.go=. The sugar transform emits =livegen.RowID(...)=
-into a template, and the generator adds the package's import to the
-transformed file. These helpers have no other callers. Escaping the slash and
-colon keeps keys from introducing the separators that =livectx.NewID= rejects
-inside a segment.
+A component's id within a live template's =for= comes from the row's path and any field path after the element. For collection =Items=, key =3= and field =Counter=, a click sends =Items[3].Counter:Inc= (see [[file:GENERATION.org::#loops-components][Components in loops]]). The sugar expresses the row's path as a chain of =With= calls on =lv=, with one call for each field, method result and key. For example, =lv.WithField("Items").WithKey(_key3_5)= builds the id =Items[3]=. Each step escapes its text to prevent a bracket or dot in a key from resembling another step, or a slash from resembling another component. The key =1][2= thus produces =Items[1%5D%5B2]=, distinct from =Items[1][2]=, which is the path of the two keys =1= and =2=. An empty key produces =Items[%]=. The brackets, dots and parentheses that delimit steps remain unescaped. The server has no need to parse the row's path: rendering records the state under the id, and dispatch compares the id's text. Since the methods belong to =lv=, the template file needs no import for them.
 
 #+name: live-keys-imports
 #+begin_src go :tangle no :exports none
 package livegen
 
-import (
-	"fmt"
-	"strings"
-
-	"github.com/bilus/bennu/internal/tree"
-)
-#+end_src
-
-#+name: live-row-id
-#+caption: livegen/keys.go
-#+begin_src go :tangle no
-// RowID builds a row id from the name and keys formatted by keySegment.
-func RowID(name string, keys ...any) string {
-	var b strings.Builder
-	b.WriteString(name)
-	for _, key := range keys {
-		b.WriteString("[" + keySegment(key) + "]")
-	}
-	return b.String()
-}
-
-// keySegment formats a key and escapes only slashes, colons and percent signs.
-func keySegment(key any) string {
-	return keyEscaper.Replace(fmt.Sprint(key))
-}
-
-// keyEscaper encodes the characters component's names give a meaning: the
-// slash between an id's segments and the colon before a method's name,
-// which livectx.NewID rejects inside a segment, and the percent sign of
-// an escape. Brackets stay as they are.
-var keyEscaper = strings.NewReplacer("%", "%25", "/", "%2F", ":", "%3A")
-#+end_src
-
-Each test case of =TestRowIDEscapesEachKey= builds the row id of =Items= with one key. =TestRowIDFormatsAnInt=
-checks a key that is not a string. =TestRowIDJoinsTheKeys= checks that a
-row id joins two keys and escapes the slash in one of them.
-
-#+name: component-key-segment-cases
-#+header: :tangle livegen/testdata/testcases/row-id-key.yaml
-#+caption: =TestRowIDEscapesEachKey=
-| description    | key    | expected          |
-|----------------+--------+-------------------|
-| a plain key    | ~user~ | ~Items[user]~     |
-| a slash        | ~a/b~  | ~Items[a%2Fb]~    |
-| a colon        | ~a:b~  | ~Items[a%3Ab]~    |
-| a percent sign | ~50%~  | ~Items[50%25]~    |
-| brackets       | ~x[1]~ | ~Items[x[1]]~     |
-
-#+name: live-keys-test-imports
-#+begin_src go :tangle no :exports none
-package livegen_test
-
-import (
-	"testing"
-
-	"github.com/bilus/bennu/internal/testcases"
-	"github.com/bilus/bennu/livegen"
-)
-#+end_src
-
-#+name: TestRowIDEscapesEachKey
-#+begin_src go :tangle no :exports none
-// TestRowIDEscapesEachKey checks the row id of each key.
-func TestRowIDEscapesEachKey(t *testing.T) {
-	type testCase struct{ Description, Key, Expected string }
-	for _, c := range testcases.Read[testCase](t, "testdata/testcases/row-id-key.yaml") {
-		t.Run(c.Description, func(t *testing.T) {
-			if got := livegen.RowID("Items", c.Key); got != c.Expected {
-				t.Errorf("RowID(Items, %q) = %q, want %q", c.Key, got, c.Expected)
-			}
-		})
-	}
-}
-
-// TestRowIDJoinsTheKeys checks two joined keys and a slash escaped within one.
-func TestRowIDJoinsTheKeys(t *testing.T) {
-	if got := livegen.RowID("Rows", 2, "a/b"); got != "Rows[2][a%2Fb]" {
-		t.Fatalf("RowID gave %q, want Rows[2][a%%2Fb]", got)
-	}
-}
-
-// TestRowIDFormatsAnInt checks a key that is not a string.
-func TestRowIDFormatsAnInt(t *testing.T) {
-	if got := livegen.RowID("Rows", 42); got != "Rows[42]" {
-		t.Fatalf("RowID(Rows, 42) = %q, want Rows[42]", got)
-	}
-}
+import "github.com/bilus/bennu/internal/tree"
 #+end_src
 
 ** The events
@@ -1495,8 +1633,11 @@ internal crash, with the whole stack in devtools' header.
 // render clears targets, calls v.Render and prefixes its errors with "render:".
 // It rejects a nil tree with an error naming the state's type before any tree visitor dereferences it.
 func render(v View, lv livectx.Ctx, state any) (*tree.Tree, error) {
-	livectx.ResetTargets(lv)
+	livectx.ResetRender(lv)
 	t, err := v.Render(lv, state)
+	if err == nil {
+		err = livectx.RenderError(lv)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("render: %w", err)
 	}

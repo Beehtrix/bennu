@@ -64,7 +64,7 @@ func checkLoops(t liveTempl, pkg gosrc.Package) error {
 // checkLoopSlots checks the loops among the slots, and the loops inside them.
 func checkLoopSlots(slots []slot, state gosrc.Param, pkg gosrc.Package) error {
 	for _, s := range slots {
-		if c, ok := s.(componentSlot); ok && c.rowName != "" {
+		if c, ok := s.(componentSlot); ok && c.row != "" {
 			if err := checkRowElement(c, state, pkg); err != nil {
 				return err
 			}

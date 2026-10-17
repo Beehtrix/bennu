@@ -415,8 +415,33 @@
 - Moved event naming from run time into the bennu CLI.
 - Compile-time check of each handler's signature.
 
-* 2026-10-17
-- Generator test cases add drille bookmarks with their full subtest names.
-  The bookmark function has an empty body in ordinary builds.
-- Generation passes module update flags to child Go commands, so an example
-  needing dependency updates no longer stops generation before tidy.
+* 2026-10-18
+- Generator refactoring.
+- Fixed forms inside nested components.
+- Form events name the form they decode.
+- Fixed a render crash on component ids with a slash or a colon.
+- Event names with any number of parameters.
+- Fixed clicks reaching another row when keys differ in control characters.
+- Rows named by their path in the page state.
+- Fixed sibling inner loops sharing their rows' ids.
+- Replaced row path steps with a builder on lv.
+- Nested components named by their path in the page state.
+
+* 2026-10-19
+- Rejected a component state without a field path.
+- Repeated loops over one collection share their rows' names.
+- Made a render fail on two states under one id.
+- Repeated calls on one field share their id.
+- A written id qualifies the component's path, as in Panel#x.
+- *Event names without the receiver's type, as in Box.Billing:Validate.*
+
+* 2026-10-20
+- Removed the slash segments from component ids.
+- Accepted written ids with a slash or a colon.
+- Decided to reject a colon in a parsed id rather than escape it.
+- Decided that a nested handler's lv keeps its component's id.
+
+* 2026-10-22
+- Decided that the transformed template is the one link between the sugar and the generator.
+- Moved handler keys from the generator into the sugar.
+- Gave the sugar transform's walk one struct per template.

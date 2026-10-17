@@ -6,23 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"strings"
 
-	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/livectx"
 )
 
-// For syncs the form at v, then returns its identity for the for attribute.
+// For syncs the form at v, then returns lv's id for the for attribute.
 func For[T, S any](lv livectx.Ctx, v *T, sync func(S) error) string {
 	if err := syncForm(v, sync); err != nil {
 		lv.Warn("livegen.For cannot sync the form", "err", err)
 	}
-	name, _, _ := strings.Cut(reflect.TypeFor[T]().Name(), "[") // drops a generic type's arguments
-	base, err := event.NewBaseType(name)
-	if err != nil {
-		return lv.ID().String() // an unnamed type adds no name
-	}
-	return event.NewReceiver(lv.ID(), base).String()
+	return lv.ID().String()
 }
 
 // syncForm calls sync with v and returns its error.

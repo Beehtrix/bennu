@@ -26,8 +26,24 @@ type output struct {
 	src  []byte
 }
 
-// generateFile returns a template file's generated files, and names the file in an error.
-func generateFile(f templsrc.File, lp livePackage) (_ []output, err error) {
+func generateFile(path string) error {
+	lp, err := loadLivePackage(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	f, ok := lp.templates.File(path)
+	if !ok {
+		return fmt.Errorf("%s: not a .templ file", path)
+	}
+	outs, err := generateTemplate(f, lp)
+	if err != nil {
+		return err
+	}
+	return writeOutputs(outs)
+}
+
+// generateTemplate returns a template file's generated files, and names the file in an error.
+func generateTemplate(f templsrc.File, lp livePackage) (_ []output, err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("%s: %w", f.Path, err)
@@ -72,42 +88,34 @@ func Generate(path string) error {
 	}
 	if !info.IsDir() {
 		path = filepath.Clean(path)
-		lp, err := loadLivePackage(filepath.Dir(path))
-		if err != nil {
-			return err
-		}
-		f, ok := lp.templates.File(path)
-		if !ok {
-			return fmt.Errorf("%s: not a .templ file", path)
-		}
-		outs, err := generateFile(f, lp)
-		if err != nil {
-			return err
-		}
-		return writeOutputs(outs)
+		return generateFile(path)
 	}
 	dirs, err := templDirs(path)
 	if err != nil {
 		return err
 	}
 	for _, dir := range dirs {
-		lp, err := loadLivePackage(dir)
-		if err != nil {
-			return err
-		}
-		var outs []output
-		for _, f := range lp.templates.Files() {
-			o, err := generateFile(f, lp)
-			if err != nil {
-				return err
-			}
-			outs = append(outs, o...)
-		}
-		if err := writeOutputs(outs); err != nil {
+		if err := generateDir(dir); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func generateDir(dir string) error {
+	lp, err := loadLivePackage(dir)
+	if err != nil {
+		return err
+	}
+	var outs []output
+	for _, f := range lp.templates.Files() {
+		o, err := generateTemplate(f, lp)
+		if err != nil {
+			return err
+		}
+		outs = append(outs, o...)
+	}
+	return writeOutputs(outs)
 }
 
 // templDirs lists the directories under root that hold .templ files, except the skipped ones.

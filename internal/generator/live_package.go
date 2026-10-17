@@ -18,15 +18,13 @@ import (
 // with each live template parsed and each dispatch table worked out once.
 type livePackage struct {
 	index     gosrc.PackageIndex // the package names of the directory's imports
-	pkg       gosrc.Package
-	structs   formstruct.Structs // the package's form structs, each checked
 	templates templsrc.Package
 	live      map[string]liveTempl // the parsed live templates, by name
 	tables    []dispatchTable      // state types' tables first
 }
 
-func newLivePackage(index gosrc.PackageIndex, pkg gosrc.Package, structs formstruct.Structs, templates templsrc.Package, live map[string]liveTempl, tables []dispatchTable) livePackage {
-	return livePackage{index: index, pkg: pkg, structs: structs, templates: templates, live: live, tables: tables}
+func newLivePackage(index gosrc.PackageIndex, templates templsrc.Package, live map[string]liveTempl, tables []dispatchTable) livePackage {
+	return livePackage{index: index, templates: templates, live: live, tables: tables}
 }
 
 // loadLivePackage scans dir's package and form structs, transforms its templ files, and analyses them.
@@ -60,6 +58,13 @@ func analyse(dir string, index gosrc.PackageIndex, pkg gosrc.Package, structs fo
 			if err != nil {
 				return livePackage{}, fmt.Errorf("%s: %w", f.Path, err)
 			}
+			parsed.slots, err = typedArgSlots(parsed, pkg, structs)
+			if err != nil {
+				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
+			}
+			if err := checkLoops(parsed, pkg); err != nil {
+				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
+			}
 			if err := checkFormIDs(t); err != nil {
 				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
 			}
@@ -68,6 +73,9 @@ func analyse(dir string, index gosrc.PackageIndex, pkg gosrc.Package, structs fo
 			}
 			if bindings[t.Name], err = collectHandlerBindings(parsed, pkg, structs); err != nil {
 				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
+			}
+			if err := checkChildren(parsed, templates); err != nil {
+				return livePackage{}, fmt.Errorf("%s: %w", f.Path, err)
 			}
 			live[t.Name] = parsed
 		}
@@ -88,7 +96,17 @@ func analyse(dir string, index gosrc.PackageIndex, pkg gosrc.Package, structs fo
 	if err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
-	return newLivePackage(index, pkg, structs, templates, live, append(states, receiverTables(groups, recorded)...)), nil
+	return newLivePackage(index, templates, live, append(states, receiverTables(groups, recorded)...)), nil
+}
+
+// checkChildren rejects children for a callee without a template in the package.
+func checkChildren(t liveTempl, templates templsrc.Package) error {
+	for _, c := range componentSlots(t.slots) {
+		if _, ok := templates.Lookup(c.callee); c.children && !ok {
+			return fmt.Errorf("template %s: @%s: children are not supported yet for a callee without a template in the package", t.Name, c.callee)
+		}
+	}
+	return nil
 }
 
 // checkFormTargets checks each for target outside a loop, with handlers or without.

@@ -37,7 +37,7 @@ func (p *panicPage) HandleServerEvent(_ livectx.Ctx, state any, _ event.ServerEv
 func TestCrashReportDescribesAPanic(t *testing.T) {
 	s := interpreter.New(&panicPage{Left: 2})
 	s.Handle(event.Join{URL: "/p", ClientURL: "/p"})
-	method, err := event.TargetMethod("panicPage:Boom")
+	method, err := event.TargetMethod("Boom")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestCrashReportDescribesAPanic(t *testing.T) {
 		t.Fatalf("the event replied %#v, want a crash", effects)
 	}
 	r := c.Report
-	if r.Phase != interpreter.PhaseClientEvent || r.Event != "panicPage:Boom" || r.Values["id"] != "7" ||
+	if r.Phase != interpreter.PhaseClientEvent || r.Event != "Boom" || r.Values["id"] != "7" ||
 		r.Message != "panic: boom" || !strings.Contains(r.State, "Left:2") {
 		t.Fatalf("the report is %+v", r)
 	}
@@ -120,7 +120,7 @@ func TestRenderWithoutATreeCrashes(t *testing.T) {
 	wantNoTree(t, joined, interpreter.PhaseJoin)
 	s := interpreter.New(&treelessPage{})
 	s.Handle(event.Join{URL: "/p", ClientURL: "/p"})
-	method, err := event.TargetMethod("treelessPage:Clear")
+	method, err := event.TargetMethod("Clear")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +139,40 @@ func wantNoTree(t *testing.T, effects []effect.Effect, phase string) {
 	}
 	if c, ok := effects[0].(effect.Crash); !ok || c.Report.Phase != phase || c.Report.Message != noTree {
 		t.Fatalf("got %#v, want a %s crash for a nil tree", effects[0], phase)
+	}
+}
+
+// collidingPage records two states under one id in every render.
+type collidingPage struct{}
+
+func (p *collidingPage) Mount(livectx.Ctx) (any, error) { return p, nil }
+
+func (p *collidingPage) Render(lv livectx.Ctx, _ any) (*tree.Tree, error) {
+	lv.WithField("Left").Target(new(int))
+	lv.WithField("Left").Target(new(int))
+	return tree.New([]string{"<p>x</p>"}), nil
+}
+
+func (p *collidingPage) HandleClientEvent(_ livectx.Ctx, state any, _ event.ClientEvent) (any, error) {
+	return state, nil
+}
+
+func (p *collidingPage) HandleServerEvent(_ livectx.Ctx, state any, _ event.ServerEvent) (any, error) {
+	return state, nil
+}
+
+// TestTwoStatesUnderOneIDCrashTheRender requires a crash naming the id, in the dead render and the join.
+func TestTwoStatesUnderOneIDCrashTheRender(t *testing.T) {
+	lv := livectx.New(t.Context(), "/p", &url.URL{Path: "/p"}, nil, false)
+	if _, r := interpreter.DeadRender(&collidingPage{}, lv); r == nil || !strings.Contains(r.Message, "Left") {
+		t.Fatalf("the dead render reported %+v, want a crash naming Left", r)
+	}
+	joined, _ := interpreter.New(&collidingPage{}).Handle(event.Join{URL: "/p", ClientURL: "/p"})
+	if len(joined) != 1 {
+		t.Fatalf("the join gave %#v, want one crash", joined)
+	}
+	if c, ok := joined[0].(effect.Crash); !ok || !strings.Contains(c.Report.Message, "Left") {
+		t.Fatalf("the join gave %#v, want a crash naming Left", joined[0])
 	}
 }
 

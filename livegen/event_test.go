@@ -33,7 +33,7 @@ func TestURLWritesWhatTemplWrites(t *testing.T) {
 // as T, the way a dispatch table entry reads a value.
 func roundTrip[T read.Readable](t *testing.T, v T) {
 	t.Helper()
-	m, err := event.TargetMethod("T:Set")
+	m, err := event.TargetMethod("Set")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,15 +60,14 @@ type probe struct{}
 
 func (p *probe) Inc(livectx.Ctx) {}
 
-// TestOnNamesTheReceiverType checks an event name holds the receiver type, method
-// and the id from lv.
-func TestOnNamesTheReceiverType(t *testing.T) {
+// TestOnNamesTheMethod checks an event name holds the method's key and the id from lv.
+func TestOnNamesTheMethod(t *testing.T) {
 	lv := livectx.New(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
 	p := &probe{}
-	if got := livegen.On(lv, "probe:Inc", p.Inc); got != "probe:Inc" {
-		t.Fatalf("On gave %q, want probe:Inc", got)
+	if got := livegen.On(lv, "Inc", p.Inc); got != "Inc" {
+		t.Fatalf("On gave %q, want Inc", got)
 	}
-	if got := livegen.On(lv.WithID("Left"), "probe:Inc", p.Inc); got != "Left/probe:Inc" {
-		t.Fatalf("On under an id gave %q, want Left/probe:Inc", got)
+	if got := livegen.On(lv.WithField("Left"), "Inc", p.Inc); got != "Left:Inc" {
+		t.Fatalf("On under an id gave %q, want Left:Inc", got)
 	}
 }

@@ -15,8 +15,8 @@ var _ = bennu_cond_attrs
 func condAttrsPageTree(lv bennu.Ctx, c *condAttrs) (*livegen.Tree, error) {
 	lv.Target(c)
 	t_qd1 := livegen.New(condAttrsPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(livegen.On(lv, "condAttrs:Toggle", livegen.Method[func(bennu.Ctx)](/*line cond_attrs.templ:13:35*/c.Toggle/*line cond_attrs_live.go:18:168*/))))
-	t_qd1.Set(1, livegen.Text(livegen.On(lv, "condAttrs:ModeB", livegen.Method[func(bennu.Ctx)](/*line cond_attrs.templ:14:35*/c.ModeB/*line cond_attrs_live.go:19:166*/))))
+	t_qd1.Set(0, livegen.Text(livegen.On(lv, "Toggle", livegen.Method[func(bennu.Ctx)](/*line cond_attrs.templ:13:35*/c.Toggle/*line cond_attrs_live.go:18:158*/))))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv, "ModeB", livegen.Method[func(bennu.Ctx)](/*line cond_attrs.templ:14:35*/c.ModeB/*line cond_attrs_live.go:19:156*/))))
 	if/*line cond_attrs.templ:15:23*/c.On/*line cond_attrs_live.go:20:72*/{
 		branch_qd2 := livegen.New(condAttrsPageTreeStatics[1])
 		branch_qd2.Set(0, livegen.Text(/*line cond_attrs.templ:15:49*/c.Mode/*line cond_attrs_live.go:22:105*/))
@@ -51,7 +51,7 @@ func condAttrsPageTree(lv bennu.Ctx, c *condAttrs) (*livegen.Tree, error) {
 	t_qd1.Set(6, livegen.Text(/*line cond_attrs.templ:19:19*/strconv.Itoa(c.Count)/*line cond_attrs_live.go:51:114*/))
 	if/*line cond_attrs.templ:20:28*/c.On/*line cond_attrs_live.go:52:72*/{
 		branch_qd10 := livegen.New(condAttrsPageTreeStatics[9])
-		branch_qd10.Set(0, livegen.Text(livegen.On(lv, "condAttrs:Inc", livegen.Method[func(bennu.Ctx)](/*line cond_attrs.templ:20:47*/c.Inc/*line cond_attrs_live.go:54:169*/))))
+		branch_qd10.Set(0, livegen.Text(livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](/*line cond_attrs.templ:20:47*/c.Inc/*line cond_attrs_live.go:54:159*/))))
 		t_qd1.Set(7, branch_qd10)
 	} else {
 		branch_qd11 := livegen.New(condAttrsPageTreeStatics[10])
@@ -59,7 +59,7 @@ func condAttrsPageTree(lv bennu.Ctx, c *condAttrs) (*livegen.Tree, error) {
 	}
 	if/*line cond_attrs.templ:21:28*/c.On/*line cond_attrs_live.go:60:72*/{
 		branch_qd12 := livegen.New(condAttrsPageTreeStatics[11])
-		branch_qd12.Set(0, livegen.Text(livegen.On(lv, "condAttrs:Add", livegen.Method[func(bennu.Ctx, int)](/*line cond_attrs.templ:21:47*/c.Add/*line cond_attrs_live.go:62:174*/))))
+		branch_qd12.Set(0, livegen.Text(livegen.On(lv, "Add", livegen.Method[func(bennu.Ctx, int)](/*line cond_attrs.templ:21:47*/c.Add/*line cond_attrs_live.go:62:164*/))))
 		branch_qd12.Set(1, livegen.Text(livegen.Arg[int](/*line cond_attrs.templ:21:57*/5/*line cond_attrs_live.go:63:118*/)))
 		t_qd1.Set(8, branch_qd12)
 	} else {
@@ -79,7 +79,7 @@ func condAttrsPageTree(lv bennu.Ctx, c *condAttrs) (*livegen.Tree, error) {
 			root_qd16.Set(0, branch_qd18)
 		}
 		root_qd16.Set(1, livegen.Text(/*line cond_attrs.templ:25:8*/item/*line cond_attrs_live.go:81:101*/))
-		root_qd16.Set(2, livegen.Text(livegen.On(lv, "condAttrs:Pick", livegen.Method[func(bennu.Ctx, string)](/*line cond_attrs.templ:26:39*/c.Pick/*line cond_attrs_live.go:82:177*/))))
+		root_qd16.Set(2, livegen.Text(livegen.On(lv, "Pick", livegen.Method[func(bennu.Ctx, string)](/*line cond_attrs.templ:26:39*/c.Pick/*line cond_attrs_live.go:82:167*/))))
 		root_qd16.Set(3, livegen.Text(livegen.Arg[string](/*line cond_attrs.templ:26:65*/item/*line cond_attrs_live.go:83:122*/)))
 		row_qd14.Set(0, root_qd16)
 		if err_qd19 := row_qd14.Add(_key22_7); err_qd19 != nil {
@@ -116,7 +116,7 @@ var condAttrsPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (c *condAttrs) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"condAttrs:Add": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Add": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")
 			if err_qd3 != nil {
 				return err_qd3
@@ -124,15 +124,15 @@ func (c *condAttrs) DispatchTable() livegen.DispatchTable {
 			c.Add(lv, n_qd2)
 			return nil
 		},
-		"condAttrs:Inc": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Inc": func(lv bennu.Ctx, _ livegen.Event) error {
 			c.Inc(lv)
 			return nil
 		},
-		"condAttrs:ModeB": func(lv bennu.Ctx, _ livegen.Event) error {
+		"ModeB": func(lv bennu.Ctx, _ livegen.Event) error {
 			c.ModeB(lv)
 			return nil
 		},
-		"condAttrs:Pick": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Pick": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			item_qd2, err_qd3 := livegen.Param[string](e_qd1, "item")
 			if err_qd3 != nil {
 				return err_qd3
@@ -140,7 +140,7 @@ func (c *condAttrs) DispatchTable() livegen.DispatchTable {
 			c.Pick(lv, item_qd2)
 			return nil
 		},
-		"condAttrs:Toggle": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Toggle": func(lv bennu.Ctx, _ livegen.Event) error {
 			c.Toggle(lv)
 			return nil
 		},

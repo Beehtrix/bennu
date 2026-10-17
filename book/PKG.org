@@ -1909,8 +1909,9 @@ func TestReplaceIdentRejects(t *testing.T) {
 }
 #+end_src
 
-A component's id comes from the text of its state argument after the state
-parameter. =ParsePrimary= reads a primary expression, an operand followed by
+The sugar reads a row call's state argument and a loop's range with
+=ParsePrimary=, the keys transform the stream of a stream loop's range, and
+the bennu CLI a row call's state. =ParsePrimary= reads a primary expression, an operand followed by
 selectors, calls and indexes, into the leading operand's name and the text
 after it, formatted by gofmt. It drops the parentheses around the expression
 and the =&= of an address, and records the =&= in =Ptr=.

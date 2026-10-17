@@ -19,14 +19,14 @@ type Table map[string]Handler
 // Dispatcher is what a state type with a dispatch table satisfies.
 type Dispatcher interface{ DispatchTable() Table }
 
-// DispatchClientEvent runs the entry the event's name has in the page's table, or
-// the handler of the nested component the name leads to.
+// DispatchClientEvent runs the entry of the page's table, for a name without an id, or
+// the handler of the nested component the name's id leads to.
 func DispatchClientEvent(lv livectx.Ctx, state any, e ClientEvent) error {
 	traceBookmark(eventLabel(e))
-	if handler, ok := entry(state, e.Method.String()); ok {
-		return handler(lv, e)
+	if e.Method.id.IsEmpty() {
+		return dispatchTo(lv, state, e)
 	}
-	return dispatchNested(lv, state, e)
+	return dispatchNested(lv, e)
 }
 
 // traceBookmark adds a drille bookmark. A drille build gives it a body.
@@ -53,19 +53,21 @@ func entry(state any, name string) (Handler, bool) {
 }
 
 // dispatchNested runs the recorded component's entry, and ignores an unrecorded one.
-func dispatchNested(lv livectx.Ctx, state any, e ClientEvent) error {
-	target, ok := livectx.TargetOf(lv, e.Method.ID)
+func dispatchNested(lv livectx.Ctx, e ClientEvent) error {
+	target, ok := livectx.TargetOf(lv, e.Method.id)
 	if !ok {
 		lv.Warn("an event for a component the last render did not include", "event", e.Method.String())
 		return nil
 	}
+	return dispatchTo(livectx.Within(lv, e.Method.id), target, e)
+}
+
+// dispatchTo runs the state's entry under the method's key, and fails without one.
+func dispatchTo(lv livectx.Ctx, state any, e ClientEvent) error {
 	key := e.Method.Key()
-	handler, ok := entry(target, key)
+	handler, ok := entry(state, key)
 	if !ok {
-		return fmt.Errorf("no handler %q on %T: run bennu", key, target)
-	}
-	for _, id := range e.Method.ID.Segments() {
-		lv = lv.WithID(id)
+		return fmt.Errorf("no handler %q on %T: run bennu", key, state)
 	}
 	return handler(lv, e)
 }

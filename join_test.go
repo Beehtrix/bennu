@@ -518,7 +518,7 @@ func TestHandlerReceivesTheCtx(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/houses/mine/probe")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"CtxProbe:Right","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -568,7 +568,7 @@ func TestHandlerReceivesItsParameters(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/set")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Setter:Set","value":{"n":"7"}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Set","value":{"n":"7"}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -596,7 +596,7 @@ func TestAJSONNumberReachesTheHandlerAsText(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/set")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Setter:Set","value":{"n":7}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Set","value":{"n":7}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -622,7 +622,7 @@ func TestAValueThatDoesNotBindCrashes(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/set")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Setter:Set","value":{"n":"seven"}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Set","value":{"n":"seven"}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -638,7 +638,7 @@ type pinger struct{ ran chan string }
 func (p *pinger) Ping(lv bennu.Ctx) { p.ran <- lv.ID().String() }
 
 func (p *pinger) DispatchTable() livegen.DispatchTable {
-	return livegen.DispatchTable{"pinger:Ping": func(lv bennu.Ctx, _ livegen.Event) error {
+	return livegen.DispatchTable{"Ping": func(lv bennu.Ctx, _ livegen.Event) error {
 		p.Ping(lv)
 		return nil
 	}}
@@ -648,12 +648,12 @@ func (p *pinger) DispatchTable() livegen.DispatchTable {
 type pingBoard struct{ Left, Right pinger }
 
 func pingBoardPage(lv bennu.Ctx, b *pingBoard) (*tree.Tree, error) {
-	lv.WithID("Left").Target(&b.Left)
-	lv.WithID("Right").Target(&b.Right)
+	lv.WithField("Left").Target(&b.Left)
+	lv.WithField("Right").Target(&b.Right)
 	return tree.New([]string{"<p>board</p>"}), nil
 }
 
-// TestEventReachesANestedComponent checks that =Right/pinger:Ping= runs a handler under
+// TestEventReachesANestedComponent checks that =Right:Ping= runs a handler under
 // an =lv= whose id is =Right=, and that the event gets =phx_reply=. Without it the
 // walk could run the handler under the page's =lv=, whose id is empty, and the
 // handler would not have the id of its own component.
@@ -670,7 +670,7 @@ func TestEventReachesANestedComponent(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/board")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right/pinger:Ping","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right:Ping","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -696,7 +696,7 @@ func TestAnIDNamingNoComponentIsANoOp(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/board")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Middle/pinger:Ping","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Middle:Ping","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -710,7 +710,7 @@ func TestAnIDNamingNoComponentIsANoOp(t *testing.T) {
 	}
 }
 
-// TestAnEventForARowThatIsGoneIsANoOp checks that =Rows[9]/pinger:Ping= gets
+// TestAnEventForARowThatIsGoneIsANoOp checks that =Rows[9]:Ping= gets
 // =phx_reply= and runs no handler, since the row left the collection.
 func TestAnEventForARowThatIsGoneIsANoOp(t *testing.T) {
 	ran := make(chan string, 1)
@@ -725,7 +725,7 @@ func TestAnEventForARowThatIsGoneIsANoOp(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/board")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Rows[9]/pinger:Ping","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Rows[9]:Ping","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -768,7 +768,7 @@ func TestEventRunsTheHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Clicker:Ping","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Ping","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -856,7 +856,7 @@ func TestMetaOverridesTheQueryString(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/set")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"form","event":"Setter:Set","value":"n=3","meta":{"n":"7","_target":"n"}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"form","event":"Set","value":"n=3","meta":{"n":"7","_target":"n"}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -872,7 +872,7 @@ func TestMetaOverridesTheQueryString(t *testing.T) {
 type styled struct{ Pings int }
 
 func (s *styled) DispatchTable() livegen.DispatchTable {
-	return livegen.DispatchTable{"styled:Ping": func(bennu.Ctx, livegen.Event) error {
+	return livegen.DispatchTable{"Ping": func(bennu.Ctx, livegen.Event) error {
 		s.Pings++
 		return nil
 	}}
@@ -941,7 +941,7 @@ func TestEveryRenderWritesAStyleOnce(t *testing.T) {
 		t.Fatalf("the second use renders %s, want nothing", got)
 	}
 
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"styled:Ping","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Ping","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}

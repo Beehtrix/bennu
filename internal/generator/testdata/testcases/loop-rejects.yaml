@@ -21,11 +21,38 @@
     templ child(lv bennu.Ctx, c *C) { <b>x</b> }
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<div key={ it.ID }>@child(lv.WithID(livegen.RowID("Items", it.ID)), it)</div>
+    		<div key={ it.ID }>@child(lv.WithField("Items").WithKey(it.ID), it)</div>
     	}
     }
   rejects: |-
     gets its id from the row's key
+- name: |-
+    a loop over another parameter
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }
+  template: |-
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> }
+    templ p(lv bennu.Ctx, b *B, xs []*C) {
+    	for _, it := range xs {
+    		<div key={ it.ID }>@child(lv, it)</div>
+    	}
+    }
+  rejects: |-
+    xs is not a field path from b
+- name: |-
+    a state argument from a code block
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }
+  template: |-
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> }
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		{{ c := it }}
+    		<div key={ it.ID }>@child(lv, c)</div>
+    	}
+    }
+  rejects: |-
+    c is not a field path from b or from a loop's element
 - name: |-
     the address of a copy of the element
   state: |-

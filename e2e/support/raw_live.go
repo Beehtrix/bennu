@@ -20,7 +20,7 @@ func rawPageTree(lv bennu.Ctx, r *raw) (*livegen.Tree, error) {
 	t_qd1.Set(1, livegen.Text(/*line raw.templ:17:43*/"data"/*line raw_live.go:20:84*/))
 	t_qd1.Set(2, livegen.Text(/*line raw.templ:17:65*/strconv.Itoa(r.Count)/*line raw_live.go:21:99*/))
 	t_qd1.Set(3, livegen.Text(/*line raw.templ:19:24*/doubled/*line raw_live.go:22:85*/))
-	t_qd1.Set(4, livegen.Text(livegen.On(lv, "raw:Toggle", livegen.Method[func(bennu.Ctx)](/*line raw.templ:20:23*/r.Toggle/*line raw_live.go:23:148*/))))
+	t_qd1.Set(4, livegen.Text(livegen.On(lv, "Toggle", livegen.Method[func(bennu.Ctx)](/*line raw.templ:20:23*/r.Toggle/*line raw_live.go:23:144*/))))
 	return t_qd1, nil
 }
 
@@ -34,7 +34,7 @@ var rawPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (r *raw) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"raw:Toggle": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Toggle": func(lv bennu.Ctx, _ livegen.Event) error {
 			r.Toggle(lv)
 			return nil
 		},

@@ -16,37 +16,98 @@ var _ = bennu_form_value
 func formValuePageTree(lv bennu.Ctx, s *formValue) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(formValuePageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line form_value.templ:8:23*/livegen.For(lv.WithID("Top"), &s.Top, _form.Sync)/*line form_value_live.go:19:141*/))
-	t_qd1.Set(1, livegen.Text(livegen.On(lv.WithID("Top"), "stamp:Submit", livegen.Method[func(bennu.Ctx, int)](/*line form_value.templ:8:44*/s.Top.Submit/*line form_value_live.go:20:186*/))))
-	t_qd1.Set(2, livegen.Text(livegen.Arg[int](/*line form_value.templ:8:61*/5/*line form_value_live.go:21:110*/)))
-	t_qd1.Set(3, livegen.Text(/*line form_value.templ:9:30*/s.Top.Text("name")/*line form_value_live.go:22:110*/))
-	t_qd1.Set(4, livegen.Text(/*line form_value.templ:11:22*/s.Top.Saved/*line form_value_live.go:23:104*/))
+	/*line form_value.templ:7:7*/_lv_1 := lv.WithField("Top")/*line form_value_live.go:19:92*/
+	t_qd1.Set(0, livegen.Text(/*line form_value.templ:8:23*/livegen.For(lv, &s.Top, _form.Sync)/*line form_value_live.go:20:127*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(_lv_1.Target(&s.Top), "Submit?for=Top", livegen.Method[func(bennu.Ctx, int)](/*line form_value.templ:8:44*/s.Top.Submit/*line form_value_live.go:21:192*/))))
+	t_qd1.Set(2, livegen.Text(livegen.Arg[int](/*line form_value.templ:8:61*/5/*line form_value_live.go:22:110*/)))
+	t_qd1.Set(3, livegen.Text(/*line form_value.templ:9:30*/s.Top.Text("name")/*line form_value_live.go:23:110*/))
+	t_qd1.Set(4, livegen.Text(/*line form_value.templ:11:22*/s.Top.Saved/*line form_value_live.go:24:104*/))
+	child_qd2, err_qd3 := stampBoxViewTree(/*line form_value.templ:12:16*/lv.WithField("Box"), &s.Box/*line form_value_live.go:25:133*/)
+	if err_qd3 != nil {
+		return nil, err_qd3
+	}
+	t_qd1.Set(5, child_qd2)
 	return t_qd1, nil
 }
 
 // formValuePageTreeStatics holds the statics of the trees that formValuePageTree builds. Every render
 // shares them, and none changes them.
 var formValuePageTreeStatics = [][]string{
-	{"<form id=\"top\" for=\"", "\" phx-submit=\"", "\" phx-value-n=\"", "\"><input name=\"name\" value=\"", "\"></form><p id=\"top-saved\">", "</p>"},
+	{"<form id=\"top\" for=\"", "\" phx-submit=\"", "\" phx-value-n=\"", "\"><input name=\"name\" value=\"", "\"></form><p id=\"top-saved\">", "</p>", ""},
 }
 
-// DispatchTable maps event names of formValuePage to the functions that
+// DispatchTable maps event names of formValuePage and stampBoxView to the functions that
 // bind their values and call their methods.
-func (s *formValue) DispatchTable() livegen.DispatchTable {
+func (s *stamp) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"Top/stamp:Submit": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Submit?for=Top": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")
 			if err_qd3 != nil {
 				return err_qd3
 			}
-			if err_qd4 := form.Decode(&s.Top, e_qd1); err_qd4 != nil {
+			if err_qd4 := form.Decode(s, e_qd1); err_qd4 != nil {
 				return err_qd4
 			}
-			if err_qd5 := form.Validate(&s.Top); err_qd5 != nil {
+			if err_qd5 := form.Validate(s); err_qd5 != nil {
 				return err_qd5
 			}
-			return form.Update(&s.Top, func() {
-				s.Top.Submit(lv, n_qd2)
+			return form.Update(s, func() {
+				s.Submit(lv, n_qd2)
+			})
+		},
+		"Submit?for=Inner": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+			n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")
+			if err_qd3 != nil {
+				return err_qd3
+			}
+			if err_qd4 := form.Decode(s, e_qd1); err_qd4 != nil {
+				return err_qd4
+			}
+			if err_qd5 := form.Validate(s); err_qd5 != nil {
+				return err_qd5
+			}
+			return form.Update(s, func() {
+				s.Submit(lv, n_qd2)
+			})
+		},
+	}
+}
+
+func stampBoxViewTree(lv bennu.Ctx, b *stampBox) (*livegen.Tree, error) {
+	lv.Target(b)
+	t_qd1 := livegen.New(stampBoxViewTreeStatics[0])
+	/*line form_value.templ:15:7*/_lv_1 := lv.WithField("Inner")/*line form_value_live.go:79:95*/
+	t_qd1.Set(0, livegen.Text(/*line form_value.templ:16:25*/livegen.For(lv, &b.Inner, _form.Sync)/*line form_value_live.go:80:130*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(_lv_1.Target(&b.Inner), "Submit?for=Inner", livegen.Method[func(bennu.Ctx, int)](/*line form_value.templ:16:48*/b.Inner.Submit/*line form_value_live.go:81:199*/))))
+	t_qd1.Set(2, livegen.Text(livegen.Arg[int](/*line form_value.templ:16:67*/7/*line form_value_live.go:82:111*/)))
+	t_qd1.Set(3, livegen.Text(/*line form_value.templ:17:30*/b.Inner.Text("name")/*line form_value_live.go:83:113*/))
+	t_qd1.Set(4, livegen.Text(/*line form_value.templ:19:24*/b.Inner.Saved/*line form_value_live.go:84:106*/))
+	t_qd1.Set(5, livegen.Text(/*line form_value.templ:20:24*/livegen.For(lv, &b.Note, _form.Sync)/*line form_value_live.go:85:129*/))
+	t_qd1.Set(6, livegen.Text(livegen.On(lv, "Keep?for=Note", livegen.Method[func(bennu.Ctx)](/*line form_value.templ:20:46*/b.Keep/*line form_value_live.go:86:163*/))))
+	t_qd1.Set(7, livegen.Text(/*line form_value.templ:21:30*/b.Note.Text("name")/*line form_value_live.go:87:112*/))
+	t_qd1.Set(8, livegen.Text(/*line form_value.templ:23:17*/b.Kept/*line form_value_live.go:88:98*/))
+	return t_qd1, nil
+}
+
+// stampBoxViewTreeStatics holds the statics of the trees that stampBoxViewTree builds. Every render
+// shares them, and none changes them.
+var stampBoxViewTreeStatics = [][]string{
+	{"<form id=\"inner\" for=\"", "\" phx-submit=\"", "\" phx-value-n=\"", "\"><input name=\"name\" value=\"", "\"></form><p id=\"inner-saved\">", "</p><form id=\"note\" for=\"", "\" phx-submit=\"", "\"><input name=\"name\" value=\"", "\"></form><p id=\"kept\">", "</p>"},
+}
+
+// DispatchTable maps event names of stampBoxView to the functions that
+// bind their values and call their methods.
+func (b *stampBox) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"Keep?for=Note": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+			if err_qd2 := form.Decode(&b.Note, e_qd1); err_qd2 != nil {
+				return err_qd2
+			}
+			if err_qd3 := form.Validate(&b.Note); err_qd3 != nil {
+				return err_qd3
+			}
+			return form.Update(&b.Note, func() {
+				b.Keep(lv)
 			})
 		},
 	}

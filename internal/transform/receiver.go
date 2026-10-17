@@ -9,9 +9,7 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
-	"github.com/bilus/bennu/internal/templsrc"
 )
 
 // RowLvMarker identifies the sugar transform's row receiver lv declarations for the later keys transform.
@@ -19,23 +17,10 @@ import (
 // They read the row's key variable, so beforeRowLvs puts the later key declaration before these marked blocks.
 const RowLvMarker = "/* row lv */"
 
-// ReceiverVar derives a receiver's context variable name from its id.
-func ReceiverVar(id string) string {
-	return "_lv_" + strings.NewReplacer(".", "_", "~", "_", "/", "_").Replace(id)
-}
-
-// IsReceiverVar recognizes a receiver's context variable, optionally wrapped in a Target call.
-func IsReceiverVar(expr string) bool {
-	if call, err := gosrc.ParseCall(expr); err == nil {
-		expr = strings.TrimSuffix(call.Fun, ".Target")
-	}
-	return strings.HasPrefix(expr, "_lv_")
-}
-
 // receiver describes a handler's target expression and context id.
 type receiver struct {
 	row    *parser.ForExpression // the loop whose row id starts the receiver's id, or nil
-	base   string                // the id's text before the path: the row name, or nothing
+	base   string                // the row's static path, or nothing
 	path   string                // the field path after the base: Owner, or nothing for the element
 	target string                // the expression recorded under the id: &r.Stats, it, it.Owner
 }
@@ -44,7 +29,7 @@ func newReceiver(row *parser.ForExpression, base, path, target string) receiver 
 	return receiver{row: row, base: base, path: path, target: target}
 }
 
-// id returns the text the receiver's variable is named after.
+// id returns the text that identifies the receiver among the template's.
 func (r receiver) id() string {
 	if r.base == "" || r.path == "" {
 		return r.base + r.path
@@ -54,13 +39,13 @@ func (r receiver) id() string {
 
 // receivers tracks context declarations and receiver recordings in nested scopes.
 type receivers struct {
-	lv       string
 	declared []receiver
-	recorded [][]string // the ids recorded so far, one list per open scope
+	vars     map[string]string // each declared receiver's variable, by its id
+	recorded [][]string        // the ids recorded so far, one list per open scope
 }
 
-func newReceivers(lv string) *receivers {
-	return &receivers{lv: lv, recorded: [][]string{nil}}
+func newReceivers() *receivers {
+	return &receivers{vars: map[string]string{}, recorded: [][]string{nil}}
 }
 
 // push opens a scope for receiver recordings.
@@ -72,7 +57,7 @@ func (r *receivers) pop() { r.recorded = r.recorded[:len(r.recorded)-1] }
 // site returns the receiver's lv, with Target at the path's first site.
 func (r *receivers) site(rec receiver) string {
 	r.declare(rec)
-	name := ReceiverVar(rec.id())
+	name := r.vars[rec.id()]
 	for _, ids := range r.recorded {
 		if slices.Contains(ids, rec.id()) {
 			return name
@@ -83,47 +68,40 @@ func (r *receivers) site(rec receiver) string {
 	return name + ".Target(" + rec.target + ")"
 }
 
-// declare registers a receiver's variable, after the row's for an element's field.
+// declare registers a receiver's numbered variable, after the row's for an element's field.
 func (r *receivers) declare(rec receiver) {
 	if rec.row != nil && rec.path != "" {
 		r.declare(newReceiver(rec.row, rec.base, "", ""))
 	}
-	if !slices.ContainsFunc(r.declared, func(d receiver) bool { return d.id() == rec.id() }) {
+	if _, ok := r.vars[rec.id()]; !ok {
 		r.declared = append(r.declared, rec)
+		r.vars[rec.id()] = "_lv_" + strconv.Itoa(len(r.declared))
 	}
 }
 
 // declarations builds the lv declarations of a row, or of the template for nil.
-func (r *receivers) declarations(t liveTemplate, row *parser.ForExpression, loops []*parser.ForExpression, at parser.Range) []parser.Node {
+func (r *receivers) declarations(t liveTemplate, row *parser.ForExpression, loops []*parser.ForExpression, at parser.Range) ([]parser.Node, error) {
 	var nodes []parser.Node
 	for _, d := range r.declared {
 		if d.row != row {
 			continue
 		}
-		text := ReceiverVar(d.id()) + " := "
+		text := r.vars[d.id()] + " := "
 		switch {
 		case row == nil:
-			text += r.lv + ".WithID(" + strconv.Quote(d.path) + ")"
+			text += withSteps(t.lv, fieldSteps(d.path))
 		case d.path == "":
-			text = RowLvMarker + " " + text + r.lv + ".WithID(" + t.rowIDCall(row, loops) + ")"
+			rowLv, err := t.rowAt(slices.Index(loops, row), loops)
+			if err != nil {
+				return nil, err
+			}
+			text = RowLvMarker + " " + text + rowLv
 		default:
-			text = RowLvMarker + " " + text + ReceiverVar(d.base) + ".WithID(" + strconv.Quote(d.path) + ")"
+			text = RowLvMarker + " " + text + withSteps(r.vars[d.base], fieldSteps(d.path))
 		}
 		nodes = append(nodes, goCode(text, at))
 	}
-	return nodes
-}
-
-// rowIDCall builds the livegen.RowID call of a row from the loops' keys.
-func (t liveTemplate) rowIDCall(row *parser.ForExpression, loops []*parser.ForExpression) string {
-	keys := make([]string, 0, len(loops))
-	for _, f := range loops {
-		keys = append(keys, KeyVar(f))
-		if f == row {
-			break
-		}
-	}
-	return templsrc.LivegenPkgName + ".RowID(" + strconv.Quote(t.rowName(loops[0])) + ", " + strings.Join(keys, ", ") + ")"
+	return nodes, nil
 }
 
 // recordedReceiver identifies a handler's recordable receiver and rejects unsupported loop elements.
@@ -157,7 +135,11 @@ func (t liveTemplate) recordedReceiver(method string, pkg gosrc.Package, loops [
 	if err != nil {
 		return receiver{}, false, fmt.Errorf("%s: %w", method, err)
 	}
-	base := t.rowName(loops[0])
+	steps, err := t.rowPath(k, loops)
+	if err != nil {
+		return receiver{}, false, fmt.Errorf("%s: %w", method, err)
+	}
+	base := staticText(steps)
 	if len(path) == 0 {
 		return newReceiver(loops[k], base, "", root), true, nil
 	}
@@ -168,10 +150,10 @@ func (t liveTemplate) recordedReceiver(method string, pkg gosrc.Package, loops [
 	return newReceiver(loops[k], base, strings.Join(path, "."), address(strings.Join(sel.Path, "."), ref)), true, nil
 }
 
-// recordable reports a declared type of the package that is not a form struct.
+// recordable reports a declared type of the package, a form struct included.
 func (t liveTemplate) recordable(ref gosrc.TypeRef, pkg gosrc.Package) bool {
-	typ, found := pkg.Type(ref)
-	return found && !formstruct.IsFormStruct(typ)
+	_, found := pkg.Type(ref)
+	return found
 }
 
 // address takes a value's address or preserves an existing pointer expression.

@@ -15,19 +15,19 @@ var _ = bennu_cond_edge
 func condEdgePageTree(lv bennu.Ctx, c *condEdge) (*livegen.Tree, error) {
 	lv.Target(c)
 	t_qd1 := livegen.New(condEdgePageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(livegen.On(lv, "condEdge:ModeTo", livegen.Method[func(bennu.Ctx, int)](/*line cond_edge.templ:13:33*/c.ModeTo/*line cond_edge_live.go:18:170*/))))
+	t_qd1.Set(0, livegen.Text(livegen.On(lv, "ModeTo", livegen.Method[func(bennu.Ctx, int)](/*line cond_edge.templ:13:33*/c.ModeTo/*line cond_edge_live.go:18:161*/))))
 	t_qd1.Set(1, livegen.Text(livegen.Arg[int](/*line cond_edge.templ:13:46*/0/*line cond_edge_live.go:19:109*/)))
-	t_qd1.Set(2, livegen.Text(livegen.On(lv, "condEdge:ModeTo", livegen.Method[func(bennu.Ctx, int)](/*line cond_edge.templ:14:32*/c.ModeTo/*line cond_edge_live.go:20:170*/))))
+	t_qd1.Set(2, livegen.Text(livegen.On(lv, "ModeTo", livegen.Method[func(bennu.Ctx, int)](/*line cond_edge.templ:14:32*/c.ModeTo/*line cond_edge_live.go:20:161*/))))
 	t_qd1.Set(3, livegen.Text(livegen.Arg[int](/*line cond_edge.templ:14:45*/1/*line cond_edge_live.go:21:109*/)))
-	t_qd1.Set(4, livegen.Text(livegen.On(lv, "condEdge:ModeTo", livegen.Method[func(bennu.Ctx, int)](/*line cond_edge.templ:15:32*/c.ModeTo/*line cond_edge_live.go:22:170*/))))
+	t_qd1.Set(4, livegen.Text(livegen.On(lv, "ModeTo", livegen.Method[func(bennu.Ctx, int)](/*line cond_edge.templ:15:32*/c.ModeTo/*line cond_edge_live.go:22:161*/))))
 	t_qd1.Set(5, livegen.Text(livegen.Arg[int](/*line cond_edge.templ:15:45*/2/*line cond_edge_live.go:23:109*/)))
-	t_qd1.Set(6, livegen.Text(livegen.On(lv, "condEdge:Inc", livegen.Method[func(bennu.Ctx)](/*line cond_edge.templ:16:32*/c.Inc/*line cond_edge_live.go:24:159*/))))
-	t_qd1.Set(7, livegen.Text(livegen.On(lv, "condEdge:Reverse", livegen.Method[func(bennu.Ctx)](/*line cond_edge.templ:17:36*/c.Reverse/*line cond_edge_live.go:25:167*/))))
-	t_qd1.Set(8, livegen.Text(livegen.On(lv, "condEdge:Clear", livegen.Method[func(bennu.Ctx)](/*line cond_edge.templ:18:34*/c.Clear/*line cond_edge_live.go:26:163*/))))
-	t_qd1.Set(9, livegen.Text(livegen.On(lv, "condEdge:Refill", livegen.Method[func(bennu.Ctx)](/*line cond_edge.templ:19:35*/c.Refill/*line cond_edge_live.go:27:165*/))))
-	t_qd1.Set(10, livegen.Text(livegen.On(lv, "condEdge:HideRows", livegen.Method[func(bennu.Ctx)](/*line cond_edge.templ:20:38*/c.HideRows/*line cond_edge_live.go:28:170*/))))
-	t_qd1.Set(11, livegen.Text(livegen.On(lv, "condEdge:ShowRowsAgain", livegen.Method[func(bennu.Ctx)](/*line cond_edge.templ:21:38*/c.ShowRowsAgain/*line cond_edge_live.go:29:180*/))))
-	t_qd1.Set(12, livegen.Text(livegen.On(lv, "condEdge:ShowRowsReset", livegen.Method[func(bennu.Ctx)](/*line cond_edge.templ:22:44*/c.ShowRowsReset/*line cond_edge_live.go:30:180*/))))
+	t_qd1.Set(6, livegen.Text(livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](/*line cond_edge.templ:16:32*/c.Inc/*line cond_edge_live.go:24:150*/))))
+	t_qd1.Set(7, livegen.Text(livegen.On(lv, "Reverse", livegen.Method[func(bennu.Ctx)](/*line cond_edge.templ:17:36*/c.Reverse/*line cond_edge_live.go:25:158*/))))
+	t_qd1.Set(8, livegen.Text(livegen.On(lv, "Clear", livegen.Method[func(bennu.Ctx)](/*line cond_edge.templ:18:34*/c.Clear/*line cond_edge_live.go:26:154*/))))
+	t_qd1.Set(9, livegen.Text(livegen.On(lv, "Refill", livegen.Method[func(bennu.Ctx)](/*line cond_edge.templ:19:35*/c.Refill/*line cond_edge_live.go:27:156*/))))
+	t_qd1.Set(10, livegen.Text(livegen.On(lv, "HideRows", livegen.Method[func(bennu.Ctx)](/*line cond_edge.templ:20:38*/c.HideRows/*line cond_edge_live.go:28:161*/))))
+	t_qd1.Set(11, livegen.Text(livegen.On(lv, "ShowRowsAgain", livegen.Method[func(bennu.Ctx)](/*line cond_edge.templ:21:38*/c.ShowRowsAgain/*line cond_edge_live.go:29:171*/))))
+	t_qd1.Set(12, livegen.Text(livegen.On(lv, "ShowRowsReset", livegen.Method[func(bennu.Ctx)](/*line cond_edge.templ:22:44*/c.ShowRowsReset/*line cond_edge_live.go:30:171*/))))
 	t_qd1.Set(13, livegen.Text(/*line cond_edge.templ:23:19*/strconv.Itoa(c.Mode)/*line cond_edge_live.go:31:112*/))
 	t_qd1.Set(14, livegen.Text(/*line cond_edge.templ:23:44*/strconv.Itoa(c.Count)/*line cond_edge_live.go:32:113*/))
 	if/*line cond_edge.templ:25:7*/c.Mode == 0/*line cond_edge_live.go:33:76*/{
@@ -62,13 +62,13 @@ func condEdgePageTree(lv bennu.Ctx, c *condEdge) (*livegen.Tree, error) {
 	}
 	if/*line cond_edge.templ:40:7*/n := c.Count + 10; c.Mode == 0/*line cond_edge_live.go:63:95*/{
 		branch_qd11 := livegen.New(condEdgePageTreeStatics[8])
-		branch_qd11.Set(0, livegen.Text(livegen.On(lv, "condEdge:ModeTo", livegen.Method[func(bennu.Ctx, int)](/*line cond_edge.templ:41:25*/c.ModeTo/*line cond_edge_live.go:65:177*/))))
+		branch_qd11.Set(0, livegen.Text(livegen.On(lv, "ModeTo", livegen.Method[func(bennu.Ctx, int)](/*line cond_edge.templ:41:25*/c.ModeTo/*line cond_edge_live.go:65:168*/))))
 		branch_qd11.Set(1, livegen.Text(livegen.Arg[int](/*line cond_edge.templ:41:38*/n/*line cond_edge_live.go:66:116*/)))
 		branch_qd11.Set(2, livegen.Text(/*line cond_edge.templ:41:45*/strconv.Itoa(n)/*line cond_edge_live.go:67:113*/))
 		t_qd1.Set(16, branch_qd11)
 	} else if/*line cond_edge.templ:42:14*/n := c.Count + 20; c.Mode == 1/*line cond_edge_live.go:69:104*/{
 		branch_qd12 := livegen.New(condEdgePageTreeStatics[9])
-		branch_qd12.Set(0, livegen.Text(livegen.On(lv, "condEdge:ModeTo", livegen.Method[func(bennu.Ctx, int)](/*line cond_edge.templ:43:25*/c.ModeTo/*line cond_edge_live.go:71:177*/))))
+		branch_qd12.Set(0, livegen.Text(livegen.On(lv, "ModeTo", livegen.Method[func(bennu.Ctx, int)](/*line cond_edge.templ:43:25*/c.ModeTo/*line cond_edge_live.go:71:168*/))))
 		branch_qd12.Set(1, livegen.Text(livegen.Arg[int](/*line cond_edge.templ:43:38*/n/*line cond_edge_live.go:72:116*/)))
 		branch_qd12.Set(2, livegen.Text(/*line cond_edge.templ:43:45*/strconv.Itoa(n)/*line cond_edge_live.go:73:113*/))
 		t_qd1.Set(16, branch_qd12)
@@ -77,7 +77,7 @@ func condEdgePageTree(lv bennu.Ctx, c *condEdge) (*livegen.Tree, error) {
 		switch/*line cond_edge.templ:45:12*/v := any(n).(type)/*line cond_edge_live.go:77:89*/{
 		case/*line cond_edge.templ:46:11*/int/*line cond_edge_live.go:78:72*/:
 			branch_qd14 := livegen.New(condEdgePageTreeStatics[11])
-			branch_qd14.Set(0, livegen.Text(livegen.On(lv, "condEdge:ModeTo", livegen.Method[func(bennu.Ctx, int)](/*line cond_edge.templ:47:27*/c.ModeTo/*line cond_edge_live.go:80:178*/))))
+			branch_qd14.Set(0, livegen.Text(livegen.On(lv, "ModeTo", livegen.Method[func(bennu.Ctx, int)](/*line cond_edge.templ:47:27*/c.ModeTo/*line cond_edge_live.go:80:169*/))))
 			branch_qd14.Set(1, livegen.Text(livegen.Arg[int](/*line cond_edge.templ:47:37*/v/*line cond_edge_live.go:81:117*/)))
 			branch_qd14.Set(2, livegen.Text(/*line cond_edge.templ:47:47*/strconv.Itoa(v)/*line cond_edge_live.go:82:114*/))
 			branch_qd13.Set(0, branch_qd14)
@@ -290,7 +290,7 @@ func condEdgePageTree(lv bennu.Ctx, c *condEdge) (*livegen.Tree, error) {
 			switch/*line cond_edge.templ:144:14*/c.Mode/*line cond_edge_live.go:290:80*/{
 			case/*line cond_edge.templ:145:13*/0/*line cond_edge_live.go:291:73*/:
 				branch_qd75 := livegen.New(condEdgePageTreeStatics[58])
-				child_qd76, err_qd77 := rowCounterTree(/*line cond_edge.templ:146:21*/lv.WithID(livegen.RowID("Items", _key112_7)).WithID("Counter"), &it.Counter/*line cond_edge_live.go:293:184*/)
+				child_qd76, err_qd77 := rowCounterTree(/*line cond_edge.templ:146:21*/lv.WithField("Items").WithKey(_key112_7).WithField("Counter"), &it.Counter/*line cond_edge_live.go:293:183*/)
 				if err_qd77 != nil {
 					return nil, err_qd77
 				}
@@ -298,7 +298,7 @@ func condEdgePageTree(lv bennu.Ctx, c *condEdge) (*livegen.Tree, error) {
 				branch_qd74.Set(0, branch_qd75)
 			case/*line cond_edge.templ:147:13*/1/*line cond_edge_live.go:299:73*/:
 				branch_qd78 := livegen.New(condEdgePageTreeStatics[59])
-				child_qd79, err_qd80 := rowCounterTree(/*line cond_edge.templ:148:26*/lv.WithID(livegen.RowID("Items", _key112_7)).WithID("Counter"), &it.Counter/*line cond_edge_live.go:301:184*/)
+				child_qd79, err_qd80 := rowCounterTree(/*line cond_edge.templ:148:26*/lv.WithField("Items").WithKey(_key112_7).WithField("Counter"), &it.Counter/*line cond_edge_live.go:301:183*/)
 				if err_qd80 != nil {
 					return nil, err_qd80
 				}
@@ -393,19 +393,19 @@ var condEdgePageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (c *condEdge) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"condEdge:Clear": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Clear": func(lv bennu.Ctx, _ livegen.Event) error {
 			c.Clear(lv)
 			return nil
 		},
-		"condEdge:HideRows": func(lv bennu.Ctx, _ livegen.Event) error {
+		"HideRows": func(lv bennu.Ctx, _ livegen.Event) error {
 			c.HideRows(lv)
 			return nil
 		},
-		"condEdge:Inc": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Inc": func(lv bennu.Ctx, _ livegen.Event) error {
 			c.Inc(lv)
 			return nil
 		},
-		"condEdge:ModeTo": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"ModeTo": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			mode_qd2, err_qd3 := livegen.Param[int](e_qd1, "mode")
 			if err_qd3 != nil {
 				return err_qd3
@@ -413,19 +413,19 @@ func (c *condEdge) DispatchTable() livegen.DispatchTable {
 			c.ModeTo(lv, mode_qd2)
 			return nil
 		},
-		"condEdge:Refill": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Refill": func(lv bennu.Ctx, _ livegen.Event) error {
 			c.Refill(lv)
 			return nil
 		},
-		"condEdge:Reverse": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Reverse": func(lv bennu.Ctx, _ livegen.Event) error {
 			c.Reverse(lv)
 			return nil
 		},
-		"condEdge:ShowRowsAgain": func(lv bennu.Ctx, _ livegen.Event) error {
+		"ShowRowsAgain": func(lv bennu.Ctx, _ livegen.Event) error {
 			c.ShowRowsAgain(lv)
 			return nil
 		},
-		"condEdge:ShowRowsReset": func(lv bennu.Ctx, _ livegen.Event) error {
+		"ShowRowsReset": func(lv bennu.Ctx, _ livegen.Event) error {
 			c.ShowRowsReset(lv)
 			return nil
 		},

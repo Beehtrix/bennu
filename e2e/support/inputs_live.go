@@ -17,13 +17,13 @@ var _ = bennu_inputs
 func inputEventsPageTree(lv bennu.Ctx, s *inputEvents) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(inputEventsPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line inputs.templ:12:24*/livegen.For(lv.WithID("Note"), &s.Note, _form.Sync)/*line inputs_live.go:20:136*/))
+	t_qd1.Set(0, livegen.Text(/*line inputs.templ:12:24*/livegen.For(lv, &s.Note, _form.Sync)/*line inputs_live.go:20:121*/))
 	t_qd1.Set(1, livegen.Text(/*line inputs.templ:13:30*/s.Note.Text("body")/*line inputs_live.go:21:104*/))
-	t_qd1.Set(2, livegen.Text(livegen.On(lv, "inputEvents:Touched", livegen.Method[func(bennu.Ctx)](/*line inputs.templ:13:55*/s.Touched/*line inputs_live.go:22:164*/))))
+	t_qd1.Set(2, livegen.Text(livegen.On(lv, "Touched", livegen.Method[func(bennu.Ctx)](/*line inputs.templ:13:55*/s.Touched/*line inputs_live.go:22:152*/))))
 	t_qd1.Set(3, livegen.Text(/*line inputs.templ:15:18*/strconv.Itoa(s.Blurs)/*line inputs_live.go:23:106*/))
 	t_qd1.Set(4, livegen.Text(/*line inputs.templ:16:22*/s.Note.Body/*line inputs_live.go:24:95*/))
-	t_qd1.Set(5, livegen.Text(/*line inputs.templ:17:25*/livegen.For(lv.WithID("Title"), &s.Title, _form.Sync)/*line inputs_live.go:25:138*/))
-	t_qd1.Set(6, livegen.Text(livegen.On(lv.WithID("Title"), "inputEvents:Changed", livegen.Method[func(bennu.Ctx)](/*line inputs.templ:17:48*/s.Changed/*line inputs_live.go:26:180*/))))
+	t_qd1.Set(5, livegen.Text(/*line inputs.templ:17:25*/livegen.For(lv, &s.Title, _form.Sync)/*line inputs_live.go:25:122*/))
+	t_qd1.Set(6, livegen.Text(livegen.On(lv, "Changed?for=Title", livegen.Method[func(bennu.Ctx)](/*line inputs.templ:17:48*/s.Changed/*line inputs_live.go:26:162*/))))
 	t_qd1.Set(7, livegen.Text(/*line inputs.templ:18:30*/s.Title.Text("body")/*line inputs_live.go:27:105*/))
 	t_qd1.Set(8, livegen.Text(/*line inputs.templ:20:20*/strconv.Itoa(s.Changes)/*line inputs_live.go:28:108*/))
 	t_qd1.Set(9, livegen.Text(/*line inputs.templ:21:23*/s.Title.Body/*line inputs_live.go:29:96*/))
@@ -40,7 +40,7 @@ var inputEventsPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (s *inputEvents) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"Title/inputEvents:Changed": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Changed?for=Title": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&s.Title, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -51,7 +51,7 @@ func (s *inputEvents) DispatchTable() livegen.DispatchTable {
 				s.Changed(lv)
 			})
 		},
-		"inputEvents:Touched": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Touched": func(lv bennu.Ctx, _ livegen.Event) error {
 			s.Touched(lv)
 			return nil
 		},

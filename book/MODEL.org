@@ -706,13 +706,13 @@ func TestUsersMatchTheModel(t *testing.T) {
 			"add": func(rt *rapid.T) {
 				name := rapid.StringMatching(`[a-z]{1,8}`).Draw(rt, "name")
 				o.add(name)
-				c.apply(t, d.submit("NewUser/users:Add", "name="+name), false)
+				c.apply(t, d.submit("Add?for=NewUser", "name="+name), false)
 			},
 			"addAt": func(rt *rapid.T) {
 				name := rapid.StringMatching(`[a-z]{1,8}`).Draw(rt, "name")
 				at := rapid.IntRange(-3, 7).Draw(rt, "at")
 				o.addAt(name, at)
-				c.apply(t, d.click("users:AddAt", map[string]string{"name": name, "at": strconv.Itoa(at)}), false)
+				c.apply(t, d.click("AddAt", map[string]string{"name": name, "at": strconv.Itoa(at)}), false)
 			},
 			"toggle": func(rt *rapid.T) {
 				if len(o.dir) == 0 {
@@ -720,7 +720,7 @@ func TestUsersMatchTheModel(t *testing.T) {
 				}
 				id := rapid.SampledFrom(o.ids()).Draw(rt, "id")
 				o.toggle(id)
-				c.apply(t, d.click("users:Toggle", map[string]string{"id": strconv.Itoa(id)}), false)
+				c.apply(t, d.click("Toggle", map[string]string{"id": strconv.Itoa(id)}), false)
 			},
 			"remove": func(rt *rapid.T) {
 				if len(o.dir) == 0 {
@@ -728,11 +728,11 @@ func TestUsersMatchTheModel(t *testing.T) {
 				}
 				id := rapid.SampledFrom(o.ids()).Draw(rt, "id")
 				o.remove(id)
-				c.apply(t, d.click("users:Remove", map[string]string{"id": strconv.Itoa(id)}), false)
+				c.apply(t, d.click("Remove", map[string]string{"id": strconv.Itoa(id)}), false)
 			},
 			"reload": func(rt *rapid.T) {
 				o.reload()
-				c.apply(t, d.click("users:Reload", map[string]string{}), false)
+				c.apply(t, d.click("Reload", map[string]string{}), false)
 			},
 			"run": func(rt *rapid.T) {
 				script := rapid.SliceOfN(rapid.Custom(func(rt *rapid.T) op {
@@ -747,7 +747,7 @@ func TestUsersMatchTheModel(t *testing.T) {
 				}
 				o.run(script)
 				ops := url.Values{"ops": {strings.Join(texts, " ")}}
-				c.apply(t, d.submit("Script/users:Run", ops.Encode()), false)
+				c.apply(t, d.submit("Run?for=Script", ops.Encode()), false)
 			},
 			"reconnect": func(rt *rapid.T) {
 				o.showAll()

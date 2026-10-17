@@ -67,21 +67,15 @@
   rejects: |-
     not supported yet
 - name: |-
-    an id with a slash
+    one path for two states
   template: |-
-    templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("a/b"), &b.Left)</div> }
+    templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left"), &b.Right)</div><div>@child(lv, &b.Left)</div> }
   rejects: |-
-    slash
-- name: |-
-    the same id twice
-  template: |-
-    templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Left"), &b.Right)</div> }
-  rejects: |-
-    used twice
+    names another state
 - name: |-
     one id, two states in two templates
   template: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Left)</div> } templ q(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Right)</div> }
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("X"), &b.Left)</div> } templ q(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("X"), &b.Right)</div> }
   rejects: |-
     names another state
 - name: |-
@@ -129,3 +123,33 @@
     }
   rejects: |-
     a return stops templ's render early
+- name: |-
+    a method's result as the state
+  template: |-
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }
+  rejects: |-
+    is not a field path
+- name: |-
+    two method results of one type
+  template: |-
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.Cell())</div><div>@child(lv, b.Other())</div> }
+  rejects: |-
+    is not a field path
+- name: |-
+    a state from a function call
+  template: |-
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, pick(b))</div> }
+  rejects: |-
+    is not a field path
+- name: |-
+    a state from a code block
+  template: |-
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { {{ l := &b.Left }} <div>@child(lv, l)</div> }
+  rejects: |-
+    is not a field path
+- name: |-
+    a state from another parameter
+  template: |-
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }
+  rejects: |-
+    is not a field path

@@ -114,3 +114,175 @@
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Inc) }>x</b> }
   expectedError: |-
     On belongs to generated code, so write phx-click={ c.Inc }
+- name: |-
+    a method's result as a component's state
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }
+  expectedError: |-
+    b.Cell() is not a field path from b
+- name: |-
+    a field of a method's result as a component's state
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Box().Inner)</div> }
+  expectedError: |-
+    &b.Box().Inner is not a field path from b
+- name: |-
+    a slice element as a component's state
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Items[0])</div> }
+  expectedError: |-
+    &b.Items[0] is not a field path from b
+- name: |-
+    a map element as a component's state
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.M["k"])</div> }
+  expectedError: |-
+    b.M["k"] is not a field path from b
+- name: |-
+    a function's result as a component's state
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B) { <div>@child(lv, pick(b))</div> }
+  expectedError: |-
+    pick(b) is not a field path from b
+- name: |-
+    a composite literal as a component's state
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &C{})</div> }
+  expectedError: |-
+    &C{} is not a field path from b
+- name: |-
+    another parameter as a component's state
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }
+  expectedError: |-
+    extra is not a field path from b
+- name: |-
+    a code block's variable as a component's state
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B) { {{ l := &b.Left }} <div>@child(lv, l)</div> }
+  expectedError: |-
+    l is not a field path from b
+- name: |-
+    a code block's variable as a row component's state
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		{{ c := it }}
+    		<li key={ it.ID }>@child(lv, c)</li>
+    	}
+    }
+  expectedError: |-
+    c is not a field path from b or from a loop's element
+- name: |-
+    a method's result on a row's element
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID }>@child(lv, it.Cell())</li>
+    	}
+    }
+  expectedError: |-
+    it.Cell() is not a field path from b or from a loop's element
+- name: |-
+    a position in a row's element
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID }>@child(lv, &it.Tags[0])</li>
+    	}
+    }
+  expectedError: |-
+    &it.Tags[0] is not a field path from b or from a loop's element
+- name: |-
+    a function's result in a row
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID }>@child(lv, pick(it))</li>
+    	}
+    }
+  expectedError: |-
+    pick(it) is not a field path from b or from a loop's element
+- name: |-
+    a component in the rows of another parameter
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B, xs []*C) {
+    	for _, it := range xs {
+    		<li key={ it.ID }>@child(lv, it)</li>
+    	}
+    }
+  expectedError: |-
+    xs is not a field path from b
+- name: |-
+    a component in the rows of a function's result
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range pick(b) {
+    		<li key={ it.ID }>@child(lv, it)</li>
+    	}
+    }
+  expectedError: |-
+    pick(b) is not a field path from b
+- name: |-
+    two loops over one collection with two keys
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID }>@cell(lv, it)</li>
+    	}
+    	for _, it := range b.Items {
+    		<li key={ it.Name }>@cell(lv, it)</li>
+    	}
+    }
+  expectedError: |-
+    the key it.Name differs from it.ID
+- name: |-
+    an index key over a sliced range
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for i, it := range b.Items[1:] {
+    		<li key={ i }>@cell(lv, it)</li>
+    	}
+    }
+  expectedError: |-
+    counts positions in b.Items[1:]
+- name: |-
+    a written id on a state without a path
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("x"), pick(b))</div> }
+  expectedError: |-
+    pick(b) is not a field path from b

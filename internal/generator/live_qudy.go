@@ -41,14 +41,7 @@ func (g *liveGenerator) generateHeader(packageClause string, imports []gosrc.Imp
 //	  lv.Target(b)                              lv and state.Name, for a template with a state
 //	  t_qd1 := livegen.New(boardPageTreeStatics[0])
 //	  ^^^^^             ^^^^^^^^^^^^^^^^^^^^^^^  local, then g.statics.ref(t.statics)
-func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
-	slots, err := typedArgSlots(t, g.lp.pkg, g.lp.structs)
-	if err != nil {
-		return err
-	}
-	if err := checkLoops(t, g.lp.pkg); err != nil {
-		return err
-	}
+func (g *liveGenerator) generateTreeFunc(t liveTempl) {
 	defer qudyScope()()
 	local := qudyGensym("t")
 	name := renderTreeFuncName(t.Name)
@@ -60,16 +53,15 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 		//`	~{lv}.Target(~{state.Name})
 	}
 	//`	~local := livegen.New(~statics)
-	for i, s := range slots {
+	for i, s := range t.slots {
 		g.writeCodeBlocks(t.codes, i)
 		s.set(g, local, i)
 	}
-	g.writeCodeBlocks(t.codes, len(slots))
+	g.writeCodeBlocks(t.codes, len(t.slots))
 	//`	return ~local, nil
 	//`}
 	//`
 	g.writeStatics()
-	return nil
 }
 
 // writeStatics writes the shared statics variable after the tree function.
@@ -117,7 +109,7 @@ func (g *liveGenerator) generateDispatchTable(tbl dispatchTable, bennu string) {
 
 // generateDispatchEntry writes a table entry that calls the handler on recv.
 //
-//	"item:Add": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+//	"Add": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 //	 ^^^^^^^^                     ^^^^^
 //	 h.key                        the event, named once a parameter reads it
 //		n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")     one per value parameter

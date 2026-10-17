@@ -13,7 +13,7 @@ import (
 // about the live page's process, in addition to the state struct.
 type Ctx = livectx.Ctx
 
-// ComponentID is a component's id, the path WithID builds and Ctx.ID returns.
+// ComponentID is a component's id: the value of Ctx.ID.
 type ComponentID = livectx.ID
 
 // NewCtx creates a context for a dead render or a connected process.

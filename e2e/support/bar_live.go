@@ -24,7 +24,7 @@ func barPageTree(lv bennu.Ctx, b *bar) (*livegen.Tree, error) {
 		return nil, err_qd5
 	}
 	t_qd1.Set(3, livegen.Text(style_qd4))
-	t_qd1.Set(4, livegen.Text(livegen.On(lv, "bar:Grow", livegen.Method[func(bennu.Ctx)](/*line bar.templ:19:23*/b.Grow/*line bar_live.go:27:144*/))))
+	t_qd1.Set(4, livegen.Text(livegen.On(lv, "Grow", livegen.Method[func(bennu.Ctx)](/*line bar.templ:19:23*/b.Grow/*line bar_live.go:27:140*/))))
 	return t_qd1, nil
 }
 
@@ -38,7 +38,7 @@ var barPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (b *bar) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"bar:Grow": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Grow": func(lv bennu.Ctx, _ livegen.Event) error {
 			b.Grow(lv)
 			return nil
 		},

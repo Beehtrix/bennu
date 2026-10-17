@@ -5,6 +5,6 @@
   template: |-
     templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Imported.Validate }></form> }
   want: |-
-    form.Decode(&s.Imported, e_qd1)
+    form.Decode(i, e_qd1)
   rejects: |-
 

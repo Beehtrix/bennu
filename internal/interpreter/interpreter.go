@@ -188,8 +188,11 @@ func (s *Interpreter) handle(during string, m event.Event, handler func(state an
 // render clears targets, calls v.Render and prefixes its errors with "render:".
 // It rejects a nil tree with an error naming the state's type before any tree visitor dereferences it.
 func render(v View, lv livectx.Ctx, state any) (*tree.Tree, error) {
-	livectx.ResetTargets(lv)
+	livectx.ResetRender(lv)
 	t, err := v.Render(lv, state)
+	if err == nil {
+		err = livectx.RenderError(lv)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("render: %w", err)
 	}

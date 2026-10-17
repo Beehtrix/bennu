@@ -13,3 +13,13 @@ templ child(lv bennu.Ctx, c *C) {
 templ p(lv bennu.Ctx, s *S) {
 	<div>@child(lv, &s.Left)</div>
 }
+
+templ grid(lv bennu.Ctx, s *S) {
+	for _, r := range s.Rows[1:] {
+		<div key={ r.ID }>
+			for _, c := range s.Items {
+				<b key={ c.ID } phx-click={ c.Inc }>x</b>
+			}
+		</div>
+	}
+}

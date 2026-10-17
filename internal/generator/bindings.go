@@ -14,14 +14,13 @@ import (
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/read"
 	"github.com/bilus/bennu/internal/templsrc"
-	"github.com/bilus/bennu/livegen"
 )
 
 // handlerBinding is an event's binding to a handler method.
 type handlerBinding struct {
 	template         string // the binding's template, such as cell
-	key              string // the table's key, the receiver's type and the method, such as cell:Inc
-	typ              string // the receiver's base type name
+	key              string // the table's key, the method and its parameters, such as Inc
+	typ              string // the type that declares the method
 	method           string // the method's name
 	field            string
 	sig              gosrc.Signature
@@ -55,9 +54,9 @@ func (h handlerBinding) formPtr(recv string) string {
 
 // event returns the binding's event name, without a component id.
 //
-//	"profile:Changed": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
-//	 ^^^^^^^ ^^^^^^^
-//	 type    method   the receiver's type, not the field's name Profile
+//	"Changed": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+//	 ^^^^^^^
+//	 method   the key holds no type, since a table holds one type's methods
 func (h handlerBinding) event() string { return h.key }
 
 // handlerBindings lists the handlers of the template's element with their signatures and fills.
@@ -72,25 +71,18 @@ func (at sourceElement) handlerBindings(template, bennuName string, state gosrc.
 			return nil, err
 		}
 		sig, found := typ.Method(ref.method)
-		key, err := ref.entryKey(base)
-		if err != nil {
-			return nil, fmt.Errorf("phx-%s={ %s }: %w", ref.event, ref, err)
-		}
 		passLv := !found || templsrc.LeadsWithCtx(sig.Params)
-		callKey, err := livegen.EntryKey(base, ref.method)
-		if err != nil {
-			return nil, fmt.Errorf("phx-%s={ %s }: %w", ref.event, ref, err)
+		form := ""
+		if ref.target != nil {
+			form = ref.target.field
 		}
-		ref.call.complete(callKey, witnessSig(bennuName, sig, found, passLv))
+		ref.call.complete(witnessSig(bennuName, sig, found, passLv))
+		key := ref.call.key
 		if ref.recorded {
 			list = append(list, newRecordedHandlerBinding(template, key, base, ref.method, sig, passLv, ref.recordedFill()))
 			continue
 		}
-		fill := ""
-		if ref.target != nil {
-			fill = ref.target.field
-		}
-		list = append(list, newHandlerBinding(template, key, base, ref.method, ref.field, sig, passLv, fill))
+		list = append(list, newHandlerBinding(template, key, base, ref.method, ref.field, sig, passLv, form))
 	}
 	return list, nil
 }
@@ -115,21 +107,6 @@ func witnessSig(bennuName string, sig gosrc.Signature, found, passLv bool) strin
 	return "func(" + strings.Join(types, ", ") + ")"
 }
 
-// entryKey is the handler's table key: the WithID segments, then the receiver's type and the method.
-func (r handlerRef) entryKey(base string) (string, error) {
-	key, err := livegen.EntryKey(base, r.method)
-	if err != nil {
-		return "", err
-	}
-	for i := len(r.ids) - 1; i >= 0; i-- {
-		if _, err := livegen.NewComponentID(r.ids[i]); err != nil {
-			return "", err
-		}
-		key = r.ids[i] + "/" + key
-	}
-	return key, nil
-}
-
 // recordedFill is the form a recorded receiver's entry decodes: the receiver itself, a field of it, or none.
 func (r handlerRef) recordedFill() string {
 	switch {
@@ -138,7 +115,7 @@ func (r handlerRef) recordedFill() string {
 	case r.target.field == r.field:
 		return fillReceiver
 	}
-	return r.target.field // decodeTargetFor allows only the receiver's own form or one on a method of the receiver
+	return r.target.field // the sugar allows only the receiver's own form or one on a method of the receiver
 }
 
 // collectHandlerBindings lists the template's handlers, each once,
@@ -164,14 +141,8 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package, structs formstruct.S
 				table = h.typ + " " + table // a recorded receiver's entry goes into its type's table
 			}
 			prev, ok := seen[table]
-			if ok && prev.field != h.field {
-				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s give one event name, so call one field's method from a method of the state", state.Name, prev.field, state.Name, h.field, h.typ)
-			}
-			if ok && prev.fill != h.fill && prev.fill != "" && h.fill != "" {
-				return nil, fmt.Errorf("%s is bound on two forms, %s and %s, so bind another method on one of them", h.event(), prev.fill, h.fill)
-			}
-			if ok && prev.fill != h.fill {
-				return nil, fmt.Errorf("%s is bound on a form and on another element, so bind another method on the other element", h.event())
+			if ok && (prev.field != h.field || prev.fill != h.fill) {
+				return nil, fmt.Errorf("%s: internal error: two handlers under one key differ in their field or form", h.event())
 			}
 			if ok {
 				continue
@@ -301,7 +272,7 @@ func (at sourceElement) bindValues(state gosrc.Param, pkg gosrc.Package, structs
 		list = append(list, bound...)
 	}
 	for _, c := range at.conds {
-		for _, branch := range c {
+		for _, branch := range []sourceElement{c.thenBranch, c.elseBranch} {
 			bound, taken, err := branch.bindValues(state, pkg, structs, values)
 			if err != nil {
 				return nil, nil, err
@@ -340,7 +311,7 @@ func collectValueBindings(t liveTempl, pkg gosrc.Package, structs formstruct.Str
 	return list, nil
 }
 
-// receiverType returns the handler method's receiver base type name and the type's declarations.
+// receiverType returns the name of the type that declares the method, and its declarations.
 func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package, structs formstruct.Structs) (string, gosrc.Type, error) {
 	if !r.recorded && r.receiver != state.Name {
 		return "", gosrc.Type{}, fmt.Errorf("phx-%s={ %s }: want a method of %s, the state parameter", r.event, r, state.Name)

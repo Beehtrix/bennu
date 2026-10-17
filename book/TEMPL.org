@@ -54,7 +54,7 @@ A handler can be a method of the template's state,
 =phx-click={ c.Inc }=, or of another receiver: a state field,
 =r.Stats.Hit=, a loop element, =it.Bump= or =it.Add(2)=, or an element's
 field, =it.Owner.Promote=. The render records the receiver under an id
-such as =Stats=, =Items[3]= or =Items[3]/Owner=. The event includes that
+such as =Stats=, =Items[3]= or =Items[3].Owner=. The event includes that
 id, so dispatch finds the receiver without evaluating the expression
 again. The receiver's type must belong to the package so the bennu CLI can
 write its dispatch table. A loop with a handler on its element must
@@ -62,7 +62,7 @@ range over pointers, such as =[]*Item=, because a value element is a
 copy. Its collection must be a field rather than a method's result so
 the sugar can determine the element's type. A stream row cannot have a
 handler on its element because the server keeps no state for the row.
-Form fields keep their entries in the page's table.
+A form field's handler gets its entry in the form type's table.
 
 A handler attribute contains only the method, as in =phx-click={ r.Stats.Hit }=. The bennu CLI generates the call that converts the method into an event name; it rejects that call if it appears in the template itself.
 
@@ -85,21 +85,7 @@ client matches such nodes by their DOM ids.
 
 ** A component in a row gets its id from the key
 
-templ calls a component in a =for= body like any other component.
-Bennu gives it an id from the loop's collection and the row's key,
-=Items[3]=, followed by any field path after the element. For
-=@counter(lv, &it.Counter)=, the id is =Items[3]/Counter=. The render
-records the component under this id so an event can find its state.
-Write =lv= alone in the call, since the row determines the id. A second loop
-over the same collection gets the name =Items~2=. The state argument
-must start at the state or a loop variable. The range expression must
-start at the state, as a field or a method returning the rows, rather
-than another parameter, a code block's variable or
-=slices.Sorted(maps.Keys(b.M))=. The key may use only the loop variables
-and the state. A click for a row absent from the last render is a no-op.
-Load the rows into a state field in =mount= or a handler rather than
-ranging over a query: the range runs on every render, but does not run
-again to dispatch an event.
+templ treats a component call in a =for= body like any other component call. When the argument is the loop's element or one of its fields, the component's id combines the loop's collection and the row's key, =Items[3]=, followed by any field path after the element. Thus =@counter(lv, &it.Counter)= has the id =Items[3].Counter=. A call on a field of the state uses the state's own path: =@total(lv, &b.Total)= has the id =Total= in every row. The render records each component under its id so that an event can find its state. Write only =lv= in the call, because the row determines the id. If a second loop over the same collection contains a component or handler in its rows, it must use the same key, giving its rows the same names. An index key over a slice of the collection, as in =range b.Items[1:]=, counts positions within the slice and is therefore rejected by Bennu. The state argument must be a field path from the state or a loop's element. When rows contain a component on their element, the range must follow a path from the state or an outer loop's element, through fields or a method that returns the rows. It cannot use another parameter, a code block's variable or =slices.Sorted(maps.Keys(b.M))=. A click for a row missing from the last render does nothing. Load rows into a state field in =mount= or a handler instead of ranging over a query: the range runs on every render, but dispatching an event does not run it again.
 
 ** A stream's rows carry ids
 

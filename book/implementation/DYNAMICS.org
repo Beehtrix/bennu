@@ -9,9 +9,9 @@ The server uses the name to find the handler on the page state.
 
 ** From a method to an attribute
 
-A template binds a handler by naming its method, as in =phx-click={ c.Inc }=, or calling it with values, as in =c.Set(345)=. The sugar transform turns =c.Inc= into =livegen.On(lv, c.Inc)= and =c.Set(345)= into =livegen.On(lv, c.Set)= with the attribute =phx-value-n={ 345 }= (see [[file:TRANSFORMS.org::#sugar][=lv=, written once]]). Before writing any file, the bennu CLI finds the method in the package, builds its =event.Method=, and inserts the method's key into the call: =livegen.On(lv, "counter:Inc", c.Inc)=. This key joins the method's receiver base type and method name with a colon. At run time, =livegen.On= prefixes the key with =lv='s id according to =Method.String()=, without reading the method value. =livegen.For= uses the same rule to build a form field's identity (see the forms chapter). The rule belongs to package =event= (see [[#event-name-value][The event name as a value]]).
+A template binds a handler either by naming a method, as in =phx-click={ c.Inc }=, or by calling it with values, as in =c.Set(345)=. The sugar transform rewrites =c.Inc= as =livegen.On(lv, "Inc", c.Inc)= and =c.Set(345)= as =livegen.On(lv, "Set", c.Set)= with the attribute =phx-value-n={ 345 }= (see [[file:TRANSFORMS.org::#sugar][=lv=, written once]]). It computes each key with =livegen.EntryKey=. This key consists of the method's name followed by any parameters after a question mark. At run time, =livegen.On= calls =event.Name=, just as =Method.String()= does, to prefix the key with =lv='s id and a colon. On the page, it returns the key alone. Neither case requires reading the method value. =livegen.For= returns only the id of =lv= (see the forms chapter). Package =event= defines the naming rule (see [[#event-name-value][The event name as a value]]).
 
-Keeping the method value in the call lets the compiler report a misspelled method. In the tree function, the bennu CLI wraps that value in =livegen.Method= with the signature used by the dispatch entry, just as =livegen.Arg= wraps a =phx-value= expression: =livegen.On(lv, "counter:Set", livegen.Method[func(bennu.Ctx, int)](c.Set))=. A signature mismatch therefore produces a compile error at the method's line and column in the template. Calls to =livegen.On= belong only in generated code. When a template contains an =On= call, the transform rejects it and reports the attribute to use instead, such as =phx-click={ c.Inc }=.
+Keeping the method value in the call lets the compiler report a misspelled method. In the tree function, the bennu CLI wraps that value in =livegen.Method= with the signature used by the dispatch entry, just as =livegen.Arg= wraps a =phx-value= expression: =livegen.On(lv, "Set", livegen.Method[func(bennu.Ctx, int)](c.Set))=. A signature mismatch therefore produces a compile error at the method's line and column in the template. Calls to =livegen.On= belong only in generated code. When a template contains an =On= call, the transform rejects it and reports the attribute to use instead, such as =phx-click={ c.Inc }=.
 
 #+name: livegen-event-imports
 #+begin_src go :tangle no :exports none
@@ -46,7 +46,7 @@ func On(lv livectx.Ctx, key string, method any) string {
 func Method[F any](f F) F { return f }
 #+end_src
 
-=livegen.For= builds a form field's identity. The sugar transform writes
+=livegen.For= returns the id of =lv= for a form. The sugar transform writes
 the call into the =for= attribute of every form bound to a form field
 (see [[file:TRANSFORMS.org::#form-sugar][A form's field, written once]]). Only generated code calls it, so it
 lives in =livegen= beside other such functions, and its package keeps it
@@ -61,9 +61,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"strings"
 
-	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/livectx"
 )
 #+end_src
@@ -71,17 +69,12 @@ import (
 #+name: livegen-for
 #+caption: livegen/form.go
 #+begin_src go :tangle no
-// For syncs the form at v, then returns its identity for the for attribute.
+// For syncs the form at v, then returns lv's id for the for attribute.
 func For[T, S any](lv livectx.Ctx, v *T, sync func(S) error) string {
 	if err := syncForm(v, sync); err != nil {
 		lv.Warn("livegen.For cannot sync the form", "err", err)
 	}
-	name, _, _ := strings.Cut(reflect.TypeFor[T]().Name(), "[") // drops a generic type's arguments
-	base, err := event.NewBaseType(name)
-	if err != nil {
-		return lv.ID().String() // an unnamed type adds no name
-	}
-	return event.NewReceiver(lv.ID(), base).String()
+	return lv.ID().String()
 }
 
 // syncForm calls sync with v and returns its error.
@@ -108,11 +101,11 @@ form imports the package, so an app without forms links neither the
 form package nor its validator.
 
 If the sync fails, =v= has the wrong type for it, or =sync= is nil,
-=For= logs a warning through =lv= and still returns the identity.
+=For= logs a warning through =lv= and still returns the id of =lv=.
 A sync fails only for a struct the form package cannot read, which the
 bennu CLI rejects before rendering.
 
-DRAFT: =For= names any type without failing. A generic type's name drops its type arguments, as a method's receiver does, so =box[int]= gives =box=. An unnamed struct type adds no name, so =For= returns the id of =lv= alone. The bennu CLI rejects both kinds of form field, so a generated template meets neither.
+For any form type, =For= returns the id of =lv=, which is empty on the page. Because it names no type, generic and unnamed form types require no special case, although the bennu CLI rejects form fields of both kinds.
 
 #+name: source-live-for-test-go
 #+begin_src go :tangle no :exports none
@@ -183,7 +176,7 @@ nil sync. It reads the warnings from the default =slog= logger.
 #+name: TestForWarnsWhenItCannotSync
 #+caption: livegen/form_test.go
 #+begin_src go :tangle no
-// TestForWarnsWhenItCannotSync checks that For warns on each failed sync and still names the form.
+// TestForWarnsWhenItCannotSync checks that For warns on each failed sync and still gives lv's id.
 func TestForWarnsWhenItCannotSync(t *testing.T) {
 	var logs bytes.Buffer
 	defaultLogger := slog.Default()
@@ -198,7 +191,7 @@ func TestForWarnsWhenItCannotSync(t *testing.T) {
 		livegen.For(lv, &f, form.Sync),
 		livegen.For[person, form.Struct](lv, &p, nil),
 	}
-	if want := []string{"person", "profile", "person"}; !slices.Equal(names, want) {
+	if want := []string{"", "", ""}; !slices.Equal(names, want) {
 		t.Fatalf("For gave %q, want %q", names, want)
 	}
 	if n := strings.Count(logs.String(), "livegen.For cannot sync the form"); n != 3 {
@@ -231,39 +224,7 @@ func TestBennuImportsNoForm(t *testing.T) {
 }
 #+end_src
 
-#+name: TestForDropsTheTypeArguments
-#+caption: livegen/form_test.go
-#+begin_src go :tangle no
-// box is a form of a generic type.
-type box[T any] struct {
-	form.Form
-	Item T
-}
-
-// TestForDropsTheTypeArguments checks a form of a generic type.
-func TestForDropsTheTypeArguments(t *testing.T) {
-	lv := livectx.New(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
-	var b box[int]
-	if got := livegen.For(lv, &b, form.Sync); got != "box" {
-		t.Fatalf("For gave %q, want box", got)
-	}
-}
-#+end_src
-
-#+name: TestForGivesAnUnnamedTypeTheID
-#+caption: livegen/form_test.go
-#+begin_src go :tangle no
-// TestForGivesAnUnnamedTypeTheID checks a form of an unnamed struct type.
-func TestForGivesAnUnnamedTypeTheID(t *testing.T) {
-	lv := livectx.New(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
-	var anon struct{ form.Form }
-	if got := livegen.For(lv.WithID("form1"), &anon, form.Sync); got != "form1" {
-		t.Fatalf("For gave %q, want form1", got)
-	}
-}
-#+end_src
-
-#+name: TestOnNamesTheReceiverType
+#+name: TestOnNamesTheMethod
 #+caption: livegen/event_test.go
 #+begin_src go :tangle no
 // probe is a receiver with a handler method.
@@ -271,33 +232,32 @@ type probe struct{}
 
 func (p *probe) Inc(livectx.Ctx) {}
 
-// TestOnNamesTheReceiverType checks an event name holds the receiver type, method
-// and the id from lv.
-func TestOnNamesTheReceiverType(t *testing.T) {
+// TestOnNamesTheMethod checks an event name holds the method's key and the id from lv.
+func TestOnNamesTheMethod(t *testing.T) {
 	lv := livectx.New(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
 	p := &probe{}
-	if got := livegen.On(lv, "probe:Inc", p.Inc); got != "probe:Inc" {
-		t.Fatalf("On gave %q, want probe:Inc", got)
+	if got := livegen.On(lv, "Inc", p.Inc); got != "Inc" {
+		t.Fatalf("On gave %q, want Inc", got)
 	}
-	if got := livegen.On(lv.WithID("Left"), "probe:Inc", p.Inc); got != "Left/probe:Inc" {
-		t.Fatalf("On under an id gave %q, want Left/probe:Inc", got)
+	if got := livegen.On(lv.WithField("Left"), "Inc", p.Inc); got != "Left:Inc" {
+		t.Fatalf("On under an id gave %q, want Left:Inc", got)
 	}
 }
 #+end_src
 
-#+name: TestForNamesTheFieldType
+#+name: TestForGivesTheID
 #+caption: livegen/form_test.go
 #+begin_src go :tangle no
-// TestForNamesTheFieldType checks =For= names a field by its type.
-func TestForNamesTheFieldType(t *testing.T) {
+// TestForGivesTheID checks =For= gives lv's id, the page's empty one included.
+func TestForGivesTheID(t *testing.T) {
 	lv := livectx.New(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
 	var f profile
 	noSync := func(*profile) error { return nil }
-	if got := livegen.For(lv, &f, noSync); got != "profile" {
-		t.Fatalf("For gave %q, want profile", got)
+	if got := livegen.For(lv, &f, noSync); got != "" {
+		t.Fatalf("For gave %q on the page, want the empty id", got)
 	}
-	if got := livegen.For(lv.WithID("form1"), &f, noSync); got != "form1/profile" {
-		t.Fatalf("For under an id gave %q, want form1/profile", got)
+	if got := livegen.For(lv.WithField("form1"), &f, noSync); got != "form1" {
+		t.Fatalf("For under an id gave %q, want form1", got)
 	}
 }
 #+end_src
@@ -326,29 +286,13 @@ func URL[T ~string](s T) string {
 :CUSTOM_ID: event-name-value
 :END:
 
-An event name has three parts: the id of a component, the receiver base type of the
-handler, and the method. =Left/Profile:Validate= names the method =Validate= of
-the =Profile= inside the component =Left=. The =event= package holds the
-name as a value, so the code that writes a name and the code that reads one
-share a single format.
+An event name joins a component id to a method name with a colon and may add parameters after a question mark using URL query syntax. A handler on the page's own state has no id, leaving only the method name, as in =Inc=. The name =Left:Validate= refers to =Validate= on the state recorded under =Left=. When a form event decodes a form field, the =for= parameter names that field, as in =Box.Billing:Validate?for=Billing=. A dispatch table contains the methods of one type, whose method names Go requires to be unique. The key, consisting of the method name and its parameters, can therefore select the entry without naming a type. By representing names as values, the =event= package gives the code that writes and reads them a shared format.
 
-A =Receiver= identifies a value of one base type inside a component, such
-as =Left/Profile=. This is the value that =livegen.For= names. A =BaseType=
-names the receiver base type: in Go's specification, =T= for a method on
-=T= or =*T=. It excludes the package, pointer and type arguments, so
-=func (c *Counter[T]) Inc()= has the base type =Counter=. =NewBaseType=
-requires a Go identifier, which rules out pointers, package paths and type
-arguments. The base type belongs to the handler. For a handler on a form
-field, it is the field's type, not the component state's type, so it is
-not part of the =ID=. A =Method= pairs a receiver with a method name. Its
-=String= is the event name, and its =Key= omits the id and serves as the key
-in the receiver's own dispatch table.
+A method name passed to =NewMethod= must be an identifier or an empty name denoting no method. The zero =Method= has an empty name, and =TargetMethod= parses that name back into the zero =Method=. Under the id =Left=, a nameless method is written as =Left:=. Every =Method= can thus make a round trip through its name. The fields of =Method= are unexported, so code outside the package can obtain a =Method= only from =NewMethod=, =WithParam=, =TargetMethod= or the zero value. It cannot construct a method whose name contains a colon.
 
-=TargetMethod= reads a name back. It cuts the name at the colon, takes the last
-part before the colon as the base type, and passes the parts before that one
-to =NewID=. An id's segments and a method name go through =livectx.CheckPart=, which
-rejects an empty part, a slash and a colon, and the base type through
-=NewBaseType=.
+The sugar gives a form field its own recorded id by appending it to the component's id, as in =Box.Billing=. A =Method= contains a component id, a method name and parameters. =WithParam= returns a new =Method= with one parameter set; for an event that decodes a form field, the bennu CLI sets =for= to that field. =Key= writes the method name, followed, when parameters exist, by a question mark and their =url.Values.Encode= encoding. The encoding sorts parameters by key and escapes every key and value, so any key and value can pass unchanged through =TargetMethod=. =String= produces the full event name by prefixing the key with the id and a colon unless the id is empty. =Key= leaves out the id and selects the entry in the component's own dispatch table. Since an id in a hand-written name may contain a question mark, =TargetMethod= first splits at the first colon, then looks for the question mark after the method name.
+
+To parse an event name, =TargetMethod= first splits at the first colon, which no id can contain. The preceding text is the id, passed unchanged to =ParseID=. A name with no colon, or with nothing before the colon, such as =:Inc=, names a method of the page. =TargetMethod= next splits the remaining text at the first question mark. =NewMethod= validates the method name as an identifier or an empty name, and =url.ParseQuery= parses the parameters, rejecting malformed escapes such as =%zz=.
 
 #+name: component-method-imports
 #+begin_src go :tangle no :exports none
@@ -357,6 +301,8 @@ package event
 import (
 	"fmt"
 	"go/token"
+	"maps"
+	"net/url"
 	"strings"
 
 	"github.com/bilus/bennu/internal/livectx"
@@ -366,58 +312,49 @@ import (
 #+name: component-method
 #+caption: internal/event/method.go
 #+begin_src go :tangle no
-// BaseType names a receiver base type without its package, pointer or type arguments.
-type BaseType struct{ name string }
-
-// NewBaseType creates a base type from a Go identifier or returns an error.
-func NewBaseType(name string) (BaseType, error) {
-	if !token.IsIdentifier(name) {
-		return BaseType{}, fmt.Errorf("a receiver base type must be an identifier, not %q", name)
-	}
-	return BaseType{name: name}, nil
-}
-
-// String returns the unqualified base type name.
-func (b BaseType) String() string { return b.name }
-
-// Receiver identifies a value of a base type within a component.
-type Receiver struct {
-	ID       livectx.ID
-	BaseType BaseType
-}
-
-// NewReceiver pairs a component id with a receiver base type.
-func NewReceiver(id livectx.ID, base BaseType) Receiver {
-	return Receiver{ID: id, BaseType: base}
-}
-
-// String returns ID/BaseType, omitting the id and slash for the page itself.
-func (r Receiver) String() string {
-	return Name(r.ID, r.BaseType.String())
-}
-
-// Method is a handler method of a receiver, such as Left/Profile:Validate.
+// Method is a handler method of a component, such as Box.Billing:Validate?for=Billing.
 type Method struct {
-	Receiver
-	Name string
+	id     livectx.ID // the component's, empty for the page
+	name   string
+	params url.Values // nil without parameters
 }
 
-// NewMethod returns a receiver's method.
-func NewMethod(recv Receiver, name string) (Method, error) {
+// NewMethod returns a component's method, or none for "".
+func NewMethod(id livectx.ID, name string) (Method, error) {
+	if name == "" {
+		return Method{id: id}, nil
+	}
 	if err := livectx.CheckPart("a method name", name); err != nil {
 		return Method{}, err
 	}
-	return Method{Receiver: recv, Name: name}, nil
+	if !token.IsIdentifier(name) {
+		return Method{}, fmt.Errorf("a method name must be an identifier, not %q", name)
+	}
+	return Method{id: id, name: name}, nil
 }
 
-// Key returns the method's key in its receiver's own dispatch table.
+// WithParam returns the method with the parameter set to the value.
+func (m Method) WithParam(key, value string) Method {
+	params := maps.Clone(m.params)
+	if params == nil {
+		params = url.Values{}
+	}
+	params.Set(key, value)
+	m.params = params
+	return m
+}
+
+// Key returns the method's key in its component's dispatch table.
 func (m Method) Key() string {
-	return m.BaseType.String() + ":" + m.Name
+	if len(m.params) == 0 {
+		return m.name
+	}
+	return m.name + "?" + m.params.Encode()
 }
 
 // String returns the event name.
 func (m Method) String() string {
-	return Name(m.ID, m.Key())
+	return Name(m.id, m.Key())
 }
 
 // Name returns the event name of a table's key under the id, the key alone on the page.
@@ -425,27 +362,30 @@ func Name(id livectx.ID, key string) string {
 	if id.IsEmpty() {
 		return key
 	}
-	return id.String() + "/" + key
+	return id.String() + ":" + key
 }
 
 // TargetMethod returns the target method of an event name.
 func TargetMethod(name string) (Method, error) {
-	prefix, method, ok := strings.Cut(name, ":")
-	if !ok {
-		return Method{}, fmt.Errorf("event %q: want Type:Method", name)
+	text, rest, under := strings.Cut(name, ":") // no id holds a colon
+	if !under {
+		text, rest = "", name // a method of the page
 	}
-	parts := strings.Split(prefix, "/")
-	id, err := livectx.NewID(parts[:len(parts)-1]...)
+	id, err := livectx.ParseID(text)
 	if err != nil {
 		return Method{}, fmt.Errorf("event %q: %w", name, err)
 	}
-	base, err := NewBaseType(parts[len(parts)-1])
+	method, query, _ := strings.Cut(rest, "?")
+	m, err := NewMethod(id, method)
 	if err != nil {
 		return Method{}, fmt.Errorf("event %q: %w", name, err)
 	}
-	m, err := NewMethod(NewReceiver(id, base), method)
+	params, err := url.ParseQuery(query)
 	if err != nil {
 		return Method{}, fmt.Errorf("event %q: %w", name, err)
+	}
+	if len(params) > 0 {
+		m.params = params
 	}
 	return m, nil
 }
@@ -464,40 +404,40 @@ import (
 )
 #+end_src
 
-Each test case of =TestParseMethodReadsTheParts= parses an event name,
-compares its parts, and joins it again. Without the round trip, the code that
-writes a name and the code that reads one could drift apart.
+=TestParseMethodReadsTheParts= checks each event name by parsing it, comparing its key and joining the parts back together. Requiring the result to match the original verifies that the id, method name and parameters survive the round trip, preventing the name writer and reader from drifting apart. The last two cases exercise the zero method and a nameless method under an id.
 
 #+name: component-method-cases
 #+header: :tangle internal/event/testdata/testcases/methods.yaml
 #+caption: =TestParseMethodReadsTheParts=
-| description                  | name                          | expectedID   | expectedType | expectedName | expectedKey        |
-|------------------------------+-------------------------------+--------------+--------------+--------------+--------------------|
-| the page's own handler       | ~counter:Inc~                 |              | counter      | Inc          | ~counter:Inc~      |
-| a nested component's handler | ~Left/cell:Inc~               | ~Left~       | cell         | Inc          | ~cell:Inc~         |
-| two levels, on a form field  | ~Left/Inner/Profile:Validate~ | ~Left/Inner~ | Profile      | Validate     | ~Profile:Validate~ |
+| description                           | name                                       | expectedKey                    |
+|---------------------------------------+--------------------------------------------+--------------------------------|
+| the page's own handler                | ~Inc~                              | ~Inc~                  |
+| a nested component's handler          | ~Left:Inc~                            | ~Inc~                     |
+| two levels, on a form field           | ~Left/Inner:Validate~              | ~Validate~             |
+| a form event on the page              | ~Save?for=Billing~                       | ~Save?for=Billing~           |
+| a form event of a recorded form field | ~Box.Billing:Validate?for=Billing~ | ~Validate?for=Billing~ |
+| a form on a field path                | ~Save?for=Query.Editor~                  | ~Save?for=Query.Editor~      |
+| a row id with a question mark         | ~Items[a?b]:Save?for=Edit~             | ~Save?for=Edit~            |
+| two parameters, in key order          | ~Save?a=1&for=Billing~                   | ~Save?a=1&for=Billing~       |
+| an escaped value                      | ~Save?for=a%2Fb~                         | ~Save?for=a%2Fb~             |
+| the zero method                       |                                            |                                |
+| no method under an id                 | ~Left:~                                    |                                |
 
 #+name: TestParseMethodReadsTheParts
 #+begin_src go :tangle no :exports none
 func TestParseMethodReadsTheParts(t *testing.T) {
-	type testCase struct{ Description, Name, ExpectedID, ExpectedType, ExpectedName, ExpectedKey string }
+	type testCase struct{ Description, Name, ExpectedKey string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/methods.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			m, err := event.TargetMethod(c.Name)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if m.ID.String() != c.ExpectedID || m.BaseType.String() != c.ExpectedType || m.Name != c.ExpectedName {
-				t.Errorf("parsed %q, %q and %q, want %q, %q and %q", m.ID, m.BaseType, m.Name, c.ExpectedID, c.ExpectedType, c.ExpectedName)
-			}
 			if got := m.Key(); got != c.ExpectedKey {
 				t.Errorf("Key() = %q, want %q", got, c.ExpectedKey)
 			}
 			if got := m.String(); got != c.Name {
 				t.Errorf("String() = %q, want %q", got, c.Name)
-			}
-			if want := strings.TrimSuffix(c.Name, ":"+c.ExpectedName); m.Receiver.String() != want {
-				t.Errorf("the receiver reads %q, want %q", m.Receiver, want)
 			}
 		})
 	}
@@ -510,13 +450,12 @@ arrive. The test cases of =TestParseMethodRejects= list the rejected names.
 #+name: component-method-rejects
 #+header: :tangle internal/event/testdata/testcases/method-rejects.yaml
 #+caption: =TestParseMethodRejects=
-| description         | name             | expectedError                   |
-|---------------------+------------------+---------------------------------|
-| no colon            | ~Left/cell~      | want Type:Method                |
-| no type             | ~:Inc~           | must be an identifier           |
-| no method           | ~cell:~          | a method name cannot be empty   |
-| an empty id segment | ~Left//cell:Inc~ | an id cannot be empty           |
-| a second colon      | ~cell:Inc:x~     | colon                           |
+| description                      | name             | expectedError         |
+|----------------------------------+------------------+-----------------------|
+| a slash in a method              | ~Left/cell~      | slash                 |
+| a method that is not an identifier | ~Left:In.c~    | must be an identifier |
+| a second colon                   | ~Left:Inc:x~     | colon                 |
+| a malformed parameter            | ~Save?for=%zz~ | invalid URL escape    |
 
 #+name: TestParseMethodRejects
 #+begin_src go :tangle no :exports none
@@ -546,13 +485,15 @@ provides that operation, using the generated dispatch-table contract.
 The =DispatchClientEvent= function is =On='s counterpart. =On= turns a method into an event name
 at render; =DispatchClientEvent= turns the event's name back into a method call on the state,
 through the event dispatch table the bennu CLI writes for the state type: a map from
-each event name to a function that binds the event's values and calls the
-method. The table's entries are the template's own expressions, so a method the
+each key, the method's name with its parameters, to a function that binds the
+event's values and calls the method. The table's entries are the template's own expressions, so a method the
 state does not have fails to compile, and so does one whose parameters differ
-from the source signature. Dispatch checks the page's own table and then
-its nested targets. A parent can route to a nested target without its own
-table. An unknown name or a failed value conversion returns an error to the
-interpreter, which ends the page evaluation.
+from the source signature. Dispatch runs a name without an id in the page's
+own table, and any other name in the table of the target its id names. A parent
+can route to a nested target without its own table. A key missing from the
+table, or a failed value conversion, returns an error to the interpreter,
+which ends the page evaluation; an id missing from the last render is a no-op
+with a warning.
 
 =livegen.Param= reads a value as the parameter's type, through the =read= package of
 [[file:implementation/READ.org::#read][Supporting packages]], which fixes the types a
@@ -569,8 +510,8 @@ the way it formats every slot, and =Param= reads it back.
 
 =Ctx= contains =context.Context=, canceled when the live page's process ends.
 
-A nested component's event name includes its id and type, as in
-=Left/cell:Inc=. The page's own handlers have no id, and =DispatchClientEvent= finds
+A nested component's event name includes its id and the method's key, as in
+=Left:Inc=. The page's own handlers have no id, and =DispatchClientEvent= finds
 them in the page's table. For a nested component, =dispatchNested= looks up
 the id among the components recorded during the last render.
 [[#dynamic-dispatch][Dispatch to nested components]] explains how that
@@ -614,14 +555,14 @@ type Table map[string]Handler
 // Dispatcher is what a state type with a dispatch table satisfies.
 type Dispatcher interface{ DispatchTable() Table }
 
-// DispatchClientEvent runs the entry the event's name has in the page's table, or
-// the handler of the nested component the name leads to.
+// DispatchClientEvent runs the entry of the page's table, for a name without an id, or
+// the handler of the nested component the name's id leads to.
 func DispatchClientEvent(lv livectx.Ctx, state any, e ClientEvent) error {
 	traceBookmark(eventLabel(e))
-	if handler, ok := entry(state, e.Method.String()); ok {
-		return handler(lv, e)
+	if e.Method.id.IsEmpty() {
+		return dispatchTo(lv, state, e)
 	}
-	return dispatchNested(lv, state, e)
+	return dispatchNested(lv, e)
 }
 
 // traceBookmark adds a drille bookmark. A drille build gives it a body.
@@ -782,7 +723,7 @@ func TestHandlerReceivesTheCtx(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/houses/mine/probe")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"CtxProbe:Right","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -872,7 +813,7 @@ func TestHandlerReceivesItsParameters(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/set")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Setter:Set","value":{"n":"7"}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Set","value":{"n":"7"}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -904,7 +845,7 @@ func TestAJSONNumberReachesTheHandlerAsText(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/set")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Setter:Set","value":{"n":7}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Set","value":{"n":7}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -934,7 +875,7 @@ func TestAValueThatDoesNotBindCrashes(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/set")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Setter:Set","value":{"n":"seven"}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Set","value":{"n":"seven"}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -987,7 +928,7 @@ func TestURLWritesWhatTemplWrites(t *testing.T) {
 // as T, the way a dispatch table entry reads a value.
 func roundTrip[T read.Readable](t *testing.T, v T) {
 	t.Helper()
-	m, err := event.TargetMethod("T:Set")
+	m, err := event.TargetMethod("Set")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1030,7 +971,7 @@ A live template calls another template with =lv= and a state:
 =@cellPanel(lv, &b.Cell)= in
 [[file:GENERATION.org::#nested-components][Nested components]].
 
-The button's event name combines a method key with the cell's id. The bennu CLI inserts =cell:Inc= into the button's =livegen.On= call, and =livegen.On= prefixes it with the cell's id to produce =Cell/cell:Inc=. The client sends this name when the button is clicked.
+The button's event name combines a method key with the cell's id. The bennu CLI inserts =Inc= into the button's =livegen.On= call, and =livegen.On= prefixes it with the cell's id to produce =Cell:Inc=. The client sends this name when the button is clicked.
 
 The interpreter stores one state, the page's, and passes it to =DispatchClientEvent= for
 every event, even an event of a nested component. Before =DispatchClientEvent= can call
@@ -1039,14 +980,14 @@ every event, even an event of a nested component. Before =DispatchClientEvent= c
 The bennu CLI writes =lv.Target(state)= at the start of every tree function.
 During a live render, these calls record each nested component's state
 under its component id in a table kept by the process for subsequent
-events. =DispatchClientEvent= first looks up the event's full name in the page's own
-table, as it did for the counter earlier in this chapter. If that table
-has no matching entry, =DispatchClientEvent= calls =dispatchNested=. It looks up the
+events. =DispatchClientEvent= runs a name without an id in the page's own
+table, as it did for the counter earlier in this chapter, and fails without
+the entry. Any other name goes to =dispatchNested=, which looks up the
 event's id in the recorded targets and runs the entry under the method's
 key in the component's own table.
 
 The page's table contains only its own handlers, under names without an
-id, such as =board:Clear=. Each nested component's handlers belong to its
+id, such as =Clear=. Each nested component's handlers belong to its
 own type's table, which dispatch reaches through the recorded state. The
 same lookup reaches a component from another package, even though the bennu CLI
 does not read that package's template when generating the page (see
@@ -1071,34 +1012,23 @@ table: a render fills it, and an event reads it.
 \end{figure}
 #+end_export
 
-The unexported =targets= type in package =interpreter= maps the text of a
-component id to its state. The state has type =any= because a page can
-contain nested components of different types. =livectx.New= creates this table
-for a connected process, but none for a dead render, just as it does for
-the warnings list. Before each render, the interpreter's =render=
-function calls =livectx.ResetTargets=, so the table contains only the components
-of the last render.
+Package =livectx= uses the unexported =targets= type to map component id text to state. States have type =any= because nested components on a page can have different types. =livectx.New= creates this table both for a connected process and for a dead render. The dead render's table exists only for the =Target= check, and =targetOf= finds nothing in it. Before every render, the interpreter's =render= function calls =livectx.ResetRender=, leaving the table with only the components from the last render.
 
-Every tree function the bennu CLI writes for a template with a state parameter
-starts with =lv.Target(state)=. The caller has already set the component's
-id through =WithID=, so the callee records its state under that id. For a
-component called in a loop row, the id includes the row's key, as in
-=Items[3]=. The page's tree function also calls =Target=, but its id is
-empty and =Target= records nothing: =DispatchClientEvent= receives the page's state
-as an argument. =targetOf(id)= returns the state recorded under an id. =Target= returns the context whose id it used, allowing a handler
-expression to record its receiver in place:
-=livegen.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit)=. Every handler's
-receiver is a target. A template's tree function records its state;
-the sugar transform records a state field, loop element or element's
-field under an id derived from its path (see [[file:TRANSFORMS.org::#receivers][A handler's
-receiver]]). The bennu CLI writes a dispatch table for each receiver's type.
+Every tree function generated by the bennu CLI for a template with a state parameter begins with =lv.Target(state)= to record the callee's state under the component's id. The caller has already set that id through the path methods =WithField=, =WithCall= and =WithKey=, or through =WithID= for a written id. A call on the caller's own state instead passes the caller's own =lv=. For a component in a loop row, the id includes the row's key, as in =Items[3]= or =Items[3].Counter=. The page's tree function and a component called on the page's own state use the empty id, for which =Target= records nothing: =DispatchClientEvent= receives the page's state as an argument. =targetOf(id)= retrieves the state recorded under an id. =Target= returns the context whose id it used, so a handler expression can record its receiver in place: =livegen.On(_lv_1.Target(&r.Stats), r.Stats.Hit)=. Every handler's receiver is a target. A template's tree function records its state, while the sugar transform records a state field, loop element or element's field under an id derived from its path (see [[file:TRANSFORMS.org::#receivers][A handler's receiver]]). The bennu CLI writes a dispatch table for each receiver type.
 
 The template's guards determine which components enter the table. A row
 skipped by =continue= records nothing, and neither does a component in a
 branch the render did not take.
 
+Every state recorded by =Target= must be a pointer, allowing ~==~ to distinguish states. Comparing a slice, map or function held in an =any= with ~==~ would panic, while comparing struct values would compare their contents. Recording a non-pointer or a second state under an existing id fails the render. =record= retains the first such error, and =RenderError= returns it after =Render= both in the interpreter's =render= and in the =test= package's view. Recording the same state twice under one id is valid, as when two routes reach one component. Dead renders run the check as well, which is why they also have a table.
+
 #+begin_src go :tangle internal/livectx/target.go :noweb yes :exports none
 package livectx
+
+import (
+	"fmt"
+	"reflect"
+)
 
 <<interp-targets>>
 #+end_src
@@ -1106,62 +1036,156 @@ package livectx
 #+name: interp-targets
 #+caption: internal/livectx/target.go
 #+begin_src go :tangle no
-// targets maps component ids to states from the last live render.
-type targets struct{ byID map[string]any }
+// targets maps component ids to states from the last render, with its first error.
+type targets struct {
+	byID      map[string]any
+	connected bool  // false for a dead render, whose table serves the check alone
+	err       error // the render's first state that no id can name
+}
 
-// newTargets creates a connected process's table or returns nil for a dead render.
+// newTargets creates a render's table: a dead render's serves the check alone.
 func newTargets(connected bool) *targets {
-	if !connected {
-		return nil
-	}
-	return &targets{byID: map[string]any{}}
+	return &targets{byID: map[string]any{}, connected: connected}
 }
 
 // Target records state under the Ctx's id and returns the Ctx.
-// A dead render and the empty id record nothing.
+// The empty id records nothing. A state that is no pointer, or a
+// second state under one id, fails the render: see RenderError.
 func (c Ctx) Target(state any) Ctx {
 	if c.targets == nil || c.id.IsEmpty() {
 		return c
 	}
-	c.targets.byID[c.id.String()] = state
+	c.targets.record(c.id.String(), state)
 	return c
 }
 
-// targetOf returns the state recorded at id during the last render.
+// record keeps state under id, or the render's first error.
+func (t *targets) record(id string, state any) {
+	if t.err != nil {
+		return
+	}
+	if reflect.ValueOf(state).Kind() != reflect.Pointer {
+		t.err = fmt.Errorf("the state under the id %s is a %T, not a pointer, so no id can tell it from another", id, state)
+		return
+	}
+	if prev, ok := t.byID[id]; ok && prev != state {
+		t.err = fmt.Errorf("two states under the id %s, a %T and a %T, but one id must lead to one state", id, prev, state)
+		return
+	}
+	t.byID[id] = state
+}
+
+// targetOf returns the state recorded at id during the last connected render.
 func (c Ctx) targetOf(id ID) (any, bool) {
-	if c.targets == nil {
+	if c.targets == nil || !c.targets.connected {
 		return nil, false
 	}
 	state, ok := c.targets.byID[id.String()]
 	return state, ok
 }
 
-// resetTargets clears the table before each render.
+// resetTargets clears the table and its error before each render.
 func (c Ctx) resetTargets() {
 	if c.targets != nil {
 		clear(c.targets.byID)
+		c.targets.err = nil
 	}
 }
 
-// ResetTargets clears the components recorded by lv's last render.
-func ResetTargets(lv Ctx) { lv.resetTargets() }
+// RenderError returns the error of lv's last render's states, or nil.
+func RenderError(lv Ctx) error {
+	if lv.targets == nil {
+		return nil
+	}
+	return lv.targets.err
+}
+
+// ResetRender clears the components and the id texts of lv's last render.
+func ResetRender(lv Ctx) { lv.resetTargets(); lv.resetPaths() }
 
 // TargetOf returns the state lv's last render recorded at id.
 func TargetOf(lv Ctx, id ID) (any, bool) { return lv.targetOf(id) }
 #+end_src
 
-=ResetTargets= provides the same reset for the =test= package's view,
+A new array for id text also begins with =ResetRender=. Text from the previous render still refers to the old array, whether it appears in a warning or belongs to a =Ctx= that outlives the render. The paths' =strings.Builder= releases that array on =Reset= without overwriting it.
+
+=ResetRender= provides the same reset for the =test= package's view,
 which renders outside the interpreter. Making it a function rather than a
 method keeps it out of =bennu.Ctx='s method set: =bennu.Ctx= aliases =Ctx=,
 so a method would also be available to applications.
 
-DRAFT: TestDispatchReachesTheRecordedComponent records two components under Left and Left/Inner, dispatches an event to each id and one to Right, and checks that each recorded component got its event while the event for Right reached none. TestDispatchSkipsThePageAndTheDeadRender checks that a component recorded under the page's empty id, or through a dead render's lv, gets no event.
+=TestTargetFailsTwoStatesUnderOneID= verifies that recording two states under =Left= makes =RenderError= name that id in both dead and connected renders. =TestTargetTakesOneStateTwice= requires no error when one state is recorded twice, as when two routes reach the same component. =TestTargetFailsAStateThatIsNoPointer= records a slice and expects an error that names the pointer. =TestResetRenderClearsTheError= verifies that the next render begins without the previous render's error.
+
+#+begin_src go :tangle internal/livectx/target_test.go
+package livectx_test
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bilus/bennu/internal/livectx"
+)
+
+// page creates a context for the page /p, connected or not.
+func page(t *testing.T, connected bool) livectx.Ctx {
+	return livectx.New(t.Context(), "/p", &url.URL{Path: "/p"}, nil, connected)
+}
+
+// TestTargetFailsTwoStatesUnderOneID checks a second state under one id fails both renders.
+func TestTargetFailsTwoStatesUnderOneID(t *testing.T) {
+	for _, connected := range []bool{false, true} {
+		lv := page(t, connected)
+		lv.WithField("Left").Target(new(int))
+		lv.WithField("Left").Target(new(int))
+		if err := livectx.RenderError(lv); err == nil || !strings.Contains(err.Error(), "Left") {
+			t.Errorf("connected %v: the render's error is %v, want one naming Left", connected, err)
+		}
+	}
+}
+
+// TestTargetTakesOneStateTwice checks one state under one id twice, as from two routes.
+func TestTargetTakesOneStateTwice(t *testing.T) {
+	lv := page(t, true)
+	state := new(int)
+	lv.WithField("Left").Target(state)
+	lv.WithField("Left").Target(state)
+	if err := livectx.RenderError(lv); err != nil {
+		t.Fatalf("one state twice gave %v", err)
+	}
+}
+
+// TestTargetFailsAStateThatIsNoPointer checks a slice fails the render, since == cannot compare it.
+func TestTargetFailsAStateThatIsNoPointer(t *testing.T) {
+	lv := page(t, true)
+	lv.WithField("Items").Target([]int{1})
+	if err := livectx.RenderError(lv); err == nil || !strings.Contains(err.Error(), "pointer") {
+		t.Fatalf("a slice gave %v, want an error naming the pointer", err)
+	}
+}
+
+// TestResetRenderClearsTheError checks the next render starts without the last one's error.
+func TestResetRenderClearsTheError(t *testing.T) {
+	lv := page(t, true)
+	lv.WithField("Left").Target(new(int))
+	lv.WithField("Left").Target(new(int))
+	livectx.ResetRender(lv)
+	if err := livectx.RenderError(lv); err != nil {
+		t.Fatalf("after ResetRender the error is %v", err)
+	}
+}
+#+end_src
+
+=TestDispatchReachesTheRecordedComponent= records components under =Left= and =Left.Inner=, then dispatches events to both ids and to =Right=. It verifies that each recorded component receives its event and that no component receives the event for =Right=. =TestDispatchSkipsThePageAndTheDeadRender= checks that no event reaches a component recorded under the page's empty id or through a dead render's lv. It also checks that an event fails when the page's state has no entry for it.
+
+=TestDispatchReachesAnEscapedID= records one component under =WithID("a/b")= and another under =WithID("50%")=. It sends an event to each component using the id from its render, then checks that the handler receives an =lv= with the same id.
 
 #+begin_src go :tangle internal/event/dispatch_test.go :exports none
 package event_test
 
 import (
 	"net/url"
+	"slices"
 	"testing"
 
 	"github.com/bilus/bennu/internal/event"
@@ -1172,7 +1196,7 @@ import (
 type tally struct{ n int }
 
 func (c *tally) DispatchTable() event.Table {
-	return event.Table{"tally:Inc": func(livectx.Ctx, event.ClientEvent) error {
+	return event.Table{"Inc": func(livectx.Ctx, event.ClientEvent) error {
 		c.n++
 		return nil
 	}}
@@ -1190,15 +1214,15 @@ func send(t *testing.T, lv livectx.Ctx, name string) {
 	}
 }
 
-// TestDispatchReachesTheRecordedComponent checks events at Left and Left/Inner reach their components, and Right none.
+// TestDispatchReachesTheRecordedComponent checks events at Left and Left.Inner reach their components, and Right none.
 func TestDispatchReachesTheRecordedComponent(t *testing.T) {
 	lv := livectx.New(t.Context(), "/p", &url.URL{Path: "/p"}, nil, true)
 	left, inner := &tally{}, &tally{}
-	lv.WithID("Left").Target(left)
-	lv.WithID("Left").WithID("Inner").Target(inner)
-	send(t, lv, "Left/tally:Inc")
-	send(t, lv, "Left/Inner/tally:Inc")
-	send(t, lv, "Right/tally:Inc")
+	lv.WithField("Left").Target(left)
+	lv.WithField("Left").WithField("Inner").Target(inner)
+	send(t, lv, "Left:Inc")
+	send(t, lv, "Left.Inner:Inc")
+	send(t, lv, "Right:Inc")
 	if left.n != 1 || inner.n != 1 {
 		t.Fatalf("left got %d events and inner %d, want one each", left.n, inner.n)
 	}
@@ -1209,29 +1233,54 @@ func TestDispatchSkipsThePageAndTheDeadRender(t *testing.T) {
 	lv := livectx.New(t.Context(), "/p", &url.URL{Path: "/p"}, nil, true)
 	page := &tally{}
 	lv.Target(page)
-	send(t, lv, "tally:Inc")
+	m, err := event.TargetMethod("Inc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := event.DispatchClientEvent(lv, struct{}{}, event.NewClientEvent(m, nil)); err == nil {
+		t.Fatal("an event for a page without the entry passed, want an error")
+	}
 	dead := livectx.New(t.Context(), "/p", &url.URL{Path: "/p"}, nil, false)
 	left := &tally{}
-	dead.WithID("Left").Target(left)
-	send(t, dead, "Left/tally:Inc")
+	dead.WithField("Left").Target(left)
+	send(t, dead, "Left:Inc")
 	if page.n != 0 || left.n != 0 {
 		t.Fatalf("the page's component got %d events and the dead render's %d, want none", page.n, left.n)
+	}
+}
+
+// probe records the component id of each handler call's lv.
+type probe struct{ ids []string }
+
+func (p *probe) DispatchTable() event.Table {
+	return event.Table{"Hit": func(lv livectx.Ctx, _ event.ClientEvent) error {
+		p.ids = append(p.ids, lv.ID().String())
+		return nil
+	}}
+}
+
+// TestDispatchReachesAnEscapedID checks an escaped id's event reaches its component, under the render's id.
+func TestDispatchReachesAnEscapedID(t *testing.T) {
+	lv := livectx.New(t.Context(), "/p", &url.URL{Path: "/p"}, nil, true)
+	for _, id := range []string{"a/b", "50%"} {
+		p := &probe{}
+		at := lv.WithID(id).Target(p).ID().String()
+		send(t, lv, at+":Hit")
+		if !slices.Equal(p.ids, []string{at}) {
+			t.Errorf("WithID(%q): the handler got the ids %q, want [%q]", id, p.ids, at)
+		}
 	}
 }
 #+end_src
 
 *** The lookup
 
-=entry=, from the event handling chapter, finds no match when the page's
-state has no table or its table lacks the event's full name. =DispatchClientEvent=
-then calls =dispatchNested=, which looks up the event's id with =livectx.TargetOf=
-and runs the entry under the method's key, =cell:Inc=, in the component's
-own table. The handler receives an =lv= with the component's id.
-=dispatchNested= builds it with one =WithID= call per id segment, matching
-the way =On= built the event name during the render.
+For a name without an id, =DispatchClientEvent= calls =dispatchTo= with the page's state. Other names go to =dispatchNested=, which uses =livectx.TargetOf= to look up the event's id and passes the recorded state to =dispatchTo=. In that state's table, =dispatchTo= runs the entry selected by the method's key, =Inc=, using =entry= from the event handling chapter.
 
-If the component has no table or its table lacks the method's key, the
-lookup returns an error telling the developer to run the bennu CLI. The bennu CLI
+The =lv= passed to the handler identifies the component through its id. To build it, =dispatchNested= calls =livectx.Within=, replacing the id of the page's =lv= with the event's id as written. The render has already escaped this id, and it gives the full path from the page.
+
+If the page's state or the component has no table, or its table lacks the
+method's key, =dispatchTo= returns an error telling the developer to run the bennu CLI. The bennu CLI
 writes every table and its entries.
 
 An id absent from the last render is a no-op. The event receives its reply,
@@ -1250,19 +1299,21 @@ click can race with the render that removed it.
 #+caption: internal/event/dispatch.go
 #+begin_src go :tangle no
 // dispatchNested runs the recorded component's entry, and ignores an unrecorded one.
-func dispatchNested(lv livectx.Ctx, state any, e ClientEvent) error {
-	target, ok := livectx.TargetOf(lv, e.Method.ID)
+func dispatchNested(lv livectx.Ctx, e ClientEvent) error {
+	target, ok := livectx.TargetOf(lv, e.Method.id)
 	if !ok {
 		lv.Warn("an event for a component the last render did not include", "event", e.Method.String())
 		return nil
 	}
+	return dispatchTo(livectx.Within(lv, e.Method.id), target, e)
+}
+
+// dispatchTo runs the state's entry under the method's key, and fails without one.
+func dispatchTo(lv livectx.Ctx, state any, e ClientEvent) error {
 	key := e.Method.Key()
-	handler, ok := entry(target, key)
+	handler, ok := entry(state, key)
 	if !ok {
-		return fmt.Errorf("no handler %q on %T: run bennu", key, target)
-	}
-	for _, id := range e.Method.ID.Segments() {
-		lv = lv.WithID(id)
+		return fmt.Errorf("no handler %q on %T: run bennu", key, state)
 	}
 	return handler(lv, e)
 }
@@ -1274,9 +1325,9 @@ What if the page renders the cell twice? The board of the e2e tests has a cell
 of the type =cell= on each side, so the type does not tell them apart, and the
 two calls get the ids =Left= and =Right= from their fields (see
 [[file:TRANSFORMS.org::#sugar][=lv=, written once]]). The ids reach the two
-buttons through =WithID= and =On=, as =Left/cell:Inc= and =Right/cell:Inc=,
+buttons through =WithField= and =On=, as =Left:Inc= and =Right:Inc=,
 and each call records its field's state under its own id, so the id
-selects the field. A second call on the same field would get the id =Left~2=.
+selects the field. A second call on the same field gets the same id, =Left=, since it names the same state.
 
 *** Tests
 
@@ -1307,7 +1358,7 @@ type pinger struct{ ran chan string }
 func (p *pinger) Ping(lv bennu.Ctx) { p.ran <- lv.ID().String() }
 
 func (p *pinger) DispatchTable() livegen.DispatchTable {
-	return livegen.DispatchTable{"pinger:Ping": func(lv bennu.Ctx, _ livegen.Event) error {
+	return livegen.DispatchTable{"Ping": func(lv bennu.Ctx, _ livegen.Event) error {
 		p.Ping(lv)
 		return nil
 	}}
@@ -1317,8 +1368,8 @@ func (p *pinger) DispatchTable() livegen.DispatchTable {
 type pingBoard struct{ Left, Right pinger }
 
 func pingBoardPage(lv bennu.Ctx, b *pingBoard) (*tree.Tree, error) {
-	lv.WithID("Left").Target(&b.Left)
-	lv.WithID("Right").Target(&b.Right)
+	lv.WithField("Left").Target(&b.Left)
+	lv.WithField("Right").Target(&b.Right)
 	return tree.New([]string{"<p>board</p>"}), nil
 }
 #+end_src
@@ -1326,7 +1377,7 @@ func pingBoardPage(lv bennu.Ctx, b *pingBoard) (*tree.Tree, error) {
 #+name: TestEventReachesANestedComponent
 #+caption: join_test.go
 #+begin_src go :tangle no
-// TestEventReachesANestedComponent checks that =Right/pinger:Ping= runs a handler under
+// TestEventReachesANestedComponent checks that =Right:Ping= runs a handler under
 // an =lv= whose id is =Right=, and that the event gets =phx_reply=. Without it the
 // walk could run the handler under the page's =lv=, whose id is empty, and the
 // handler would not have the id of its own component.
@@ -1343,7 +1394,7 @@ func TestEventReachesANestedComponent(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/board")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right/pinger:Ping","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right:Ping","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -1373,7 +1424,7 @@ func TestAnIDNamingNoComponentIsANoOp(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/board")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Middle/pinger:Ping","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Middle:Ping","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -1391,7 +1442,7 @@ func TestAnIDNamingNoComponentIsANoOp(t *testing.T) {
 #+name: TestAnEventForARowThatIsGoneIsANoOp
 #+caption: join_test.go
 #+begin_src go :tangle no
-// TestAnEventForARowThatIsGoneIsANoOp checks that =Rows[9]/pinger:Ping= gets
+// TestAnEventForARowThatIsGoneIsANoOp checks that =Rows[9]:Ping= gets
 // =phx_reply= and runs no handler, since the row left the collection.
 func TestAnEventForARowThatIsGoneIsANoOp(t *testing.T) {
 	ran := make(chan string, 1)
@@ -1406,7 +1457,7 @@ func TestAnEventForARowThatIsGoneIsANoOp(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/board")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Rows[9]/pinger:Ping","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Rows[9]:Ping","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}

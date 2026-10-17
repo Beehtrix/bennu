@@ -15,7 +15,7 @@ func PanelTree(lv bennu.Ctx, h *Hand) (*livegen.Tree, error) {
 	lv.Target(h)
 	t_qd1 := livegen.New(PanelTreeStatics[0])
 	t_qd1.Set(0, livegen.Text(/*line remote.templ:8:24*/h.Count/*line remote_live.go:17:90*/))
-	t_qd1.Set(1, livegen.Text(livegen.On(lv, "Hand:Inc", livegen.Method[func(bennu.Ctx)](/*line remote.templ:8:61*/h.Inc/*line remote_live.go:18:148*/))))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](/*line remote.templ:8:61*/h.Inc/*line remote_live.go:18:143*/))))
 	return t_qd1, nil
 }
 
@@ -29,7 +29,7 @@ var PanelTreeStatics = [][]string{
 // bind their values and call their methods.
 func (h *Hand) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"Hand:Inc": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Inc": func(lv bennu.Ctx, _ livegen.Event) error {
 			h.Inc(lv)
 			return nil
 		},

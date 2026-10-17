@@ -1,0 +1,80 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a plain id
+  id: |-
+    Left
+  expectedText: |-
+    #Left
+- description: |-
+    brackets
+  id: |-
+    x[1]
+  expectedText: |-
+    #x%5B1%5D
+- description: |-
+    a dot
+  id: |-
+    a.b
+  expectedText: |-
+    #a%2Eb
+- description: |-
+    a hash
+  id: |-
+    a#b
+  expectedText: |-
+    #a%23b
+- description: |-
+    a slash
+  id: |-
+    a/b
+  expectedText: |-
+    #a%2Fb
+- description: |-
+    a colon
+  id: |-
+    a:b
+  expectedText: |-
+    #a%3Ab
+- description: |-
+    a percent sign
+  id: |-
+    50%
+  expectedText: |-
+    #50%25
+- description: |-
+    an escape
+  id: |-
+    a%2Fb
+  expectedText: |-
+    #a%252Fb
+- description: |-
+    a question mark
+  id: |-
+    a?b
+  expectedText: |-
+    #a%3Fb
+- description: |-
+    an ampersand
+  id: |-
+    a&b
+  expectedText: |-
+    #a%26b
+- description: |-
+    an equals sign
+  id: |-
+    a=b
+  expectedText: |-
+    #a%3Db
+- description: |-
+    a leading bracket
+  id: |-
+    [x
+  expectedText: |-
+    #%5Bx
+- description: |-
+    the empty string
+  id: |-
+
+  expectedText: |-
+    #%

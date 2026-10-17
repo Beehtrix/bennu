@@ -17,10 +17,10 @@ var _ = bennu_users
 func usersPageTree(lv bennu.Ctx, u *users) (*livegen.Tree, error) {
 	lv.Target(u)
 	t_qd1 := livegen.New(usersPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line users.templ:13:24*/livegen.For(lv.WithID("NewUser"), &u.NewUser, _form.Sync)/*line users_live.go:20:140*/))
-	t_qd1.Set(1, livegen.Text(livegen.On(lv.WithID("NewUser"), "users:Add", livegen.Method[func(bennu.Ctx)](/*line users.templ:13:49*/u.Add/*line users_live.go:21:166*/))))
-	t_qd1.Set(2, livegen.Text(/*line users.templ:17:24*/livegen.For(lv.WithID("Script"), &u.Script, _form.Sync)/*line users_live.go:22:138*/))
-	t_qd1.Set(3, livegen.Text(livegen.On(lv.WithID("Script"), "users:Run", livegen.Method[func(bennu.Ctx)](/*line users.templ:17:48*/u.Run/*line users_live.go:23:165*/))))
+	t_qd1.Set(0, livegen.Text(/*line users.templ:13:24*/livegen.For(lv, &u.NewUser, _form.Sync)/*line users_live.go:20:122*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv, "Add?for=NewUser", livegen.Method[func(bennu.Ctx)](/*line users.templ:13:49*/u.Add/*line users_live.go:21:154*/))))
+	t_qd1.Set(2, livegen.Text(/*line users.templ:17:24*/livegen.For(lv, &u.Script, _form.Sync)/*line users_live.go:22:121*/))
+	t_qd1.Set(3, livegen.Text(livegen.On(lv, "Run?for=Script", livegen.Method[func(bennu.Ctx)](/*line users.templ:17:48*/u.Run/*line users_live.go:23:153*/))))
 	t_qd1.Set(4, livegen.Text(/*line users.templ:21:19*/strconv.Itoa(u.Count)/*line users_live.go:24:104*/))
 	batch_qd4 := u.Users.Consume(lv)
 	rows_qd3 := livegen.NewStreamList(usersPageTreeStatics[1], batch_qd4.Ops())
@@ -31,9 +31,9 @@ func usersPageTree(lv bennu.Ctx, u *users) (*livegen.Tree, error) {
 		root_qd5.Set(0, livegen.Text(/*line users.templ:25:15*/id/*line users_live.go:31:88*/))
 		root_qd5.Set(1, livegen.Text(/*line users.templ:26:26*/user.Name/*line users_live.go:32:95*/))
 		root_qd5.Set(2, livegen.Text(/*line users.templ:27:28*/status(user)/*line users_live.go:33:98*/))
-		root_qd5.Set(3, livegen.Text(livegen.On(lv, "users:Toggle", livegen.Method[func(bennu.Ctx, int)](/*line users.templ:29:43*/u.Toggle/*line users_live.go:34:163*/))))
+		root_qd5.Set(3, livegen.Text(livegen.On(lv, "Toggle", livegen.Method[func(bennu.Ctx, int)](/*line users.templ:29:43*/u.Toggle/*line users_live.go:34:157*/))))
 		root_qd5.Set(4, livegen.Text(livegen.Arg[int](/*line users.templ:29:52*/user.ID/*line users_live.go:35:111*/)))
-		root_qd5.Set(5, livegen.Text(livegen.On(lv, "users:Remove", livegen.Method[func(bennu.Ctx, int)](/*line users.templ:30:43*/u.Remove/*line users_live.go:36:163*/))))
+		root_qd5.Set(5, livegen.Text(livegen.On(lv, "Remove", livegen.Method[func(bennu.Ctx, int)](/*line users.templ:30:43*/u.Remove/*line users_live.go:36:157*/))))
 		root_qd5.Set(6, livegen.Text(livegen.Arg[int](/*line users.templ:30:52*/user.ID/*line users_live.go:37:111*/)))
 		row_qd2.Set(0, root_qd5)
 		if err_qd6 := row_qd2.Add(_key23_8); err_qd6 != nil {
@@ -41,10 +41,10 @@ func usersPageTree(lv bennu.Ctx, u *users) (*livegen.Tree, error) {
 		}
 	}
 	t_qd1.Set(5, rows_qd3)
-	t_qd1.Set(6, livegen.Text(livegen.On(lv, "users:AddAt", livegen.Method[func(bennu.Ctx, string, int)](/*line users.templ:36:38*/u.AddAt/*line users_live.go:44:165*/))))
+	t_qd1.Set(6, livegen.Text(livegen.On(lv, "AddAt", livegen.Method[func(bennu.Ctx, string, int)](/*line users.templ:36:38*/u.AddAt/*line users_live.go:44:159*/))))
 	t_qd1.Set(7, livegen.Text(livegen.Arg[string](/*line users.templ:36:46*/"zed"/*line users_live.go:45:108*/)))
 	t_qd1.Set(8, livegen.Text(livegen.Arg[int](/*line users.templ:36:53*/0/*line users_live.go:46:101*/)))
-	t_qd1.Set(9, livegen.Text(livegen.On(lv, "users:Reload", livegen.Method[func(bennu.Ctx)](/*line users.templ:37:35*/u.Reload/*line users_live.go:47:154*/))))
+	t_qd1.Set(9, livegen.Text(livegen.On(lv, "Reload", livegen.Method[func(bennu.Ctx)](/*line users.templ:37:35*/u.Reload/*line users_live.go:47:148*/))))
 	return t_qd1, nil
 }
 
@@ -60,7 +60,7 @@ var usersPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (u *users) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"NewUser/users:Add": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Add?for=NewUser": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&u.NewUser, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -71,18 +71,7 @@ func (u *users) DispatchTable() livegen.DispatchTable {
 				u.Add(lv)
 			})
 		},
-		"Script/users:Run": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
-			if err_qd2 := form.Decode(&u.Script, e_qd1); err_qd2 != nil {
-				return err_qd2
-			}
-			if err_qd3 := form.Validate(&u.Script); err_qd3 != nil {
-				return err_qd3
-			}
-			return form.Update(&u.Script, func() {
-				u.Run(lv)
-			})
-		},
-		"users:AddAt": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"AddAt": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			name_qd2, err_qd3 := livegen.Param[string](e_qd1, "name")
 			if err_qd3 != nil {
 				return err_qd3
@@ -94,11 +83,11 @@ func (u *users) DispatchTable() livegen.DispatchTable {
 			u.AddAt(lv, name_qd2, at_qd4)
 			return nil
 		},
-		"users:Reload": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Reload": func(lv bennu.Ctx, _ livegen.Event) error {
 			u.Reload(lv)
 			return nil
 		},
-		"users:Remove": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Remove": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			id_qd2, err_qd3 := livegen.Param[int](e_qd1, "id")
 			if err_qd3 != nil {
 				return err_qd3
@@ -106,7 +95,18 @@ func (u *users) DispatchTable() livegen.DispatchTable {
 			u.Remove(lv, id_qd2)
 			return nil
 		},
-		"users:Toggle": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Run?for=Script": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+			if err_qd2 := form.Decode(&u.Script, e_qd1); err_qd2 != nil {
+				return err_qd2
+			}
+			if err_qd3 := form.Validate(&u.Script); err_qd3 != nil {
+				return err_qd3
+			}
+			return form.Update(&u.Script, func() {
+				u.Run(lv)
+			})
+		},
+		"Toggle": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			id_qd2, err_qd3 := livegen.Param[int](e_qd1, "id")
 			if err_qd3 != nil {
 				return err_qd3

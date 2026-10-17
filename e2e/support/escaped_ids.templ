@@ -1,0 +1,35 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import "github.com/bilus/bennu"
+
+templ escapedIDsPage(lv bennu.Ctx, s *escapedIDs) {
+	<ul id="rows">
+		for _, it := range s.Items[1:] {
+			<li key={ it.ID }>@tickView(lv, it)</li>
+		}
+	</ul>
+	<div id="panel">@tickView(lv.WithID(s.Section), &s.Panel)</div>
+	<ul id="labels">
+		for _, l := range s.Labels {
+			<li key={ l.Name }>@tickView(lv, l)</li>
+		}
+	</ul>
+	<ul id="grid">
+		for _, r := range s.Grid {
+			<li key={ r.ID }>
+				for _, c := range r.Cells {
+					<i key={ c.ID }>@tickView(lv, c)</i>
+				}
+				for _, o := range r.Others {
+					<u key={ o.ID }>@tickView(lv, o)</u>
+				}
+			</li>
+		}
+	</ul>
+}
+
+templ tickView(lv bennu.Ctx, t *tick) {
+	<button phx-click={ t.Add }>{ t.N }</button>
+}

@@ -5,63 +5,56 @@ package event
 import (
 	"fmt"
 	"go/token"
+	"maps"
+	"net/url"
 	"strings"
 
 	"github.com/bilus/bennu/internal/livectx"
 )
 
-// BaseType names a receiver base type without its package, pointer or type arguments.
-type BaseType struct{ name string }
-
-// NewBaseType creates a base type from a Go identifier or returns an error.
-func NewBaseType(name string) (BaseType, error) {
-	if !token.IsIdentifier(name) {
-		return BaseType{}, fmt.Errorf("a receiver base type must be an identifier, not %q", name)
-	}
-	return BaseType{name: name}, nil
-}
-
-// String returns the unqualified base type name.
-func (b BaseType) String() string { return b.name }
-
-// Receiver identifies a value of a base type within a component.
-type Receiver struct {
-	ID       livectx.ID
-	BaseType BaseType
-}
-
-// NewReceiver pairs a component id with a receiver base type.
-func NewReceiver(id livectx.ID, base BaseType) Receiver {
-	return Receiver{ID: id, BaseType: base}
-}
-
-// String returns ID/BaseType, omitting the id and slash for the page itself.
-func (r Receiver) String() string {
-	return Name(r.ID, r.BaseType.String())
-}
-
-// Method is a handler method of a receiver, such as Left/Profile:Validate.
+// Method is a handler method of a component, such as Box.Billing:Validate?for=Billing.
 type Method struct {
-	Receiver
-	Name string
+	id     livectx.ID // the component's, empty for the page
+	name   string
+	params url.Values // nil without parameters
 }
 
-// NewMethod returns a receiver's method.
-func NewMethod(recv Receiver, name string) (Method, error) {
+// NewMethod returns a component's method, or none for "".
+func NewMethod(id livectx.ID, name string) (Method, error) {
+	if name == "" {
+		return Method{id: id}, nil
+	}
 	if err := livectx.CheckPart("a method name", name); err != nil {
 		return Method{}, err
 	}
-	return Method{Receiver: recv, Name: name}, nil
+	if !token.IsIdentifier(name) {
+		return Method{}, fmt.Errorf("a method name must be an identifier, not %q", name)
+	}
+	return Method{id: id, name: name}, nil
 }
 
-// Key returns the method's key in its receiver's own dispatch table.
+// WithParam returns the method with the parameter set to the value.
+func (m Method) WithParam(key, value string) Method {
+	params := maps.Clone(m.params)
+	if params == nil {
+		params = url.Values{}
+	}
+	params.Set(key, value)
+	m.params = params
+	return m
+}
+
+// Key returns the method's key in its component's dispatch table.
 func (m Method) Key() string {
-	return m.BaseType.String() + ":" + m.Name
+	if len(m.params) == 0 {
+		return m.name
+	}
+	return m.name + "?" + m.params.Encode()
 }
 
 // String returns the event name.
 func (m Method) String() string {
-	return Name(m.ID, m.Key())
+	return Name(m.id, m.Key())
 }
 
 // Name returns the event name of a table's key under the id, the key alone on the page.
@@ -69,27 +62,30 @@ func Name(id livectx.ID, key string) string {
 	if id.IsEmpty() {
 		return key
 	}
-	return id.String() + "/" + key
+	return id.String() + ":" + key
 }
 
 // TargetMethod returns the target method of an event name.
 func TargetMethod(name string) (Method, error) {
-	prefix, method, ok := strings.Cut(name, ":")
-	if !ok {
-		return Method{}, fmt.Errorf("event %q: want Type:Method", name)
+	text, rest, under := strings.Cut(name, ":") // no id holds a colon
+	if !under {
+		text, rest = "", name // a method of the page
 	}
-	parts := strings.Split(prefix, "/")
-	id, err := livectx.NewID(parts[:len(parts)-1]...)
+	id, err := livectx.ParseID(text)
 	if err != nil {
 		return Method{}, fmt.Errorf("event %q: %w", name, err)
 	}
-	base, err := NewBaseType(parts[len(parts)-1])
+	method, query, _ := strings.Cut(rest, "?")
+	m, err := NewMethod(id, method)
 	if err != nil {
 		return Method{}, fmt.Errorf("event %q: %w", name, err)
 	}
-	m, err := NewMethod(NewReceiver(id, base), method)
+	params, err := url.ParseQuery(query)
 	if err != nil {
 		return Method{}, fmt.Errorf("event %q: %w", name, err)
+	}
+	if len(params) > 0 {
+		m.params = params
 	}
 	return m, nil
 }

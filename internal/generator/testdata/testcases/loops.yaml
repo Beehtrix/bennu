@@ -109,7 +109,7 @@
     	}
     }
   want: |-
-    child_qd5, err_qd6 := childTree(lv.WithID(livegen.RowID("Items", _key6_5)), it)
+    child_qd5, err_qd6 := childTree(lv.WithField("Items").WithKey(_key6_5), it)
 - name: |-
     a stream loop consumes the batch
   state: |-
@@ -178,34 +178,7 @@
     	}
     }
   want: |-
-    childTree(lv.WithID(livegen.RowID("Items", _key6_5)), it)
-- name: |-
-    a loop over another parameter
-  state: |-
-    type B struct{ Items []*C }; type C struct{ ID int }
-  template: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> }
-    templ p(lv bennu.Ctx, b *B, xs []*C) {
-    	for _, it := range xs {
-    		<div key={ it.ID }>@child(lv, it)</div>
-    	}
-    }
-  want: |-
-    childTree(lv.WithID(livegen.RowID("xs", _key6_5)), it)
-- name: |-
-    a state argument from a code block
-  state: |-
-    type B struct{ Items []*C }; type C struct{ ID int }
-  template: |-
-    templ child(lv bennu.Ctx, c *C) { <b>x</b> }
-    templ p(lv bennu.Ctx, b *B) {
-    	for _, it := range b.Items {
-    		{{ c := it }}
-    		<div key={ it.ID }>@child(lv, c)</div>
-    	}
-    }
-  want: |-
-    childTree(lv.WithID(livegen.RowID("Items", _key6_5)), c)
+    childTree(lv.WithField("Items").WithKey(_key6_5), it)
 - name: |-
     a handler on the element gets its type's table
   state: |-
@@ -219,7 +192,7 @@
   want: |-
     func (c *C) DispatchTable() livegen.DispatchTable {
     	return livegen.DispatchTable{
-    		"C:Bump": func(lv bennu.Ctx, _ livegen.Event) error {
+    		"Bump": func(lv bennu.Ctx, _ livegen.Event) error {
     			c.Bump(lv)
     			return nil
     		},
@@ -234,7 +207,7 @@
   want: |-
     func (s *S) DispatchTable() livegen.DispatchTable {
     	return livegen.DispatchTable{
-    		"S:Hit": func(lv bennu.Ctx, _ livegen.Event) error {
+    		"Hit": func(lv bennu.Ctx, _ livegen.Event) error {
     			s.Hit(lv)
     			return nil
     		},
@@ -248,7 +221,7 @@
     templ cell(lv bennu.Ctx, c *C) { <button phx-click={ c.Inc }>x</button> }
     templ p(lv bennu.Ctx, b *B) { @cell(lv, &b.Left) <button phx-click={ b.Left.Dec }>d</button> }
   want: |-
-    "C:Dec": func(lv bennu.Ctx, _ livegen.Event) error {
+    "Dec": func(lv bennu.Ctx, _ livegen.Event) error {
     			c.Dec(lv)
     			return nil
     		},
@@ -266,7 +239,7 @@
   want: |-
     func (b *B) DispatchTable() livegen.DispatchTable {
     	return livegen.DispatchTable{
-    		"B:Clear": func(lv bennu.Ctx, _ livegen.Event) error {
+    		"Clear": func(lv bennu.Ctx, _ livegen.Event) error {
     			b.Clear(lv)
     			return nil
     		},
@@ -290,7 +263,7 @@
   want: |-
     func (c *C) DispatchTable() livegen.DispatchTable {
     	return livegen.DispatchTable{
-    		"C:Bump": func(lv bennu.Ctx, _ livegen.Event) error {
+    		"Bump": func(lv bennu.Ctx, _ livegen.Event) error {
     			c.Bump(lv)
     			return nil
     		},

@@ -28,7 +28,7 @@ func greetPageTree(lv bennu.Ctx, g *greeter) (*livegen.Tree, error) {
 		return nil, err_qd6
 	}
 	t_qd1.Set(5, markup_qd5)
-	t_qd1.Set(6, livegen.Text(livegen.On(lv, "greeter:Rename", livegen.Method[func(bennu.Ctx)](/*line greet.templ:17:35*/g.Rename/*line greet_live.go:31:156*/))))
+	t_qd1.Set(6, livegen.Text(livegen.On(lv, "Rename", livegen.Method[func(bennu.Ctx)](/*line greet.templ:17:35*/g.Rename/*line greet_live.go:31:148*/))))
 	return t_qd1, nil
 }
 
@@ -42,7 +42,7 @@ var greetPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (g *greeter) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"greeter:Rename": func(lv bennu.Ctx, _ livegen.Event) error {
+		"Rename": func(lv bennu.Ctx, _ livegen.Event) error {
 			g.Rename(lv)
 			return nil
 		},

@@ -78,9 +78,6 @@ func TestComponentIDs(t *testing.T) {
 			if len(got.Errors) > 0 {
 				t.Errorf("the probe found: %s", strings.Join(got.Errors, "; "))
 			}
-			if name, ok := duplicate(got.Events); ok {
-				t.Errorf("two components share the event %s in %v", name, got.Events)
-			}
 			if want := list(c.Events); want != nil && !slices.Equal(got.Events, want) {
 				t.Errorf("the page's events are %v, want %v", got.Events, want)
 			}
@@ -169,16 +166,4 @@ func list(value string) []string {
 		parts[i] = strings.TrimSpace(part)
 	}
 	return parts
-}
-
-// duplicate returns the first name that appears twice in the list.
-func duplicate(names []string) (string, bool) {
-	seen := map[string]bool{}
-	for _, name := range names {
-		if seen[name] {
-			return name, true
-		}
-		seen[name] = true
-	}
-	return "", false
 }

@@ -1,0 +1,14 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import "github.com/bilus/bennu"
+
+templ pathsPage(lv bennu.Ctx, s *paths) {
+	<div id="direct">@tickView(lv, &s.Box.Inner)</div>
+	<div id="nested">@pathBoxView(lv, &s.Box)</div>
+}
+
+templ pathBoxView(lv bennu.Ctx, b *pathBox) {
+	<span>@tickView(lv, &b.Inner)</span>
+}

@@ -112,13 +112,13 @@ encodes it with =wire.Rendered=, the encoder for a join reply. =Event=
 calls the handler with the view's =lv=, renders the page, compares the new
 tree with the last one through =tree.Compare=, and encodes the change
 with =wire.Diff=, the encoder for an event reply. It reports whether the
-render changed. Before each render, =interpreter.ResetTargets= clears the
+render changed. Before each render, =livectx.ResetRender= clears the
 components recorded by the previous render, as the interpreter's render
 does. Each call also drops collected warnings through
 =interpreter.ResetWarnings= so a long benchmark keeps a fixed heap,
 while =slog= still logs every warning. The handler runs under the page's
-=lv=. For a nested component's handler, use =lv.WithID= with the
-component's id.
+=lv=. For a nested component's handler, build its =lv= with the =With= calls
+of the generated code, such as =lv.WithField("Left")=.
 
 #+name: test-view
 #+caption: test/view.go
@@ -189,8 +189,11 @@ func (v *View) Event(tb testing.TB, handler func(lv bennu.Ctx)) bool {
 
 // render renders the page over a fresh templ context, after clearing recorded components.
 func (v *View) render() (*livegen.Tree, error) {
-	livectx.ResetTargets(v.lv)
+	livectx.ResetRender(v.lv)
 	t, err := v.page(v.lv.WithContext(templ.InitializeContext(v.lv)))
+	if err == nil {
+		err = livectx.RenderError(v.lv)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("render: %w", err)
 	}

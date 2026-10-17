@@ -42,7 +42,7 @@ func twinsPageTree(lv bennu.Ctx, t *twins) (*livegen.Tree, error) {
 		}
 	}
 	t_qd1.Set(1, rows_qd8)
-	t_qd1.Set(2, livegen.Text(livegen.On(lv, "twins:ResetFirst", livegen.Method[func(bennu.Ctx)](/*line twins.templ:19:40*/t.ResetFirst/*line twins_live.go:45:162*/))))
+	t_qd1.Set(2, livegen.Text(livegen.On(lv, "ResetFirst", livegen.Method[func(bennu.Ctx)](/*line twins.templ:19:40*/t.ResetFirst/*line twins_live.go:45:156*/))))
 	return t_qd1, nil
 }
 
@@ -60,7 +60,7 @@ var twinsPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (t *twins) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"twins:ResetFirst": func(lv bennu.Ctx, _ livegen.Event) error {
+		"ResetFirst": func(lv bennu.Ctx, _ livegen.Event) error {
 			t.ResetFirst(lv)
 			return nil
 		},

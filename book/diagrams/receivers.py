@@ -91,17 +91,17 @@ bracket(32, 20 + 57 - 12, 20 + 57 + LH * (len(written) - 1) + 4, "the handlers a
 P2 = 20 + 26 + 24 + LH * len(written) + 32 + 40
 sugared = [
     "templ rowsPage(lv bennu.Ctx, r *rows) {",
-    '  {{ _lv_Stats := lv.WithID("Stats") }}',
-    "  <button phx-click={ livegen.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit) }>hit</button>",
+    '  {{ _lv_1 := lv.WithField("Stats") }}',
+    "  <button phx-click={ livegen.On(_lv_1.Target(&r.Stats), r.Stats.Hit) }>hit</button>",
     "  <ul>",
     "    for _, it := range r.Items {",
     "      {{ _key5_6 := it.ID }}",
-    '      {{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key5_6)) }}',
-    '      {{ /* row lv */ _lv_Items_Owner := _lv_Items.WithID("Owner") }}',
+    '      {{ /* row lv */ _lv_2 := lv.WithField("Items").WithKey(_key5_6) }}',
+    '      {{ /* row lv */ _lv_3 := _lv_2.WithField("Owner") }}',
     "      <li>",
-    '        @rowCounter(lv.WithID(livegen.RowID("Items", _key5_6)).WithID("Counter"), &it.Counter)',
-    "        <button phx-click={ livegen.On(_lv_Items.Target(it), it.Bump) }>+1</button>",
-    "        <button phx-click={ livegen.On(_lv_Items_Owner.Target(it.Owner), it.Owner.Promote) }>promote</button>",
+    '        @rowCounter(lv.WithField("Items").WithKey(_key5_6).WithField("Counter"), &it.Counter)',
+    "        <button phx-click={ livegen.On(_lv_2.Target(it), it.Bump) }>+1</button>",
+    "        <button phx-click={ livegen.On(_lv_3.Target(it.Owner), it.Owner.Promote) }>promote</button>",
     "      </li>",
     "    }",
     "  </ul>",
@@ -109,14 +109,14 @@ sugared = [
 ]
 panel(20, P2, 1020, 26 + 24 + LH * len(sugared) + 32, "rows.templ, after the sugar and keys transforms")
 s = code(44, P2 + 57, sugared)
-s("t-stats-decl", 1, '_lv_Stats := lv.WithID("Stats")', BLUE, "the receiver's lv, declared once")
-s("t-stats-site", 2, "_lv_Stats.Target(&r.Stats)", BLUE, "Target at the first site on the path")
+s("t-stats-decl", 1, '_lv_1 := lv.WithField("Stats")', BLUE, "the receiver's lv, declared once")
+s("t-stats-site", 2, "_lv_1.Target(&r.Stats)", BLUE, "Target at the first site on the path")
 s("t-key", 5, "_key5_6 := it.ID", GRAY and ("#64748B", "#475569"), "the row's key, which the keys transform puts first")
-s("t-items-decl", 6, '_lv_Items := lv.WithID(livegen.RowID("Items", _key5_6))', PURPLE, "the row's lv, after the key")
-s("t-owner-decl", 7, '_lv_Items_Owner := _lv_Items.WithID("Owner")', AMBER, "the field's lv, after the row's")
-s("t-counter", 9, '.WithID("Counter")', GREEN, "the field's id after the row id, shared with a handler on it.Counter")
-s("t-it-site", 10, "_lv_Items.Target(it)", PURPLE, "")
-s("t-owner-site", 11, "_lv_Items_Owner.Target(it.Owner)", AMBER, "")
+s("t-items-decl", 6, '_lv_2 := lv.WithField("Items").WithKey(_key5_6)', PURPLE, "the row's lv, after the key")
+s("t-owner-decl", 7, '_lv_3 := _lv_2.WithField("Owner")', AMBER, "the field's lv, after the row's")
+s("t-counter", 9, '.WithField("Counter")', GREEN, "the field's step after the row's path, shared with a handler on it.Counter")
+s("t-it-site", 10, "_lv_2.Target(it)", PURPLE, "")
+s("t-owner-site", 11, "_lv_3.Target(it.Owner)", AMBER, "")
 bracket(32, P2 + 57 - 12, P2 + 57 + LH * (len(sugared) - 1) + 4, "every receiver named and recorded, the later sites bare", PURPLE)
 
 # Panel 3: what the bennu CLI writes for the receivers' types.
@@ -154,8 +154,8 @@ tables_right = [
     "// and the ids the lookup finds their receivers under",
     "Stats/stats:Hit                 Stats",
     "Items[3]/item:Bump              Items[3]",
-    "Items[3]/Owner/owner:Promote    Items[3]/Owner",
-    "Items[3]/Counter/counter:Inc    Items[3]/Counter",
+    "Items[3].Owner/owner:Promote    Items[3].Owner",
+    "Items[3].Counter/counter:Inc    Items[3].Counter",
 ]
 panel(20, P3, 1020, 26 + 24 + LH * len(tables_left) + 32, "rows_live.go, written by the bennu CLI")
 s = code(44, P3 + 57, tables_left)
@@ -166,8 +166,8 @@ s2 = code(560, P3 + 57, tables_right)
 s2("g-item", 0, "func (i *item) DispatchTable()", PURPLE, "")
 s2("g-name-stats", 11, "Stats/stats:Hit", BLUE, "")
 s2("g-name-it", 12, "Items[3]/item:Bump", PURPLE, "")
-s2("g-name-owner", 13, "Items[3]/Owner/owner:Promote", AMBER, "")
-s2("g-name-counter", 14, "Items[3]/Counter/counter:Inc", GREEN, "")
+s2("g-name-owner", 13, "Items[3].Owner/owner:Promote", AMBER, "")
+s2("g-name-counter", 14, "Items[3].Counter/counter:Inc", GREEN, "")
 note(1028, P3 + 26 + 24 + LH * len(tables_left) + 32 - 8, "the key set's dead-render-only blocks are left out of the second panel")
 
 connect("w-stats", "t-stats-site", BLUE)
