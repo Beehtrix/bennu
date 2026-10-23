@@ -12,7 +12,7 @@
     templ p(lv bennu.Ctx, b *B) {
     	{{ /* dead render only */ $1 := livegen.NewKeys() }}
     	for _, s := range b.Items {
-    		{{ $2 := s }}
+    		{{ /* key */ $2 := s }}
     		{{ /* dead render only */ if err := $1.Add($2); err != nil { return err } }}
     		<li>{ s }</li>
     	}
@@ -34,7 +34,7 @@
     		{{ /* dead render only */ $1 := livegen.NewKeys() }}
     		for _, it := range b.Items {
     			{{ k := it.ID }}
-    			{{ $2 := k }}
+    			{{ /* key */ $2 := k }}
     			{{ /* dead render only */ if err := $1.Add($2); err != nil { return err } }}
     			<li>{ it.Title }</li>
     		}
@@ -56,12 +56,12 @@
     templ p(lv bennu.Ctx, b *B) {
     	{{ /* dead render only */ $1 := livegen.NewKeys() }}
     	for i, r := range b.Grid {
-    		{{ $2 := i }}
+    		{{ /* key */ $2 := i }}
     		{{ /* dead render only */ if err := $1.Add($2); err != nil { return err } }}
     		<tr>
     			{{ /* dead render only */ $3 := livegen.NewKeys() }}
     			for _, c := range r {
-    				{{ $4 := c }}
+    				{{ /* key */ $4 := c }}
     				{{ /* dead render only */ if err := $3.Add($4); err != nil { return err } }}
     				<td>{ c }</td>
     			}
@@ -81,7 +81,7 @@
     templ p(lv bennu.Ctx, b *B) {
     	{{ /* dead render only */ $1 := livegen.NewKeys() }}
     	for _, it := range b.Items {
-    		{{ $2 := it.ID }}
+    		{{ /* key */ $2 := it.ID }}
     		{{ /* dead render only */ if err := $1.Add($2); err != nil { return err } }}
     		<dt>{ it.Title }</dt>
     		<dd>{ it.Note }</dd>
@@ -103,7 +103,7 @@
     		{{ /* stream */ _ = t.Users }}
     		{{ /* dead render only */ $1 := livegen.NewKeys() }}
     		for id, u := range t.Users.Items() {
-    			{{ $2 := id }}
+    			{{ /* key */ $2 := id }}
     			{{ /* dead render only */ if err := $1.Add($2); err != nil { return err } }}
     			<tr id={ id }>{ u.Name }</tr>
     		}

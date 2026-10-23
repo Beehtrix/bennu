@@ -97,15 +97,16 @@ func (w *templateWalk) visitor() *visitor.Visitor {
 		return nil
 	}
 	walkFor := v.ForExpression
-	// A row, with its receivers' lv declared before the keyed element:
+	// A row, with its receivers' lv declared after the key, before the row's element:
 	//
 	//	for _, it := range s.Items {
-	//		<li key={ it.ID } phx-click={ it.Bump }>x</li>
+	//		{{ /* key */ _key3_5 := it.ID }}
+	//		<li phx-click={ it.Bump }>x</li>
 	//	}
 	//
 	// gains, before the <li>:
 	//
-	//	{{ /* row lv */ _lv_1 := lv.WithField("Items").WithKey(_key3_5) }}
+	//	{{ _lv_1 := lv.WithField("Items").WithKey(_key3_5) }}
 	v.ForExpression = func(n *parser.ForExpression) error {
 		outer := w.cur
 		row := newRowScope(outer, n, w.pkg)
@@ -299,14 +300,17 @@ func newRowScope(up scope, f *parser.ForExpression, pkg gosrc.Package) *rowScope
 	r.header = loop
 	r.elem, r.elemErr = elementType(r, pkg)
 	steps, root, err := rangeSteps(loop.Range, up)
+	_, key, _, keyed := rowKey(f)
 	switch {
 	case errors.Is(err, errNoPath):
 		r.pathErr = fmt.Errorf("for %s: %s is not a field path from %s or from an outer loop's element, so no id can name its rows", header, loop.Range, up.template().stateName())
 	case err != nil:
 		r.pathErr = err // an outer loop's rows have no path
+	case !keyed:
+		r.pathErr = fmt.Errorf("for %s: the row declares no key, so no id can name its rows", header)
 	default:
 		r.collection, r.root = staticText(steps), root
-		r.steps = append(steps, newPathStep('[', KeyVar(f)))
+		r.steps = append(steps, newPathStep('[', key))
 	}
 	return r
 }
@@ -378,16 +382,19 @@ func (b *branchScope) parent() scope                { return b.up }
 func (b *branchScope) lookup(string) (symbol, bool) { return symbol{}, false }
 func (b *branchScope) recorded() map[string]bool    { return b.records }
 
-// declareRowLvs inserts the row's context declarations before the keyed element.
+// declareRowLvs inserts the row's context declarations after the key's declaration, before the row's element.
 func declareRowLvs(row *rowScope) error {
 	f := row.loop
 	decls, err := row.lvDeclarations(f.Expression.Range)
 	if err != nil || len(decls) == 0 {
 		return err
 	}
-	at := 0
-	if keyed := keyedElement(f); keyed != nil {
-		at = slices.Index(f.Children, parser.Node(keyed))
+	at, _, _, _ := rowKey(f)
+	for at < len(f.Children) {
+		if _, isElement := f.Children[at].(*parser.Element); isElement {
+			break
+		}
+		at++
 	}
 	f.Children = slices.Insert(f.Children, at, decls...)
 	return nil
@@ -397,7 +404,7 @@ func declareRowLvs(row *rowScope) error {
 func (t *templateScope) checkKey(f *parser.ForExpression, loop gosrc.For, collection string) error {
 	key, norm, ok := loopKey(f, loop)
 	if !ok {
-		return nil // a row without a key attribute
+		return nil // a row without a key
 	}
 	if norm == indexKey && sliced(loop.Range) {
 		return fmt.Errorf("for %s: the key %s counts positions in %s, not in its collection, so key the rows by the element", f.Expression.Value, key, loop.Range)
@@ -425,24 +432,17 @@ const (
 
 // loopKey returns the row's key, and its form with the loop's index and element renamed.
 func loopKey(f *parser.ForExpression, loop gosrc.For) (key, norm string, ok bool) {
-	el := keyedElement(f)
-	if el == nil {
+	_, _, key, ok = rowKey(f)
+	if !ok {
 		return "", "", false
 	}
-	for _, a := range el.Attributes {
-		x, isExpr := a.(*parser.ExpressionAttribute)
-		if !isExpr || x.Key.String() != "key" {
-			continue
-		}
-		key = strings.TrimSpace(x.Expression.Value)
-		e, err := goparser.ParseExpr(key)
-		if err != nil {
-			return key, key, true
-		}
-		renameLoopVars(e, loop)
-		return key, types.ExprString(e), true
+	key = strings.TrimSpace(key)
+	e, err := goparser.ParseExpr(key)
+	if err != nil {
+		return key, key, true
 	}
-	return "", "", false
+	renameLoopVars(e, loop)
+	return key, types.ExprString(e), true
 }
 
 // renameLoopVars renames the loop's index and element in a key, outside selected names.

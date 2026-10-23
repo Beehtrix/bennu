@@ -209,7 +209,7 @@ func newCodeBlock(code excerpt, before int) codeBlock {
 //	/* stream */ _ = t.Users                              the next loop's stream, no code block
 //	                 ^^^^^^^
 //	/* dead render only */ _keys4_6 := livegen.NewKeys()     skipped, the dead render's own code
-//	_key4_6 := id                                         in a row: the key as written, and a code block like any other
+//	/* key */ _key4_6 := id                               in a row: the key as written, and a code block like any other
 //	           ^^
 //	n := len(s)                                           a code block; n joins the locals
 func (mp *markupParser) consumeCode(n *parser.GoCode) error {

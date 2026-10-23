@@ -66,8 +66,8 @@
 - name: |-
     a comment's words are tokens
   pattern: |-
-    /* row lv */ $1 := k
+    /* key */ $1 := k
   source: |-
-    /* row lv */ _lv_2 := k
+    /* key */ _lv_2 := k
   bindings: |-
     $1=_lv_2

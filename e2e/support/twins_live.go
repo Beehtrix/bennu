@@ -18,7 +18,7 @@ func twinsPageTree(lv bennu.Ctx, t *twins) (*livegen.Tree, error) {
 	rows_qd3 := livegen.NewStreamList(twinsPageTreeStatics[1], batch_qd4.Ops())
 	for/*line twins.templ:10:8*/id, l := range batch_qd4.Items()/*line twins_live.go:19:90*/{
 		row_qd2 := livegen.NewRow(rows_qd3)
-		/*line twins.templ:11:14*/_key9_7 := id/*line twins_live.go:21:70*/
+		/*line twins.templ:11:14*//* key */ _key9_7 := id/*line twins_live.go:21:80*/
 		root_qd5 := livegen.NewRoot(twinsPageTreeStatics[2])
 		root_qd5.Set(0, livegen.Text(/*line twins.templ:11:14*/id/*line twins_live.go:23:88*/))
 		root_qd5.Set(1, livegen.Text(/*line twins.templ:11:21*/l/*line twins_live.go:24:87*/))
@@ -32,7 +32,7 @@ func twinsPageTree(lv bennu.Ctx, t *twins) (*livegen.Tree, error) {
 	rows_qd8 := livegen.NewStreamList(twinsPageTreeStatics[3], batch_qd9.Ops())
 	for/*line twins.templ:15:8*/id, l := range batch_qd9.Items()/*line twins_live.go:33:90*/{
 		row_qd7 := livegen.NewRow(rows_qd8)
-		/*line twins.templ:16:14*/_key14_7 := id/*line twins_live.go:35:71*/
+		/*line twins.templ:16:14*//* key */ _key14_7 := id/*line twins_live.go:35:81*/
 		root_qd10 := livegen.NewRoot(twinsPageTreeStatics[4])
 		root_qd10.Set(0, livegen.Text(/*line twins.templ:16:14*/id/*line twins_live.go:37:89*/))
 		root_qd10.Set(1, livegen.Text(/*line twins.templ:16:21*/l/*line twins_live.go:38:88*/))

@@ -12,11 +12,6 @@ import (
 	"github.com/bilus/bennu/internal/gosrc"
 )
 
-// RowLvMarker identifies the sugar transform's row receiver lv declarations for the later keys transform.
-// sugar puts them before the keyed element because its handler runs with its attributes, before any child.
-// They read the row's key variable, so beforeRowLvs puts the later key declaration before these marked blocks.
-const RowLvMarker = "/* row lv */"
-
 // receiver describes a handler's target expression and context id.
 type receiver struct {
 	row    *rowScope // the row whose id starts the receiver's id, or nil
@@ -99,7 +94,7 @@ func (t *templateScope) lvDeclarations(at parser.Range) []parser.Node {
 func (r *rowScope) lvDeclarations(at parser.Range) ([]parser.Node, error) {
 	var nodes []parser.Node
 	for _, d := range r.vars.declared {
-		text := RowLvMarker + " " + r.vars.names[d.id()] + " := "
+		text := r.vars.names[d.id()] + " := "
 		if d.path == "" {
 			rowLv, err := r.lv()
 			if err != nil {
@@ -243,18 +238,14 @@ func (t *templateScope) indexedElement(loop gosrc.For, p gosrc.Primary) (string,
 	return strings.CutPrefix(p.Rest, r.Rest+"["+loop.Index+"]")
 }
 
-// keyedElement finds the loop body's top-level element with a key attribute, or returns nil.
-func keyedElement(f *parser.ForExpression) *parser.Element {
-	for _, n := range f.Children {
-		el, ok := n.(*parser.Element)
-		if !ok {
-			continue
-		}
-		for _, a := range el.Attributes {
-			if x, ok := a.(*parser.ExpressionAttribute); ok && x.Key.String() == "key" {
-				return el
+// rowKey finds the row's marked key declaration among the loop's children: its index, name and expression.
+func rowKey(f *parser.ForExpression) (at int, name, expr string, ok bool) {
+	for i, n := range f.Children {
+		if code, isCode := n.(*parser.GoCode); isCode {
+			if name, expr, ok := parseKeyDeclaration(code.Expression.Value); ok {
+				return i, name, expr, true
 			}
 		}
 	}
-	return nil
+	return 0, "", "", false
 }

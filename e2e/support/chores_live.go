@@ -26,9 +26,9 @@ func choresPageTree(lv bennu.Ctx, s *chores) (*livegen.Tree, error) {
 	rows_qd3 := livegen.NewList(choresPageTreeStatics[1])
 	for/*line chores.templ:14:7*/_, t := range s.Items/*line chores_live.go:27:81*/{
 		row_qd2 := livegen.NewRow(rows_qd3)
-		/*line chores.templ:15:14*/_key13_6 := t.ID/*line chores_live.go:29:75*/
-		/*line chores.templ:14:7*//* row lv */ _lv_2 := lv.WithField("Items").WithKey(_key13_6)/*line chores_live.go:30:120*/
-		/*line chores.templ:14:7*//* row lv */ _lv_3 := _lv_2.WithField("Edit")/*line chores_live.go:31:104*/
+		/*line chores.templ:15:14*//* key */ _key13_6 := t.ID/*line chores_live.go:29:85*/
+		/*line chores.templ:14:7*/_lv_2 := lv.WithField("Items").WithKey(_key13_6)/*line chores_live.go:30:107*/
+		/*line chores.templ:14:7*/_lv_3 := _lv_2.WithField("Edit")/*line chores_live.go:31:90*/
 		root_qd4 := livegen.NewRoot(choresPageTreeStatics[2])
 		root_qd4.Set(0, livegen.Text(/*line chores.templ:15:26*/"chore-"+t.ID/*line chores_live.go:33:102*/))
 		root_qd4.Set(1, livegen.Text(/*line chores.templ:16:27*/t.Title/*line chores_live.go:34:95*/))

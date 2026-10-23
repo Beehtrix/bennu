@@ -23,7 +23,8 @@
   template: |-
     templ p(lv bennu.Ctx) {
     	for _, it := range x.Items {
-    		<b key={ it.ID } phx-click={ it.Add(1) }>x</b>
+    		{{ /* key */ k1 := it.ID }}
+    		<b phx-click={ it.Add(1) }>x</b>
     	}
     }
   expectedError: |-
@@ -51,7 +52,8 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID } phx-click={ it.Bump }>x</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li phx-click={ it.Bump }>x</li>
     	}
     }
   expectedError: |-
@@ -63,7 +65,8 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Visible() {
-    		<li key={ it.ID } phx-click={ it.Bump }>x</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li phx-click={ it.Bump }>x</li>
     	}
     }
   expectedError: |-
@@ -186,7 +189,8 @@
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
     		{{ c := it }}
-    		<li key={ it.ID }>@child(lv, c)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@child(lv, c)</li>
     	}
     }
   expectedError: |-
@@ -198,7 +202,8 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@child(lv, it.Cell())</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@child(lv, it.Cell())</li>
     	}
     }
   expectedError: |-
@@ -210,7 +215,8 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@child(lv, &it.Tags[0])</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@child(lv, &it.Tags[0])</li>
     	}
     }
   expectedError: |-
@@ -222,7 +228,8 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@child(lv, pick(it))</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@child(lv, pick(it))</li>
     	}
     }
   expectedError: |-
@@ -234,7 +241,8 @@
   template: |-
     templ p(lv bennu.Ctx, b *B, xs []*C) {
     	for _, it := range xs {
-    		<li key={ it.ID }>@child(lv, it)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@child(lv, it)</li>
     	}
     }
   expectedError: |-
@@ -246,7 +254,8 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range pick(b) {
-    		<li key={ it.ID }>@child(lv, it)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@child(lv, it)</li>
     	}
     }
   expectedError: |-
@@ -258,10 +267,12 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@cell(lv, it)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@cell(lv, it)</li>
     	}
     	for _, it := range b.Items {
-    		<li key={ it.Name }>@cell(lv, it)</li>
+    		{{ /* key */ k2 := it.Name }}
+    		<li>@cell(lv, it)</li>
     	}
     }
   expectedError: |-
@@ -273,7 +284,8 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for i, it := range b.Items[1:] {
-    		<li key={ i }>@cell(lv, it)</li>
+    		{{ /* key */ k1 := i }}
+    		<li>@cell(lv, it)</li>
     	}
     }
   expectedError: |-

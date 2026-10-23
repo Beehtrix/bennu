@@ -27,7 +27,7 @@ func devtoolsPageTree(lv bennu.Ctx, d *devtools) (*livegen.Tree, error) {
 	rows_qd7 := livegen.NewStreamList(devtoolsPageTreeStatics[1], batch_qd8.Ops())
 	for/*line devtool.templ:21:8*/id, w := range batch_qd8.Items()/*line devtool_live.go:28:94*/{
 		row_qd6 := livegen.NewRow(rows_qd7)
-		/*line devtool.templ:22:15*/_key20_7 := id/*line devtool_live.go:30:75*/
+		/*line devtool.templ:22:15*//* key */ _key20_7 := id/*line devtool_live.go:30:85*/
 		root_qd9 := livegen.NewRoot(devtoolsPageTreeStatics[2])
 		root_qd9.Set(0, livegen.Text(/*line devtool.templ:22:15*/id/*line devtool_live.go:32:92*/))
 		root_qd9.Set(1, livegen.Text(/*line devtool.templ:22:22*/w.Message/*line devtool_live.go:33:99*/))
@@ -47,7 +47,7 @@ func devtoolsPageTree(lv bennu.Ctx, d *devtools) (*livegen.Tree, error) {
 		rows_qd13 := livegen.NewList(devtoolsPageTreeStatics[4])
 		for/*line devtool.templ:30:10*/j, f := range appFrames(*c)/*line devtool_live.go:48:91*/{
 			row_qd12 := livegen.NewRow(rows_qd13)
-			/*line devtool.templ:31:18*/_key29_9 := j/*line devtool_live.go:50:75*/
+			/*line devtool.templ:31:18*//* key */ _key29_9 := j/*line devtool_live.go:50:85*/
 			root_qd14 := livegen.NewRoot(devtoolsPageTreeStatics[5])
 			root_qd14.Set(0, livegen.Text(/*line devtool.templ:31:24*/frameText(f)/*line devtool_live.go:52:105*/))
 			row_qd12.Set(0, root_qd14)
@@ -59,7 +59,7 @@ func devtoolsPageTree(lv bennu.Ctx, d *devtools) (*livegen.Tree, error) {
 		rows_qd17 := livegen.NewList(devtoolsPageTreeStatics[6])
 		for/*line devtool.templ:35:11*/j, f := range libraryFrames(*c)/*line devtool_live.go:60:95*/{
 			row_qd16 := livegen.NewRow(rows_qd17)
-			/*line devtool.templ:36:19*/_key34_10 := j/*line devtool_live.go:62:76*/
+			/*line devtool.templ:36:19*//* key */ _key34_10 := j/*line devtool_live.go:62:86*/
 			root_qd18 := livegen.NewRoot(devtoolsPageTreeStatics[7])
 			root_qd18.Set(0, livegen.Text(/*line devtool.templ:36:25*/frameText(f)/*line devtool_live.go:64:105*/))
 			row_qd16.Set(0, root_qd18)

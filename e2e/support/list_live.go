@@ -20,7 +20,7 @@ func listPageTree(lv bennu.Ctx, l *list) (*livegen.Tree, error) {
 		row_qd2 := livegen.NewRow(rows_qd3)
 		/*line list.templ:15:8*/n := len(it.Title)/*line list_live.go:21:72*/
 		/*line list.templ:16:8*/twice := it.ID * 2/*line list_live.go:22:72*/
-		/*line list.templ:17:15*/_key13_7 := it.ID/*line list_live.go:23:72*/
+		/*line list.templ:17:15*//* key */ _key13_7 := it.ID/*line list_live.go:23:82*/
 		root_qd4 := livegen.NewRoot(listPageTreeStatics[2])
 		root_qd4.Set(0, livegen.Text(/*line list.templ:18:28*/it.Title/*line list_live.go:25:92*/))
 		root_qd4.Set(1, livegen.Text(/*line list.templ:19:26*/strconv.Itoa(n)/*line list_live.go:26:99*/))
@@ -40,7 +40,7 @@ func listPageTree(lv bennu.Ctx, l *list) (*livegen.Tree, error) {
 	rows_qd7 := livegen.NewList(listPageTreeStatics[3])
 	for/*line list.templ:28:8*/_, it := range l.Items/*line list_live.go:41:78*/{
 		row_qd6 := livegen.NewRow(rows_qd7)
-		/*line list.templ:29:15*/_key27_7 := it.ID/*line list_live.go:43:72*/
+		/*line list.templ:29:15*//* key */ _key27_7 := it.ID/*line list_live.go:43:82*/
 		row_qd6.Set(0, livegen.Text(/*line list.templ:29:25*/it.Title/*line list_live.go:44:91*/))
 		row_qd6.Set(1, livegen.Text(/*line list.templ:30:39*/"pair-"+strconv.Itoa(it.ID)/*line list_live.go:45:111*/))
 		row_qd6.Set(2, livegen.Text(livegen.On(lv, "Reverse", livegen.Method[func(bennu.Ctx)](/*line list.templ:30:83*/l.Reverse/*line list_live.go:46:151*/))))
@@ -52,7 +52,7 @@ func listPageTree(lv bennu.Ctx, l *list) (*livegen.Tree, error) {
 	rows_qd10 := livegen.NewList(listPageTreeStatics[4])
 	for/*line list.templ:34:8*/_, tag := range l.Tags/*line list_live.go:53:78*/{
 		row_qd9 := livegen.NewRow(rows_qd10)
-		/*line list.templ:35:15*/_key33_7 := tag/*line list_live.go:55:70*/
+		/*line list.templ:35:15*//* key */ _key33_7 := tag/*line list_live.go:55:80*/
 		root_qd11 := livegen.NewRoot(listPageTreeStatics[5])
 		root_qd11.Set(0, livegen.Text(/*line list.templ:35:23*/tag/*line list_live.go:57:88*/))
 		row_qd9.Set(0, root_qd11)

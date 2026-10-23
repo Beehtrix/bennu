@@ -18,12 +18,12 @@ func gridPageTree(lv bennu.Ctx, g *grid) (*livegen.Tree, error) {
 	rows_qd3 := livegen.NewList(gridPageTreeStatics[1])
 	for/*line grid.templ:15:9*/_, row := range g.Rows/*line grid_live.go:19:78*/{
 		row_qd2 := livegen.NewRow(rows_qd3)
-		/*line grid.templ:16:16*/_key14_8 := row.ID/*line grid_live.go:21:73*/
+		/*line grid.templ:16:16*//* key */ _key14_8 := row.ID/*line grid_live.go:21:83*/
 		root_qd4 := livegen.NewRoot(gridPageTreeStatics[2])
 		rows_qd6 := livegen.NewList(gridPageTreeStatics[3])
 		for/*line grid.templ:17:11*/_, c := range row.Cells/*line grid_live.go:24:81*/{
 			row_qd5 := livegen.NewRow(rows_qd6)
-			/*line grid.templ:18:18*/_key16_10 := c.ID/*line grid_live.go:26:73*/
+			/*line grid.templ:18:18*//* key */ _key16_10 := c.ID/*line grid_live.go:26:83*/
 			root_qd7 := livegen.NewRoot(gridPageTreeStatics[4])
 			child_qd8, err_qd9 := gridCellTree(/*line grid.templ:18:35*/lv.WithField("Rows").WithKey(_key14_8).WithField("Cells").WithKey(_key16_10), c/*line grid_live.go:28:171*/)
 			if err_qd9 != nil {

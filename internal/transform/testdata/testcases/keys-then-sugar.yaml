@@ -14,9 +14,9 @@
     templ p(lv bennu.Ctx, b *B) {
     	{{ /* dead render only */ $1 := livegen.NewKeys() }}
     	for _, it := range b.Items {
-    		{{ $2 := it.ID }}
+    		{{ /* key */ $2 := it.ID }}
     		{{ /* dead render only */ if err := $1.Add($2); err != nil { return err } }}
-    		{{ /* row lv */ $3 := lv.WithField("Items").WithKey($2) }}
+    		{{ $3 := lv.WithField("Items").WithKey($2) }}
     		<li phx-click={ livegen.On($3.Target(it), "Bump", it.Bump) }>x</li>
     	}
     }
@@ -38,7 +38,7 @@
     templ p(lv bennu.Ctx, b *B) {
     	{{ /* dead render only */ $1 := livegen.NewKeys() }}
     	for _, it := range b.Items {
-    		{{ $2 := it.ID }}
+    		{{ /* key */ $2 := it.ID }}
     		{{ /* dead render only */ if err := $1.Add($2); err != nil { return err } }}
     		<li>@cell(lv.WithField("Items").WithKey($2), it)</li>
     	}
@@ -61,15 +61,15 @@
     	{{ /* dead render only */ $1 := livegen.NewKeys() }}
     	{{ /* dead render only */ $2 := livegen.NewKeys() }}
     	for _, it := range b.Items {
-    		{{ $3 := it.ID }}
+    		{{ /* key */ $3 := it.ID }}
     		{{ /* dead render only */ if err := $1.Add($3); err != nil { return err } }}
-    		{{ /* row lv */ $4 := lv.WithField("Items").WithKey($3) }}
+    		{{ $4 := lv.WithField("Items").WithKey($3) }}
     		<li phx-click={ livegen.On($4.Target(it), "Bump", it.Bump) }>x</li>
     	}
     	for _, it := range b.Items {
-    		{{ $5 := it.ID }}
+    		{{ /* key */ $5 := it.ID }}
     		{{ /* dead render only */ if err := $2.Add($5); err != nil { return err } }}
-    		{{ /* row lv */ $6 := lv.WithField("Items").WithKey($5) }}
+    		{{ $6 := lv.WithField("Items").WithKey($5) }}
     		<li phx-click={ livegen.On($6.Target(it), "Bump", it.Bump) }>y</li>
     	}
     }
@@ -91,14 +91,14 @@
     templ p(lv bennu.Ctx, b *B) {
     	{{ /* dead render only */ $1 := livegen.NewKeys() }}
     	for _, it := range b.Items {
-    		{{ $2 := it.ID }}
+    		{{ /* key */ $2 := it.ID }}
     		{{ /* dead render only */ if err := $1.Add($2); err != nil { return err } }}
     		<li>
     			{{ /* dead render only */ $3 := livegen.NewKeys() }}
     			for _, c := range it.Cells {
-    				{{ $4 := c.ID }}
+    				{{ /* key */ $4 := c.ID }}
     				{{ /* dead render only */ if err := $3.Add($4); err != nil { return err } }}
-    				{{ /* row lv */ $5 := lv.WithField("Items").WithKey($2).WithField("Cells").WithKey($4) }}
+    				{{ $5 := lv.WithField("Items").WithKey($2).WithField("Cells").WithKey($4) }}
     				<i phx-click={ livegen.On($5.Target(c), "Toggle", c.Toggle) }>x</i>
     			}
     		</li>

@@ -79,20 +79,6 @@ func branchesOf(n *parser.IfExpression) []*[]parser.Node {
 	return append(branches, &n.Else)
 }
 
-// beforeRowLvs moves the key's insertion point ahead of marked row context declarations.
-// The keys transform inserts at the keyed element's index, after the sugar's marked blocks
-// that read the key, so without this move the key would be declared after its use.
-func beforeRowLvs(nodes []parser.Node, at int) int {
-	for at > 0 {
-		code, ok := nodes[at-1].(*parser.GoCode)
-		if !ok || !strings.HasPrefix(strings.TrimSpace(code.Expression.Value), RowLvMarker) {
-			break
-		}
-		at--
-	}
-	return at
-}
-
 // DeadRenderOnly opens a code block the tree render skips.
 const DeadRenderOnly = "/* dead render only */"
 
@@ -141,9 +127,9 @@ func rewriteLoops(nodes *[]parser.Node, t *templateScope, container *parser.Elem
 				return err
 			}
 		}
-		value := goCode(KeyVar(f)+" := "+key.Value, key.Range)
+		value := goCode(KeyMarker+" "+KeyVar(f)+" := "+key.Value, key.Range)
 		check := goCode(fmt.Sprintf("%s if err := %s.Add(%s); err != nil { return err }", DeadRenderOnly, keySet(f), KeyVar(f)), key.Range)
-		f.Children = slices.Insert(f.Children, beforeRowLvs(f.Children, slices.Index(f.Children, parser.Node(keyed))), parser.Node(value), parser.Node(check))
+		f.Children = slices.Insert(f.Children, slices.Index(f.Children, parser.Node(keyed)), parser.Node(value), parser.Node(check))
 		sets = append(sets, goCode(DeadRenderOnly+" "+keySet(f)+" := "+templsrc.LivegenPkgName+".NewKeys()", f.Expression.Range))
 	}
 	if len(sets) == 0 {
@@ -333,7 +319,20 @@ func streamsOver(t *templateScope, f *parser.ForExpression, pkg gosrc.Package) b
 	return ok && strings.HasPrefix(ref.Text, "*stream.Stream[")
 }
 
-// KeyExpr reads the key expression out of keyVar's value block.
+// KeyMarker opens the block that declares a row's key.
+const KeyMarker = "/* key */"
+
+// parseKeyDeclaration reads the key's name and expression out of a marked declaration block.
+func parseKeyDeclaration(code string) (name, expr string, ok bool) {
+	decl, ok := strings.CutPrefix(strings.TrimSpace(code), KeyMarker+" ")
+	if !ok {
+		return "", "", false
+	}
+	return strings.Cut(decl, " := ")
+}
+
+// KeyExpr reads the key expression out of keyVar's declaration block.
 func KeyExpr(code, keyVar string) (string, bool) {
-	return strings.CutPrefix(code, keyVar+" := ")
+	name, expr, ok := parseKeyDeclaration(code)
+	return expr, ok && name == keyVar
 }

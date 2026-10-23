@@ -14,7 +14,7 @@
     }
   want: |-
     row_qd2 := livegen.NewRow(rows_qd3)
-    		_key6_6 := s
+    		/* key */ _key6_6 := s
     		root_qd4 := livegen.NewRoot(pTreeStatics[2])
     		root_qd4.Set(0, livegen.Text(s))
     		row_qd2.Set(0, root_qd4)
@@ -61,7 +61,7 @@
     }
   want: |-
     n := len(s)
-    		_key5_5 := s
+    		/* key */ _key5_5 := s
     		root_qd4 := livegen.NewRoot(pTreeStatics[2])
     		root_qd4.Set(0, livegen.Text(strconv.Itoa(n)))
 - name: |-
@@ -95,7 +95,7 @@
     if i >= b.N {
     			break
     		}
-    		_key5_5 := s
+    		/* key */ _key5_5 := s
     		root_qd4 := livegen.NewRoot(
 - name: |-
     a component in a row

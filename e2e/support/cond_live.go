@@ -48,7 +48,7 @@ func condPageTree(lv bennu.Ctx, c *cond) (*livegen.Tree, error) {
 		rows_qd9 := livegen.NewList(condPageTreeStatics[7])
 		for/*line cond.templ:38:10*/_, item := range c.Items/*line cond_live.go:49:82*/{
 			row_qd8 := livegen.NewRow(rows_qd9)
-			/*line cond.templ:39:17*/_key37_9 := item/*line cond_live.go:51:72*/
+			/*line cond.templ:39:17*//* key */ _key37_9 := item/*line cond_live.go:51:82*/
 			root_qd10 := livegen.NewRoot(condPageTreeStatics[8])
 			root_qd10.Set(0, livegen.Text(/*line cond.templ:39:26*/item/*line cond_live.go:53:90*/))
 			row_qd8.Set(0, root_qd10)
@@ -65,7 +65,7 @@ func condPageTree(lv bennu.Ctx, c *cond) (*livegen.Tree, error) {
 	rows_qd14 := livegen.NewList(condPageTreeStatics[10])
 	for/*line cond.templ:45:8*/_, item := range c.Items/*line cond_live.go:66:80*/{
 		row_qd13 := livegen.NewRow(rows_qd14)
-		/*line cond.templ:46:15*/_key44_7 := item/*line cond_live.go:68:71*/
+		/*line cond.templ:46:15*//* key */ _key44_7 := item/*line cond_live.go:68:81*/
 		root_qd15 := livegen.NewRoot(condPageTreeStatics[11])
 		if/*line cond.templ:47:9*/item == c.Selected/*line cond_live.go:70:74*/{
 			branch_qd16 := livegen.New(condPageTreeStatics[12])

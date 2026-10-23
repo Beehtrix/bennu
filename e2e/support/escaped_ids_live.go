@@ -17,7 +17,7 @@ func escapedIDsPageTree(lv bennu.Ctx, s *escapedIDs) (*livegen.Tree, error) {
 	rows_qd3 := livegen.NewList(escapedIDsPageTreeStatics[1])
 	for/*line escaped_ids.templ:9:7*/_, it := range s.Items[1:]/*line escaped_ids_live.go:18:95*/{
 		row_qd2 := livegen.NewRow(rows_qd3)
-		/*line escaped_ids.templ:10:14*/_key8_6 := it.ID/*line escaped_ids_live.go:20:85*/
+		/*line escaped_ids.templ:10:14*//* key */ _key8_6 := it.ID/*line escaped_ids_live.go:20:95*/
 		root_qd4 := livegen.NewRoot(escapedIDsPageTreeStatics[2])
 		child_qd5, err_qd6 := tickViewTree(/*line escaped_ids.templ:10:32*/lv.WithField("Items").WithKey(_key8_6), it/*line escaped_ids_live.go:22:147*/)
 		if err_qd6 != nil {
@@ -38,7 +38,7 @@ func escapedIDsPageTree(lv bennu.Ctx, s *escapedIDs) (*livegen.Tree, error) {
 	rows_qd11 := livegen.NewList(escapedIDsPageTreeStatics[3])
 	for/*line escaped_ids.templ:15:7*/_, l := range s.Labels/*line escaped_ids_live.go:39:92*/{
 		row_qd10 := livegen.NewRow(rows_qd11)
-		/*line escaped_ids.templ:16:14*/_key14_6 := l.Name/*line escaped_ids_live.go:41:87*/
+		/*line escaped_ids.templ:16:14*//* key */ _key14_6 := l.Name/*line escaped_ids_live.go:41:97*/
 		root_qd12 := livegen.NewRoot(escapedIDsPageTreeStatics[4])
 		child_qd13, err_qd14 := tickViewTree(/*line escaped_ids.templ:16:33*/lv.WithField("Labels").WithKey(_key14_6), l/*line escaped_ids_live.go:43:150*/)
 		if err_qd14 != nil {
@@ -54,12 +54,12 @@ func escapedIDsPageTree(lv bennu.Ctx, s *escapedIDs) (*livegen.Tree, error) {
 	rows_qd17 := livegen.NewList(escapedIDsPageTreeStatics[5])
 	for/*line escaped_ids.templ:20:7*/_, r := range s.Grid/*line escaped_ids_live.go:55:90*/{
 		row_qd16 := livegen.NewRow(rows_qd17)
-		/*line escaped_ids.templ:21:14*/_key19_6 := r.ID/*line escaped_ids_live.go:57:85*/
+		/*line escaped_ids.templ:21:14*//* key */ _key19_6 := r.ID/*line escaped_ids_live.go:57:95*/
 		root_qd18 := livegen.NewRoot(escapedIDsPageTreeStatics[6])
 		rows_qd20 := livegen.NewList(escapedIDsPageTreeStatics[7])
 		for/*line escaped_ids.templ:22:9*/_, c := range r.Cells/*line escaped_ids_live.go:60:92*/{
 			row_qd19 := livegen.NewRow(rows_qd20)
-			/*line escaped_ids.templ:23:15*/_key21_8 := c.ID/*line escaped_ids_live.go:62:86*/
+			/*line escaped_ids.templ:23:15*//* key */ _key21_8 := c.ID/*line escaped_ids_live.go:62:96*/
 			root_qd21 := livegen.NewRoot(escapedIDsPageTreeStatics[8])
 			child_qd22, err_qd23 := tickViewTree(/*line escaped_ids.templ:23:32*/lv.WithField("Grid").WithKey(_key19_6).WithField("Cells").WithKey(_key21_8), c/*line escaped_ids_live.go:64:186*/)
 			if err_qd23 != nil {
@@ -75,7 +75,7 @@ func escapedIDsPageTree(lv bennu.Ctx, s *escapedIDs) (*livegen.Tree, error) {
 		rows_qd26 := livegen.NewList(escapedIDsPageTreeStatics[9])
 		for/*line escaped_ids.templ:25:9*/_, o := range r.Others/*line escaped_ids_live.go:76:93*/{
 			row_qd25 := livegen.NewRow(rows_qd26)
-			/*line escaped_ids.templ:26:15*/_key24_8 := o.ID/*line escaped_ids_live.go:78:86*/
+			/*line escaped_ids.templ:26:15*//* key */ _key24_8 := o.ID/*line escaped_ids_live.go:78:96*/
 			root_qd27 := livegen.NewRoot(escapedIDsPageTreeStatics[10])
 			child_qd28, err_qd29 := tickViewTree(/*line escaped_ids.templ:26:32*/lv.WithField("Grid").WithKey(_key19_6).WithField("Others").WithKey(_key24_8), o/*line escaped_ids_live.go:80:187*/)
 			if err_qd29 != nil {

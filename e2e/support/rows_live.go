@@ -22,8 +22,8 @@ func rowsPageTree(lv bennu.Ctx, r *rows) (*livegen.Tree, error) {
 		/*line rows.templ:15:8*/if r.Filter && it.Hidden {
 			continue
 		}/*line rows_live.go:24:31*/
-		/*line rows.templ:16:15*/_key13_7 := it.ID/*line rows_live.go:25:72*/
-		/*line rows.templ:14:8*//* row lv */ _lv_1 := lv.WithField("Items").WithKey(_key13_7)/*line rows_live.go:26:116*/
+		/*line rows.templ:16:15*//* key */ _key13_7 := it.ID/*line rows_live.go:25:82*/
+		/*line rows.templ:14:8*/_lv_1 := lv.WithField("Items").WithKey(_key13_7)/*line rows_live.go:26:103*/
 		root_qd4 := livegen.NewRoot(rowsPageTreeStatics[2])
 		root_qd4.Set(0, livegen.Text(/*line rows.templ:17:28*/it.Title/*line rows_live.go:28:92*/))
 		child_qd5, err_qd6 := rowCounterTree(/*line rows.templ:17:58*/lv.WithField("Items").WithKey(_key13_7).WithField("Counter"), &it.Counter/*line rows_live.go:29:166*/)
@@ -49,7 +49,7 @@ func rowsPageTree(lv bennu.Ctx, r *rows) (*livegen.Tree, error) {
 	rows_qd11 := livegen.NewList(rowsPageTreeStatics[3])
 	for/*line rows.templ:25:8*/_, it := range r.Items/*line rows_live.go:50:78*/{
 		row_qd10 := livegen.NewRow(rows_qd11)
-		/*line rows.templ:26:15*/_key24_7 := it.ID/*line rows_live.go:52:72*/
+		/*line rows.templ:26:15*//* key */ _key24_7 := it.ID/*line rows_live.go:52:82*/
 		root_qd12 := livegen.NewRoot(rowsPageTreeStatics[4])
 		child_qd13, err_qd14 := rowCounterTree(/*line rows.templ:26:35*/lv.WithField("Items").WithKey(_key24_7).WithField("Counter"), &it.Counter/*line rows_live.go:54:168*/)
 		if err_qd14 != nil {
@@ -68,9 +68,9 @@ func rowsPageTree(lv bennu.Ctx, r *rows) (*livegen.Tree, error) {
 		/*line rows.templ:31:8*/if it.Owner == nil {
 			continue
 		}/*line rows_live.go:70:31*/
-		/*line rows.templ:32:15*/_key29_7 := it.Owner.Name/*line rows_live.go:71:80*/
-		/*line rows.templ:30:8*//* row lv */ _lv_2 := lv.WithField("Owned").WithKey(_key29_7)/*line rows_live.go:72:116*/
-		/*line rows.templ:30:8*//* row lv */ _lv_3 := _lv_2.WithField("Owner")/*line rows_live.go:73:101*/
+		/*line rows.templ:32:15*//* key */ _key29_7 := it.Owner.Name/*line rows_live.go:71:90*/
+		/*line rows.templ:30:8*/_lv_2 := lv.WithField("Owned").WithKey(_key29_7)/*line rows_live.go:72:103*/
+		/*line rows.templ:30:8*/_lv_3 := _lv_2.WithField("Owner")/*line rows_live.go:73:87*/
 		root_qd18 := livegen.NewRoot(rowsPageTreeStatics[6])
 		child_qd19, err_qd20 := rowCounterTree(/*line rows.templ:33:18*/lv.WithField("Owned").WithKey(_key29_7).WithField("Counter"), &it.Counter/*line rows_live.go:75:168*/)
 		if err_qd20 != nil {
@@ -88,7 +88,7 @@ func rowsPageTree(lv bennu.Ctx, r *rows) (*livegen.Tree, error) {
 	rows_qd23 := livegen.NewList(rowsPageTreeStatics[7])
 	for/*line rows.templ:40:8*/_, it := range r.Visible()/*line rows_live.go:89:82*/{
 		row_qd22 := livegen.NewRow(rows_qd23)
-		/*line rows.templ:41:15*/_key39_7 := it.ID/*line rows_live.go:91:72*/
+		/*line rows.templ:41:15*//* key */ _key39_7 := it.ID/*line rows_live.go:91:82*/
 		root_qd24 := livegen.NewRoot(rowsPageTreeStatics[8])
 		child_qd25, err_qd26 := rowCounterTree(/*line rows.templ:41:35*/lv.WithCall("Visible").WithKey(_key39_7).WithField("Counter"), &it.Counter/*line rows_live.go:93:169*/)
 		if err_qd26 != nil {
@@ -107,7 +107,7 @@ func rowsPageTree(lv bennu.Ctx, r *rows) (*livegen.Tree, error) {
 		/*line rows.templ:46:8*/if i >= r.Limit {
 			break
 		}/*line rows_live.go:109:32*/
-		/*line rows.templ:47:15*/_key44_7 := it.ID/*line rows_live.go:110:73*/
+		/*line rows.templ:47:15*//* key */ _key44_7 := it.ID/*line rows_live.go:110:83*/
 		root_qd30 := livegen.NewRoot(rowsPageTreeStatics[10])
 		root_qd30.Set(0, livegen.Text(/*line rows.templ:47:25*/it.Title/*line rows_live.go:112:94*/))
 		row_qd28.Set(0, root_qd30)
@@ -216,7 +216,7 @@ func rowsPanelTree(lv bennu.Ctx, p *panel) (*livegen.Tree, error) {
 	rows_qd3 := livegen.NewList(rowsPanelTreeStatics[1])
 	for/*line rows.templ:64:7*/_, it := range p.Items/*line rows_live.go:217:79*/{
 		row_qd2 := livegen.NewRow(rows_qd3)
-		/*line rows.templ:65:14*/_key63_6 := it.ID/*line rows_live.go:219:73*/
+		/*line rows.templ:65:14*//* key */ _key63_6 := it.ID/*line rows_live.go:219:83*/
 		root_qd4 := livegen.NewRoot(rowsPanelTreeStatics[2])
 		child_qd5, err_qd6 := rowCounterTree(/*line rows.templ:65:34*/lv.WithField("Items").WithKey(_key63_6).WithField("Counter"), &it.Counter/*line rows_live.go:221:167*/)
 		if err_qd6 != nil {

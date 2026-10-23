@@ -26,7 +26,7 @@ func usersPageTree(lv bennu.Ctx, u *users) (*livegen.Tree, error) {
 	rows_qd3 := livegen.NewStreamList(usersPageTreeStatics[1], batch_qd4.Ops())
 	for/*line users.templ:24:9*/id, user := range batch_qd4.Items()/*line users_live.go:27:93*/{
 		row_qd2 := livegen.NewRow(rows_qd3)
-		/*line users.templ:25:15*/_key23_8 := id/*line users_live.go:29:71*/
+		/*line users.templ:25:15*//* key */ _key23_8 := id/*line users_live.go:29:81*/
 		root_qd5 := livegen.NewRoot(usersPageTreeStatics[2])
 		root_qd5.Set(0, livegen.Text(/*line users.templ:25:15*/id/*line users_live.go:31:88*/))
 		root_qd5.Set(1, livegen.Text(/*line users.templ:26:26*/user.Name/*line users_live.go:32:95*/))

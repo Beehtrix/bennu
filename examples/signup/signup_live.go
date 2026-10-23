@@ -49,9 +49,9 @@ func signupPageTree(lv bennu.Ctx, s *signup) (*livegen.Tree, error) {
 	rows_qd3 := livegen.NewList(signupPageTreeStatics[1])
 	for/*line signup.templ:53:8*/_, t := range s.Items/*line signup_live.go:50:81*/{
 		row_qd2 := livegen.NewRow(rows_qd3)
-		/*line signup.templ:54:15*/_key52_7 := t.ID/*line signup_live.go:52:75*/
-		/*line signup.templ:53:8*//* row lv */ _lv_3 := lv.WithField("Items").WithKey(_key52_7)/*line signup_live.go:53:120*/
-		/*line signup.templ:53:8*//* row lv */ _lv_4 := _lv_3.WithField("Edit")/*line signup_live.go:54:104*/
+		/*line signup.templ:54:15*//* key */ _key52_7 := t.ID/*line signup_live.go:52:85*/
+		/*line signup.templ:53:8*/_lv_3 := lv.WithField("Items").WithKey(_key52_7)/*line signup_live.go:53:107*/
+		/*line signup.templ:53:8*/_lv_4 := _lv_3.WithField("Edit")/*line signup_live.go:54:90*/
 		root_qd4 := livegen.NewRoot(signupPageTreeStatics[2])
 		root_qd4.Set(0, livegen.Text(/*line signup.templ:54:27*/"task-"+t.ID/*line signup_live.go:56:101*/))
 		root_qd4.Set(1, livegen.Text(/*line signup.templ:55:25*/t.Title/*line signup_live.go:57:95*/))

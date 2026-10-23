@@ -69,7 +69,7 @@ func condAttrsPageTree(lv bennu.Ctx, c *condAttrs) (*livegen.Tree, error) {
 	rows_qd15 := livegen.NewList(condAttrsPageTreeStatics[13])
 	for/*line cond_attrs.templ:23:8*/_, item := range c.Items/*line cond_attrs_live.go:70:92*/{
 		row_qd14 := livegen.NewRow(rows_qd15)
-		/*line cond_attrs.templ:24:15*/_key22_7 := item/*line cond_attrs_live.go:72:83*/
+		/*line cond_attrs.templ:24:15*//* key */ _key22_7 := item/*line cond_attrs_live.go:72:93*/
 		root_qd16 := livegen.NewRoot(condAttrsPageTreeStatics[14])
 		if/*line cond_attrs.templ:24:25*/item == c.Selected/*line cond_attrs_live.go:74:87*/{
 			branch_qd17 := livegen.New(condAttrsPageTreeStatics[15])

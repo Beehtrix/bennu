@@ -237,13 +237,15 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@cell(lv, it)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@cell(lv, it)</li>
     	}
     }
   want: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@cell(lv.WithField("Items").WithKey($1), it)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@cell(lv.WithField("Items").WithKey(k1), it)</li>
     	}
     }
 - name: |-
@@ -253,19 +255,23 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@cell(lv, it)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@cell(lv, it)</li>
     	}
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@cell(lv, it)</li>
+    		{{ /* key */ k2 := it.ID }}
+    		<li>@cell(lv, it)</li>
     	}
     }
   want: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@cell(lv.WithField("Items").WithKey($1), it)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@cell(lv.WithField("Items").WithKey(k1), it)</li>
     	}
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@cell(lv.WithField("Items").WithKey($2), it)</li>
+    		{{ /* key */ k2 := it.ID }}
+    		<li>@cell(lv.WithField("Items").WithKey(k2), it)</li>
     	}
     }
 - name: |-
@@ -275,19 +281,23 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@cell(lv, it)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@cell(lv, it)</li>
     	}
     	for _, x := range b.Items {
-    		<li key={ x.ID }>@cell(lv, x)</li>
+    		{{ /* key */ k2 := x.ID }}
+    		<li>@cell(lv, x)</li>
     	}
     }
   want: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@cell(lv.WithField("Items").WithKey($1), it)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@cell(lv.WithField("Items").WithKey(k1), it)</li>
     	}
     	for _, x := range b.Items {
-    		<li key={ x.ID }>@cell(lv.WithField("Items").WithKey($2), x)</li>
+    		{{ /* key */ k2 := x.ID }}
+    		<li>@cell(lv.WithField("Items").WithKey(k2), x)</li>
     	}
     }
 - name: |-
@@ -297,13 +307,15 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items[1:] {
-    		<li key={ it.ID }>@cell(lv, it)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@cell(lv, it)</li>
     	}
     }
   want: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items[1:] {
-    		<li key={ it.ID }>@cell(lv.WithField("Items").WithKey($1), it)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@cell(lv.WithField("Items").WithKey(k1), it)</li>
     	}
     }
 - name: |-
@@ -313,9 +325,11 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, r := range b.Rows {
-    		<div key={ r.ID }>
+    		{{ /* key */ k1 := r.ID }}
+    		<div>
     			for _, c := range r.Cells {
-    				<i key={ c.ID }>@cell(lv, c)</i>
+    				{{ /* key */ k2 := c.ID }}
+    				<i>@cell(lv, c)</i>
     			}
     		</div>
     	}
@@ -323,9 +337,11 @@
   want: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, r := range b.Rows {
-    		<div key={ r.ID }>
+    		{{ /* key */ k1 := r.ID }}
+    		<div>
     			for _, c := range r.Cells {
-    				<i key={ c.ID }>@cell(lv.WithField("Rows").WithKey($1).WithField("Cells").WithKey($2), c)</i>
+    				{{ /* key */ k2 := c.ID }}
+    				<i>@cell(lv.WithField("Rows").WithKey(k1).WithField("Cells").WithKey(k2), c)</i>
     			}
     		</div>
     	}
@@ -337,12 +353,15 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, r := range b.Rows {
-    		<div key={ r.ID }>
+    		{{ /* key */ k1 := r.ID }}
+    		<div>
     			for _, c := range r.Cells {
-    				<i key={ c.ID }>@cell(lv, c)</i>
+    				{{ /* key */ k2 := c.ID }}
+    				<i>@cell(lv, c)</i>
     			}
     			for _, o := range r.Others {
-    				<u key={ o.ID }>@cell(lv, o)</u>
+    				{{ /* key */ k3 := o.ID }}
+    				<u>@cell(lv, o)</u>
     			}
     		</div>
     	}
@@ -350,12 +369,15 @@
   want: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, r := range b.Rows {
-    		<div key={ r.ID }>
+    		{{ /* key */ k1 := r.ID }}
+    		<div>
     			for _, c := range r.Cells {
-    				<i key={ c.ID }>@cell(lv.WithField("Rows").WithKey($1).WithField("Cells").WithKey($2), c)</i>
+    				{{ /* key */ k2 := c.ID }}
+    				<i>@cell(lv.WithField("Rows").WithKey(k1).WithField("Cells").WithKey(k2), c)</i>
     			}
     			for _, o := range r.Others {
-    				<u key={ o.ID }>@cell(lv.WithField("Rows").WithKey($1).WithField("Others").WithKey($3), o)</u>
+    				{{ /* key */ k3 := o.ID }}
+    				<u>@cell(lv.WithField("Rows").WithKey(k1).WithField("Others").WithKey(k3), o)</u>
     			}
     		</div>
     	}
@@ -367,13 +389,15 @@
   template: |-
     templ p(lv bennu.Ctx, l *L) {
     	for _, it := range *l {
-    		<li key={ it.ID }>@cell(lv, it)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@cell(lv, it)</li>
     	}
     }
   want: |-
     templ p(lv bennu.Ctx, l *L) {
     	for _, it := range *l {
-    		<li key={ it.ID }>@cell(lv.WithKey($1), it)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@cell(lv.WithKey(k1), it)</li>
     	}
     }
 - name: |-
@@ -383,19 +407,23 @@
   template: |-
     templ p(lv bennu.Ctx, l *L) {
     	for _, it := range *l {
-    		<li key={ it.ID }>@cell(lv, it)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@cell(lv, it)</li>
     	}
     	for _, it := range *l {
-    		<li key={ it.ID }>@cell(lv, it)</li>
+    		{{ /* key */ k2 := it.ID }}
+    		<li>@cell(lv, it)</li>
     	}
     }
   want: |-
     templ p(lv bennu.Ctx, l *L) {
     	for _, it := range *l {
-    		<li key={ it.ID }>@cell(lv.WithKey($1), it)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@cell(lv.WithKey(k1), it)</li>
     	}
     	for _, it := range *l {
-    		<li key={ it.ID }>@cell(lv.WithKey($2), it)</li>
+    		{{ /* key */ k2 := it.ID }}
+    		<li>@cell(lv.WithKey(k2), it)</li>
     	}
     }
 - name: |-
@@ -405,12 +433,15 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for i := range b.Grid {
-    		<div key={ i }>
+    		{{ /* key */ k1 := i }}
+    		<div>
     			for _, c := range b.Grid[i] {
-    				<i key={ c.ID }>@cell(lv, c)</i>
+    				{{ /* key */ k2 := c.ID }}
+    				<i>@cell(lv, c)</i>
     			}
     			for _, c := range b.Grid[i] {
-    				<u key={ c.ID }>@cell(lv, c)</u>
+    				{{ /* key */ k3 := c.ID }}
+    				<u>@cell(lv, c)</u>
     			}
     		</div>
     	}
@@ -418,12 +449,15 @@
   want: |-
     templ p(lv bennu.Ctx, b *B) {
     	for i := range b.Grid {
-    		<div key={ i }>
+    		{{ /* key */ k1 := i }}
+    		<div>
     			for _, c := range b.Grid[i] {
-    				<i key={ c.ID }>@cell(lv.WithField("Grid").WithKey($1).WithKey($2), c)</i>
+    				{{ /* key */ k2 := c.ID }}
+    				<i>@cell(lv.WithField("Grid").WithKey(k1).WithKey(k2), c)</i>
     			}
     			for _, c := range b.Grid[i] {
-    				<u key={ c.ID }>@cell(lv.WithField("Grid").WithKey($1).WithKey($3), c)</u>
+    				{{ /* key */ k3 := c.ID }}
+    				<u>@cell(lv.WithField("Grid").WithKey(k1).WithKey(k3), c)</u>
     			}
     		</div>
     	}
@@ -435,9 +469,11 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, r := range b.Rows[1:] {
-    		<div key={ r.ID }>
+    		{{ /* key */ k1 := r.ID }}
+    		<div>
     			for _, it := range b.Items {
-    				<i key={ it.ID } phx-click={ it.Inc }>x</i>
+    				{{ /* key */ k2 := it.ID }}
+    				<i phx-click={ it.Inc }>x</i>
     			}
     		</div>
     	}
@@ -445,10 +481,12 @@
   want: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, r := range b.Rows[1:] {
-    		<div key={ r.ID }>
+    		{{ /* key */ k1 := r.ID }}
+    		<div>
     			for _, it := range b.Items {
-    				{{ /* row lv */ $1 := lv.WithField("Items").WithKey($2) }}
-    				<i key={ it.ID } phx-click={ livegen.On($1.Target(it), "Inc", it.Inc) }>x</i>
+    				{{ /* key */ k2 := it.ID }}
+    				{{ $1 := lv.WithField("Items").WithKey(k2) }}
+    				<i phx-click={ livegen.On($1.Target(it), "Inc", it.Inc) }>x</i>
     			}
     		</div>
     	}
@@ -512,14 +550,16 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID } phx-click={ it.Bump }>x</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li phx-click={ it.Bump }>x</li>
     	}
     }
   want: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		{{ /* row lv */ $1 := lv.WithField("Items").WithKey($2) }}
-    		<li key={ it.ID } phx-click={ livegen.On($1.Target(it), "Bump", it.Bump) }>x</li>
+    		{{ /* key */ k1 := it.ID }}
+    		{{ $1 := lv.WithField("Items").WithKey(k1) }}
+    		<li phx-click={ livegen.On($1.Target(it), "Bump", it.Bump) }>x</li>
     	}
     }
 - name: |-
@@ -529,15 +569,17 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID } phx-click={ it.Owner.Promote }>x</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li phx-click={ it.Owner.Promote }>x</li>
     	}
     }
   want: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		{{ /* row lv */ $1 := lv.WithField("Items").WithKey($2) }}
-    		{{ /* row lv */ $3 := $1.WithField("Owner") }}
-    		<li key={ it.ID } phx-click={ livegen.On($3.Target(it.Owner), "Promote", it.Owner.Promote) }>x</li>
+    		{{ /* key */ k1 := it.ID }}
+    		{{ $1 := lv.WithField("Items").WithKey(k1) }}
+    		{{ $2 := $1.WithField("Owner") }}
+    		<li phx-click={ livegen.On($2.Target(it.Owner), "Promote", it.Owner.Promote) }>x</li>
     	}
     }
 - name: |-
@@ -547,21 +589,25 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID } phx-click={ it.Bump }>x</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li phx-click={ it.Bump }>x</li>
     	}
     	for _, it := range b.Items {
-    		<li key={ it.ID } phx-click={ it.Bump }>y</li>
+    		{{ /* key */ k2 := it.ID }}
+    		<li phx-click={ it.Bump }>y</li>
     	}
     }
   want: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		{{ /* row lv */ $1 := lv.WithField("Items").WithKey($2) }}
-    		<li key={ it.ID } phx-click={ livegen.On($1.Target(it), "Bump", it.Bump) }>x</li>
+    		{{ /* key */ k1 := it.ID }}
+    		{{ $1 := lv.WithField("Items").WithKey(k1) }}
+    		<li phx-click={ livegen.On($1.Target(it), "Bump", it.Bump) }>x</li>
     	}
     	for _, it := range b.Items {
-    		{{ /* row lv */ $3 := lv.WithField("Items").WithKey($4) }}
-    		<li key={ it.ID } phx-click={ livegen.On($3.Target(it), "Bump", it.Bump) }>y</li>
+    		{{ /* key */ k2 := it.ID }}
+    		{{ $2 := lv.WithField("Items").WithKey(k2) }}
+    		<li phx-click={ livegen.On($2.Target(it), "Bump", it.Bump) }>y</li>
     	}
     }
 - name: |-
@@ -571,9 +617,11 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, r := range b.Items {
-    		<div key={ r.ID } phx-click={ r.Bump }>
+    		{{ /* key */ k1 := r.ID }}
+    		<div phx-click={ r.Bump }>
     			for _, x := range b.Items {
-    				<i key={ x.ID } phx-click={ x.Bump }>y</i>
+    				{{ /* key */ k2 := x.ID }}
+    				<i phx-click={ x.Bump }>y</i>
     			}
     		</div>
     	}
@@ -581,11 +629,13 @@
   want: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, r := range b.Items {
-    		{{ /* row lv */ $1 := lv.WithField("Items").WithKey($2) }}
-    		<div key={ r.ID } phx-click={ livegen.On($1.Target(r), "Bump", r.Bump) }>
+    		{{ /* key */ k1 := r.ID }}
+    		{{ $1 := lv.WithField("Items").WithKey(k1) }}
+    		<div phx-click={ livegen.On($1.Target(r), "Bump", r.Bump) }>
     			for _, x := range b.Items {
-    				{{ /* row lv */ $3 := lv.WithField("Items").WithKey($4) }}
-    				<i key={ x.ID } phx-click={ livegen.On($3.Target(x), "Bump", x.Bump) }>y</i>
+    				{{ /* key */ k2 := x.ID }}
+    				{{ $2 := lv.WithField("Items").WithKey(k2) }}
+    				<i phx-click={ livegen.On($2.Target(x), "Bump", x.Bump) }>y</i>
     			}
     		</div>
     	}
@@ -597,14 +647,16 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID } phx-click={ it.Add(2) }>x</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li phx-click={ it.Add(2) }>x</li>
     	}
     }
   want: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		{{ /* row lv */ $1 := lv.WithField("Items").WithKey($2) }}
-    		<li key={ it.ID } phx-click={ livegen.On($1.Target(it), "Add", it.Add) } phx-value-n={ 2 }>x</li>
+    		{{ /* key */ k1 := it.ID }}
+    		{{ $1 := lv.WithField("Items").WithKey(k1) }}
+    		<li phx-click={ livegen.On($1.Target(it), "Add", it.Add) } phx-value-n={ 2 }>x</li>
     	}
     }
 - name: |-
@@ -614,13 +666,15 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@cell(lv, &it.Counter)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@cell(lv, &it.Counter)</li>
     	}
     }
   want: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@cell(lv.WithField("Items").WithKey($1).WithField("Counter"), &it.Counter)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@cell(lv.WithField("Items").WithKey(k1).WithField("Counter"), &it.Counter)</li>
     	}
     }
 - name: |-
@@ -630,13 +684,15 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@child(lv, &b.Total)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@child(lv, &b.Total)</li>
     	}
     }
   want: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@child(lv.WithField("Total"), &b.Total)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@child(lv.WithField("Total"), &b.Total)</li>
     	}
     }
 - name: |-
@@ -646,13 +702,15 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@child(lv, b)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@child(lv, b)</li>
     	}
     }
   want: |-
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@child(lv, b)</li>
+    		{{ /* key */ k1 := it.ID }}
+    		<li>@child(lv, b)</li>
     	}
     }
 - name: |-
@@ -780,14 +838,16 @@
   template: |-
     templ p(lv bennu.Ctx, s *S) {
     	for _, r := range s.Items {
-    		<form key={ r.ID } for={ r.Edit } phx-submit={ r.Save }><input name="title" value={ r.Edit.Title }/></form>
+    		{{ /* key */ k1 := r.ID }}
+    		<form for={ r.Edit } phx-submit={ r.Save }><input name="title" value={ r.Edit.Title }/></form>
     	}
     }
   want: |-
     templ p(lv bennu.Ctx, s *S) {
     	for _, r := range s.Items {
-    		{{ /* row lv */ $1 := lv.WithField("Items").WithKey($2) }}
-    		<form key={ r.ID } for={ livegen.For(lv, &r.Edit, _form.Sync) } phx-submit={ livegen.On($1.Target(r), "Save?for=Edit", r.Save) }><input name="title" value={ r.Edit.Text("title") }/></form>
+    		{{ /* key */ k1 := r.ID }}
+    		{{ $1 := lv.WithField("Items").WithKey(k1) }}
+    		<form for={ livegen.For(lv, &r.Edit, _form.Sync) } phx-submit={ livegen.On($1.Target(r), "Save?for=Edit", r.Save) }><input name="title" value={ r.Edit.Text("title") }/></form>
     	}
     }
 - name: |-

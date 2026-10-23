@@ -28,7 +28,7 @@ func named(transform string, err error) error {
 
 // Default returns the transforms in the order the bennu CLI applies them.
 func Default() []RewriteFn {
-	return []RewriteFn{Sugar, Keys, CheckboxHiddenInput, RadioHiddenInput, ImportForm, ImportLivegen}
+	return []RewriteFn{Keys, Sugar, CheckboxHiddenInput, RadioHiddenInput, ImportForm, ImportLivegen}
 }
 
 // formPkgName is the transforms' name for the form package in a template.

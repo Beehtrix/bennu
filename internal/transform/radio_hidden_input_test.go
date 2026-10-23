@@ -9,4 +9,6 @@ import (
 )
 
 // TestRadioHiddenInput checks the radio transform's output for each spec row.
-func TestRadioHiddenInput(t *testing.T) { matchCases(t, "testdata/testcases/radio_hidden_input.yaml", transform.RadioHiddenInput) }
+func TestRadioHiddenInput(t *testing.T) {
+	matchCases(t, "testdata/testcases/radio_hidden_input.yaml", transform.RadioHiddenInput)
+}

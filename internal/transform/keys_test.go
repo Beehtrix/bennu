@@ -10,10 +10,14 @@ import (
 )
 
 // TestKeys checks the keys transform's output for each spec row.
-func TestKeys(t *testing.T) { matchCases(t, "testdata/testcases/keys.yaml", transform.Keys) }
+func TestKeys(t *testing.T) {
+	matchCases(t, "testdata/testcases/keys.yaml", transform.Keys)
+}
 
 // TestKeysRejects checks the keys transform's rejection of each spec row.
-func TestKeysRejects(t *testing.T) { rejectCases(t, "testdata/testcases/keys-rejects.yaml", transform.Keys) }
+func TestKeysRejects(t *testing.T) {
+	rejectCases(t, "testdata/testcases/keys-rejects.yaml", transform.Keys)
+}
 
 // TestKeysRejectsAStreamLoopOutsideAContainer checks the scan-based rejection of a stream ranged like a list.
 func TestKeysRejectsAStreamLoopOutsideAContainer(t *testing.T) {

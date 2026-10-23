@@ -33,7 +33,7 @@ func dashboardPageTree(lv bennu.Ctx, d *Dashboard) (*livegen.Tree, error) {
 	rows_qd7 := livegen.NewList(dashboardPageTreeStatics[1])
 	for/*line dashboard.templ:69:10*/_, n := range d.Notifications/*line dashboard_live.go:34:96*/{
 		row_qd6 := livegen.NewRow(rows_qd7)
-		/*line dashboard.templ:70:17*/_key68_9 := n.ID/*line dashboard_live.go:36:81*/
+		/*line dashboard.templ:70:17*//* key */ _key68_9 := n.ID/*line dashboard_live.go:36:91*/
 		root_qd8 := livegen.NewRoot(dashboardPageTreeStatics[2])
 		style_qd9, names_qd10 := livegen.ClassAttr(lv, []any{/*line dashboard.templ:70:32*/templ.KV("read", n.Read)/*line dashboard_live.go:38:143*/}...)
 		root_qd8.Set(0, style_qd9)
@@ -52,7 +52,7 @@ func dashboardPageTree(lv bennu.Ctx, d *Dashboard) (*livegen.Tree, error) {
 	rows_qd15 := livegen.NewList(dashboardPageTreeStatics[3])
 	for/*line dashboard.templ:78:9*/_, p := range d.Projects/*line dashboard_live.go:53:90*/{
 		row_qd14 := livegen.NewRow(rows_qd15)
-		/*line dashboard.templ:79:16*/_key77_8 := p.ID/*line dashboard_live.go:55:81*/
+		/*line dashboard.templ:79:16*//* key */ _key77_8 := p.ID/*line dashboard_live.go:55:91*/
 		root_qd16 := livegen.NewRoot(dashboardPageTreeStatics[4])
 		style_qd17, names_qd18 := livegen.ClassAttr(lv, []any{/*line dashboard.templ:79:31*/templ.KV("active", p.ID == d.Current)/*line dashboard_live.go:57:157*/}...)
 		root_qd16.Set(0, style_qd17)
@@ -70,7 +70,7 @@ func dashboardPageTree(lv bennu.Ctx, d *Dashboard) (*livegen.Tree, error) {
 	rows_qd21 := livegen.NewList(dashboardPageTreeStatics[5])
 	for/*line dashboard.templ:89:9*/_, s := range d.Stats/*line dashboard_live.go:71:87*/{
 		row_qd20 := livegen.NewRow(rows_qd21)
-		/*line dashboard.templ:90:17*/_key88_8 := s.Label/*line dashboard_live.go:73:84*/
+		/*line dashboard.templ:90:17*//* key */ _key88_8 := s.Label/*line dashboard_live.go:73:94*/
 		root_qd22 := livegen.NewRoot(dashboardPageTreeStatics[6])
 		style_qd23, names_qd24 := livegen.ClassAttr(lv, []any{/*line dashboard.templ:90:35*/"card " + s.Trend/*line dashboard_live.go:75:137*/}...)
 		root_qd22.Set(0, style_qd23)
@@ -87,7 +87,7 @@ func dashboardPageTree(lv bennu.Ctx, d *Dashboard) (*livegen.Tree, error) {
 	rows_qd27 := livegen.NewList(dashboardPageTreeStatics[7])
 	for/*line dashboard.templ:98:9*/_, t := range d.Tabs()/*line dashboard_live.go:88:88*/{
 		row_qd26 := livegen.NewRow(rows_qd27)
-		/*line dashboard.templ:99:20*/_key97_8 := t.Status/*line dashboard_live.go:90:85*/
+		/*line dashboard.templ:99:20*//* key */ _key97_8 := t.Status/*line dashboard_live.go:90:95*/
 		root_qd28 := livegen.NewRoot(dashboardPageTreeStatics[8])
 		style_qd29, names_qd30 := livegen.ClassAttr(lv, []any{/*line dashboard.templ:99:39*/templ.KV("active", t.Active)/*line dashboard_live.go:92:148*/}...)
 		root_qd28.Set(0, style_qd29)
@@ -105,7 +105,7 @@ func dashboardPageTree(lv bennu.Ctx, d *Dashboard) (*livegen.Tree, error) {
 	rows_qd33 := livegen.NewList(dashboardPageTreeStatics[9])
 	for/*line dashboard.templ:107:10*/_, it := range d.Visible()/*line dashboard_live.go:106:95*/{
 		row_qd32 := livegen.NewRow(rows_qd33)
-		/*line dashboard.templ:108:17*/_key106_9 := it.ID/*line dashboard_live.go:108:85*/
+		/*line dashboard.templ:108:17*//* key */ _key106_9 := it.ID/*line dashboard_live.go:108:95*/
 		root_qd34 := livegen.NewRoot(dashboardPageTreeStatics[10])
 		style_qd35, names_qd36 := livegen.ClassAttr(lv, []any{/*line dashboard.templ:108:33*/templ.KV("selected", it.Selected)/*line dashboard_live.go:110:155*/}...)
 		root_qd34.Set(0, style_qd35)
@@ -124,7 +124,7 @@ func dashboardPageTree(lv bennu.Ctx, d *Dashboard) (*livegen.Tree, error) {
 	rows_qd41 := livegen.NewList(dashboardPageTreeStatics[11])
 	for/*line dashboard.templ:113:9*/_, e := range d.Activity/*line dashboard_live.go:125:92*/{
 		row_qd40 := livegen.NewRow(rows_qd41)
-		/*line dashboard.templ:114:21*/_key112_8 := e.ID/*line dashboard_live.go:127:84*/
+		/*line dashboard.templ:114:21*//* key */ _key112_8 := e.ID/*line dashboard_live.go:127:94*/
 		root_qd42 := livegen.NewRoot(dashboardPageTreeStatics[12])
 		child_qd43, err_qd44 := activityItemTree(/*line dashboard.templ:114:56*/lv.WithField("Activity").WithKey(_key112_8), e/*line dashboard_live.go:129:155*/)
 		if err_qd44 != nil {
@@ -140,7 +140,7 @@ func dashboardPageTree(lv bennu.Ctx, d *Dashboard) (*livegen.Tree, error) {
 	rows_qd47 := livegen.NewList(dashboardPageTreeStatics[13])
 	for/*line dashboard.templ:119:8*/_, m := range d.Team/*line dashboard_live.go:141:88*/{
 		row_qd46 := livegen.NewRow(rows_qd47)
-		/*line dashboard.templ:120:16*/_key118_7 := m.ID/*line dashboard_live.go:143:84*/
+		/*line dashboard.templ:120:16*//* key */ _key118_7 := m.ID/*line dashboard_live.go:143:94*/
 		root_qd48 := livegen.NewRoot(dashboardPageTreeStatics[14])
 		style_qd49, names_qd50 := livegen.ClassAttr(lv, []any{/*line dashboard.templ:120:31*/m.Class()/*line dashboard_live.go:145:131*/}...)
 		root_qd48.Set(0, style_qd49)
@@ -233,7 +233,7 @@ func issueRowTree(lv bennu.Ctx, it *issue) (*livegen.Tree, error) {
 	rows_qd9 := livegen.NewList(issueRowTreeStatics[1])
 	for/*line dashboard.templ:138:7*/_, l := range it.Labels/*line dashboard_live.go:234:91*/{
 		row_qd8 := livegen.NewRow(rows_qd9)
-		/*line dashboard.templ:139:16*/_key137_6 := l.Name/*line dashboard_live.go:236:86*/
+		/*line dashboard.templ:139:16*//* key */ _key137_6 := l.Name/*line dashboard_live.go:236:96*/
 		root_qd10 := livegen.NewRoot(issueRowTreeStatics[2])
 		style_qd11, names_qd12 := livegen.ClassAttr(lv, []any{/*line dashboard.templ:139:33*/"label " + l.Color/*line dashboard_live.go:238:140*/}...)
 		root_qd10.Set(0, style_qd11)

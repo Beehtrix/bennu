@@ -24,7 +24,7 @@ func groupsPageTree(lv bennu.Ctx, g *groups) (*livegen.Tree, error) {
 	rows_qd3 := livegen.NewList(groupsPageTreeStatics[1])
 	for/*line groups.templ:13:7*/_, c := range palette/*line groups_live.go:25:81*/{
 		row_qd2 := livegen.NewRow(rows_qd3)
-		/*line groups.templ:14:17*/_key12_6 := string(c)/*line groups_live.go:27:80*/
+		/*line groups.templ:14:17*//* key */ _key12_6 := string(c)/*line groups_live.go:27:90*/
 		row_qd2.Set(0, livegen.Text(/*line groups.templ:14:69*/string(c)/*line groups_live.go:28:96*/))
 		row_qd2.Set(1, livegen.If(/*line groups.templ:14:92*/slices.Contains(g.Choice.Colors, c)/*line groups_live.go:29:121*/, " checked"))
 		row_qd2.Set(2, livegen.Text(/*line groups.templ:14:134*/string(c)/*line groups_live.go:30:97*/))
