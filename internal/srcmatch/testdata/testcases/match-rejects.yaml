@@ -1,0 +1,80 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    another identifier
+  pattern: |-
+    a := b
+  source: |-
+    a := c
+  expectedError: |-
+    got c, want b
+- name: |-
+    the error names the line
+  pattern: |-
+    a
+    b
+  source: |-
+    a
+    c
+  expectedError: |-
+    2:1: got c, want b
+- name: |-
+    a repeated metavariable with another identifier
+  pattern: |-
+    $1 := x
+    use($1)
+  source: |-
+    _lv_1 := x
+    use(_lv_2)
+  expectedError: |-
+    got _lv_2, want $1, bound to _lv_1
+- name: |-
+    two metavariables with one identifier
+  pattern: |-
+    $1 := x
+    $2 := y
+  source: |-
+    _lv_1 := x
+    _lv_1 := y
+  expectedError: |-
+    $2 binds _lv_1, the binding of $1
+- name: |-
+    a metavariable on a string
+  pattern: |-
+    $1 := x
+  source: |-
+    "s" := x
+  expectedError: |-
+    got "s", want an identifier for $1
+- name: |-
+    a metavariable is a whole identifier
+  pattern: |-
+    _$1 := x
+  source: |-
+    _lv_1 := x
+  expectedError: |-
+    got _lv_1, want _
+- name: |-
+    a longer source
+  pattern: |-
+    a
+  source: |-
+    a b
+  expectedError: |-
+    got b, want the end
+- name: |-
+    a shorter source
+  pattern: |-
+    a b
+  source: |-
+    a
+  expectedError: |-
+    got the end, want b
+- name: |-
+    a string with other spacing
+  pattern: |-
+    f("a b")
+  source: |-
+    f("ab")
+  expectedError: |-
+    got "ab", want "a b"

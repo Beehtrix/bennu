@@ -1,0 +1,73 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    plain text matches itself
+  pattern: |-
+    a := b.c
+  source: |-
+    a := b.c
+  bindings: |-
+
+- name: |-
+    spacing does not matter
+  pattern: |-
+    a := b
+    c := d
+  source: |-
+    a:=b
+
+    	c:=d
+  bindings: |-
+
+- name: |-
+    a string with spacing is one token
+  pattern: |-
+    f("a b")
+  source: |-
+    f( "a b" )
+  bindings: |-
+
+- name: |-
+    a metavariable binds an identifier
+  pattern: |-
+    $1 := lv.WithField("Stats")
+  source: |-
+    _lv_1 := lv.WithField("Stats")
+  bindings: |-
+    $1=_lv_1
+- name: |-
+    a metavariable binds any identifier
+  pattern: |-
+    $1 := x
+  source: |-
+    abc := x
+  bindings: |-
+    $1=abc
+- name: |-
+    a repeated metavariable matches its binding
+  pattern: |-
+    $1 := x
+    use($1)
+  source: |-
+    _lv_1 := x
+    use(_lv_1)
+  bindings: |-
+    $1=_lv_1
+- name: |-
+    two metavariables bind two identifiers
+  pattern: |-
+    $1 := x
+    $2 := $1.Owner
+  source: |-
+    _lv_1 := x
+    _lv_2 := _lv_1.Owner
+  bindings: |-
+    $1=_lv_1 $2=_lv_2
+- name: |-
+    a comment's words are tokens
+  pattern: |-
+    /* row lv */ $1 := k
+  source: |-
+    /* row lv */ _lv_2 := k
+  bindings: |-
+    $1=_lv_2

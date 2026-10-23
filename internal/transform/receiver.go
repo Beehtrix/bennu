@@ -19,13 +19,13 @@ const RowLvMarker = "/* row lv */"
 
 // receiver describes a handler's target expression and context id.
 type receiver struct {
-	row    *parser.ForExpression // the loop whose row id starts the receiver's id, or nil
-	base   string                // the row's static path, or nothing
-	path   string                // the field path after the base: Owner, or nothing for the element
-	target string                // the expression recorded under the id: &r.Stats, it, it.Owner
+	row    *rowScope // the row whose id starts the receiver's id, or nil
+	base   string    // the row's static path, or nothing
+	path   string    // the field path after the base: Owner, or nothing for the element
+	target string    // the expression recorded under the id: &r.Stats, it, it.Owner
 }
 
-func newReceiver(row *parser.ForExpression, base, path, target string) receiver {
+func newReceiver(row *rowScope, base, path, target string) receiver {
 	return receiver{row: row, base: base, path: path, target: target}
 }
 
@@ -37,67 +37,77 @@ func (r receiver) id() string {
 	return r.base + "." + r.path
 }
 
-// receivers tracks context declarations and receiver recordings in nested scopes.
-type receivers struct {
+// receiverVars are the receiver variables of one scope, in declaration order.
+type receiverVars struct {
 	declared []receiver
-	vars     map[string]string // each declared receiver's variable, by its id
-	recorded [][]string        // the ids recorded so far, one list per open scope
+	names    map[string]string // each receiver's variable, by its id
 }
 
-func newReceivers() *receivers {
-	return &receivers{vars: map[string]string{}, recorded: [][]string{nil}}
+func newReceiverVars() receiverVars {
+	return receiverVars{names: map[string]string{}}
 }
 
-// push opens a scope for receiver recordings.
-func (r *receivers) push() { r.recorded = append(r.recorded, nil) }
-
-// pop discards the innermost scope's receiver recordings.
-func (r *receivers) pop() { r.recorded = r.recorded[:len(r.recorded)-1] }
-
-// site returns the receiver's lv, with Target at the path's first site.
-func (r *receivers) site(rec receiver) string {
-	r.declare(rec)
-	name := r.vars[rec.id()]
-	for _, ids := range r.recorded {
-		if slices.Contains(ids, rec.id()) {
+// siteLv returns a handler's lv for a recorded receiver: the receiver's variable,
+// with Target at the variable's first site on the scope's path.
+func siteLv(sc scope, rec receiver) string {
+	name := declareLv(sc.template(), rec)
+	for s := sc; s != nil; s = s.parent() {
+		if s.recorded()[name] {
 			return name
 		}
 	}
-	top := len(r.recorded) - 1
-	r.recorded[top] = append(r.recorded[top], rec.id())
+	for s := sc; ; s = s.parent() {
+		if records := s.recorded(); records != nil {
+			records[name] = true // a form records in the scope around it
+			break
+		}
+	}
 	return name + ".Target(" + rec.target + ")"
 }
 
-// declare registers a receiver's numbered variable, after the row's for an element's field.
-func (r *receivers) declare(rec receiver) {
-	if rec.row != nil && rec.path != "" {
-		r.declare(newReceiver(rec.row, rec.base, "", ""))
+// declareLv returns a receiver's variable, declared in its row, or in the template for a field
+// of the state, and numbered across the template. A field of a row's element comes after the
+// element's own variable.
+func declareLv(t *templateScope, rec receiver) string {
+	vars := &t.vars
+	if rec.row != nil {
+		if rec.path != "" {
+			declareLv(t, newReceiver(rec.row, rec.base, "", ""))
+		}
+		vars = &rec.row.vars
 	}
-	if _, ok := r.vars[rec.id()]; !ok {
-		r.declared = append(r.declared, rec)
-		r.vars[rec.id()] = "_lv_" + strconv.Itoa(len(r.declared))
+	if name, ok := vars.names[rec.id()]; ok {
+		return name
 	}
+	t.lvCount++
+	name := "_lv_" + strconv.Itoa(t.lvCount)
+	vars.declared = append(vars.declared, rec)
+	vars.names[rec.id()] = name
+	return name
 }
 
-// declarations builds the lv declarations of a row, or of the template for nil.
-func (r *receivers) declarations(t liveTemplate, row *parser.ForExpression, loops []*parser.ForExpression, at parser.Range) ([]parser.Node, error) {
+// lvDeclarations builds the declarations of the template's receiver variables, for its top.
+func (t *templateScope) lvDeclarations(at parser.Range) []parser.Node {
 	var nodes []parser.Node
-	for _, d := range r.declared {
-		if d.row != row {
-			continue
-		}
-		text := r.vars[d.id()] + " := "
-		switch {
-		case row == nil:
-			text += withSteps(t.lv, fieldSteps(d.path))
-		case d.path == "":
-			rowLv, err := t.rowAt(slices.Index(loops, row), loops)
+	for _, d := range t.vars.declared {
+		nodes = append(nodes, goCode(t.vars.names[d.id()]+" := "+withSteps(t.lv, fieldSteps(d.path)), at))
+	}
+	return nodes
+}
+
+// lvDeclarations builds the declarations of the row's receiver variables, for the row's start.
+func (r *rowScope) lvDeclarations(at parser.Range) ([]parser.Node, error) {
+	var nodes []parser.Node
+	for _, d := range r.vars.declared {
+		text := RowLvMarker + " " + r.vars.names[d.id()] + " := "
+		if d.path == "" {
+			rowLv, err := r.lv()
 			if err != nil {
 				return nil, err
 			}
-			text = RowLvMarker + " " + text + rowLv
-		default:
-			text = RowLvMarker + " " + text + withSteps(r.vars[d.base], fieldSteps(d.path))
+			text += rowLv
+		} else {
+			text += withSteps(r.vars.names[d.base], fieldSteps(d.path))
 		}
 		nodes = append(nodes, goCode(text, at))
 	}
@@ -105,53 +115,51 @@ func (r *receivers) declarations(t liveTemplate, row *parser.ForExpression, loop
 }
 
 // recordedReceiver identifies a handler's recordable receiver and rejects unsupported loop elements.
-func (t liveTemplate) recordedReceiver(method string, pkg gosrc.Package, loops []*parser.ForExpression) (receiver, bool, error) {
+func recordedReceiver(method string, sc scope, pkg gosrc.Package) (receiver, bool, error) {
+	t := sc.template()
 	sel, err := gosrc.ParseSelector(method)
 	if err != nil || sel.Ptr || len(t.params) < 2 {
 		return receiver{}, false, nil
 	}
 	root, path := sel.Path[0], sel.Path[1:]
-	if root == t.params[1].Name {
+	sym, ok := resolve(sc, root)
+	switch {
+	case ok && sym.kind == stateSymbol:
 		if len(path) == 0 {
 			return receiver{}, false, nil
 		}
-		ref, ok := pkg.TypeAt(t.params[1].Type, path...)
+		ref, ok := pkg.TypeAt(sym.typ, path...)
 		if !ok || !t.recordable(ref, pkg) {
 			return receiver{}, false, nil
 		}
 		return newReceiver(nil, "", strings.Join(path, "."), address(strings.Join(sel.Path, "."), ref)), true, nil
-	}
-	k := slices.IndexFunc(loops, func(f *parser.ForExpression) bool {
-		loop, err := gosrc.ParseFor(f.Expression.Value)
-		return err == nil && loop.Value == root
-	})
-	if k < 0 {
+	case !ok || sym.kind != elementSymbol:
 		return receiver{}, false, nil
 	}
-	if streamsOver(t, loops[k], pkg) {
+	r := sym.row
+	if streamsOver(t, r.loop, pkg) {
 		return receiver{}, false, fmt.Errorf("%s: a stream row cannot hold a handler on its element, since the server keeps no state for a row", method)
 	}
-	elem, err := t.elementType(k, loops, pkg)
-	if err != nil {
-		return receiver{}, false, fmt.Errorf("%s: %w", method, err)
+	if sym.typErr != nil {
+		return receiver{}, false, fmt.Errorf("%s: %w", method, sym.typErr)
 	}
-	steps, err := t.rowPath(k, loops)
+	steps, err := r.rowPath()
 	if err != nil {
 		return receiver{}, false, fmt.Errorf("%s: %w", method, err)
 	}
 	base := staticText(steps)
 	if len(path) == 0 {
-		return newReceiver(loops[k], base, "", root), true, nil
+		return newReceiver(r, base, "", root), true, nil
 	}
-	ref, ok := pkg.TypeAt(elem, path...)
+	ref, ok := pkg.TypeAt(sym.typ, path...)
 	if _, declared := pkg.Type(ref); !ok || !declared {
 		return receiver{}, false, nil // a row's form is recorded too, since only its row id routes its events
 	}
-	return newReceiver(loops[k], base, strings.Join(path, "."), address(strings.Join(sel.Path, "."), ref)), true, nil
+	return newReceiver(r, base, strings.Join(path, "."), address(strings.Join(sel.Path, "."), ref)), true, nil
 }
 
 // recordable reports a declared type of the package, a form struct included.
-func (t liveTemplate) recordable(ref gosrc.TypeRef, pkg gosrc.Package) bool {
+func (t *templateScope) recordable(ref gosrc.TypeRef, pkg gosrc.Package) bool {
 	_, found := pkg.Type(ref)
 	return found
 }
@@ -164,14 +172,10 @@ func address(expr string, ref gosrc.TypeRef) string {
 	return "&" + expr
 }
 
-// elementType resolves a loop's element type, a pointer to a package type.
-func (t liveTemplate) elementType(k int, loops []*parser.ForExpression, pkg gosrc.Package) (gosrc.TypeRef, error) {
-	header := loops[k].Expression.Value
-	loop, err := gosrc.ParseFor(header)
-	if err != nil {
-		return gosrc.TypeRef{}, err
-	}
-	collection, err := t.collectionType(loop.Range, k, loops, pkg)
+// elementType resolves a row's element type, a pointer to a package type.
+func elementType(r *rowScope, pkg gosrc.Package) (gosrc.TypeRef, error) {
+	header := r.loop.Expression.Value
+	collection, err := collectionType(r.header.Range, r.up, pkg)
 	if err != nil {
 		return gosrc.TypeRef{}, fmt.Errorf("for %s: %w", header, err)
 	}
@@ -180,7 +184,7 @@ func (t liveTemplate) elementType(k int, loops []*parser.ForExpression, pkg gosr
 		return gosrc.TypeRef{}, fmt.Errorf("for %s: a handler on the element needs a range over a slice", header)
 	}
 	if !elem.Pointer {
-		return gosrc.TypeRef{}, fmt.Errorf("for %s: %s is a copy of the element, so range over pointers for a handler on it", header, loop.Value)
+		return gosrc.TypeRef{}, fmt.Errorf("for %s: %s is a copy of the element, so range over pointers for a handler on it", header, r.header.Value)
 	}
 	if _, found := pkg.Type(elem); !found {
 		return gosrc.TypeRef{}, fmt.Errorf("for %s: a handler on the element needs an element type of this package", header)
@@ -189,58 +193,46 @@ func (t liveTemplate) elementType(k int, loops []*parser.ForExpression, pkg gosr
 }
 
 // collectionType resolves a collection's field path from the state or an outer loop's element.
-func (t liveTemplate) collectionType(rangeOf string, k int, loops []*parser.ForExpression, pkg gosrc.Package) (gosrc.TypeRef, error) {
+func collectionType(rangeOf string, sc scope, pkg gosrc.Package) (gosrc.TypeRef, error) {
 	sel, err := gosrc.ParseSelector(rangeOf)
 	if err != nil || sel.Ptr {
 		return gosrc.TypeRef{}, fmt.Errorf("a handler on the element needs a range over a field, not %s", rangeOf)
 	}
-	path := append(slices.Clone(sel.Path[1:]), sel.Sel)
-	if len(t.params) > 1 && sel.Path[0] == t.params[1].Name {
-		ref, ok := pkg.TypeAt(t.params[1].Type, path...)
-		if !ok {
-			return gosrc.TypeRef{}, fmt.Errorf("the package does not declare the type of %s", rangeOf)
-		}
-		return ref, nil
+	sym, ok := resolve(sc, sel.Path[0])
+	if !ok || sym.kind != stateSymbol && sym.kind != elementSymbol {
+		return gosrc.TypeRef{}, fmt.Errorf("a handler on the element needs a range over a field, not %s", rangeOf)
 	}
-	for j := range k {
-		if loop, err := gosrc.ParseFor(loops[j].Expression.Value); err == nil && loop.Value == sel.Path[0] {
-			elem, err := t.elementType(j, loops, pkg)
-			if err != nil {
-				return gosrc.TypeRef{}, err
-			}
-			ref, ok := pkg.TypeAt(elem, path...)
-			if !ok {
-				return gosrc.TypeRef{}, fmt.Errorf("the package does not declare the type of %s", rangeOf)
-			}
-			return ref, nil
-		}
+	if sym.typErr != nil {
+		return gosrc.TypeRef{}, sym.typErr
 	}
-	return gosrc.TypeRef{}, fmt.Errorf("a handler on the element needs a range over a field, not %s", rangeOf)
+	ref, ok := pkg.TypeAt(sym.typ, append(slices.Clone(sel.Path[1:]), sel.Sel)...)
+	if !ok {
+		return gosrc.TypeRef{}, fmt.Errorf("the package does not declare the type of %s", rangeOf)
+	}
+	return ref, nil
 }
 
-// elementPath finds the argument's loop and field path, accepting an element variable or indexed collection.
-func (t liveTemplate) elementPath(arg string, loops []*parser.ForExpression) (int, string, bool) {
+// elementOf finds the row whose element an argument names, with the field path after it:
+// the element's variable, or the state's collection indexed by the loop's index.
+func elementOf(arg string, sc scope) (*rowScope, string, bool) {
 	p, err := gosrc.ParsePrimary(arg)
 	if err != nil {
-		return 0, "", false
+		return nil, "", false
 	}
-	for k := len(loops) - 1; k >= 0; k-- {
-		loop, err := gosrc.ParseFor(loops[k].Expression.Value)
-		if err != nil {
-			continue
+	t := sc.template()
+	for r := sc.row(); r != nil; r = r.up.row() {
+		if r.header.Value != "" && p.Name == r.header.Value && !strings.ContainsAny(p.Rest, "([") {
+			return r, strings.TrimPrefix(p.Rest, "."), true
 		}
-		if loop.Value != "" && p.Name == loop.Value && !strings.ContainsAny(p.Rest, "([") {
-			return k, strings.TrimPrefix(p.Rest, "."), true
-		}
-		if element, ok := t.indexedElement(loop, p); ok && !strings.ContainsAny(element, "([") {
-			return k, strings.TrimPrefix(element, "."), true
+		if element, ok := t.indexedElement(r.header, p); ok && !strings.ContainsAny(element, "([") {
+			return r, strings.TrimPrefix(element, "."), true
 		}
 	}
-	return 0, "", false
+	return nil, "", false
 }
 
 // indexedElement extracts the path after a state collection indexed by the loop's index variable.
-func (t liveTemplate) indexedElement(loop gosrc.For, p gosrc.Primary) (string, bool) {
+func (t *templateScope) indexedElement(loop gosrc.For, p gosrc.Primary) (string, bool) {
 	if loop.Index == "" || len(t.params) < 2 {
 		return "", false
 	}

@@ -445,3 +445,10 @@
 - Decided that the transformed template is the one link between the sugar and the generator.
 - Moved handler keys from the generator into the sugar.
 - Gave the sugar transform's walk one struct per template.
+- Resolved the sugar's names through a chain of scopes.
+- Fixed handlers on the elements of two loops over one collection.
+- Moved the sugar's receiver variables, recordings and forms into its scopes.
+
+* 2026-10-23
+- Decided to rebuild the sugar as transform2, measured by a spec per transform.
+- Added a source matcher with metavariables for the generated names in a spec.

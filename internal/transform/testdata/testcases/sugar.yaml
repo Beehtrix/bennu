@@ -598,6 +598,72 @@
     	}
     }
 - name: |-
+    two loops over one collection declare their own row lv
+  state: |-
+    type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}; type B struct{ Items []*C }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID } phx-click={ it.Bump }>x</li>
+    	}
+    	for _, it := range b.Items {
+    		<li key={ it.ID } phx-click={ it.Bump }>y</li>
+    	}
+    }
+  want: |-
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, b *B) {
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
+    	{{ /* dead render only */ _keys6_5 := livegen.NewKeys() }}
+    	for _, it := range b.Items {
+    		{{ _key3_5 := it.ID }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+    		{{ /* row lv */ _lv_1 := lv.WithField("Items").WithKey(_key3_5) }}
+    		<li phx-click={ livegen.On(_lv_1.Target(it), "Bump", it.Bump) }>x</li>
+    	}
+    	for _, it := range b.Items {
+    		{{ _key6_5 := it.ID }}
+    		{{ /* dead render only */ if err := _keys6_5.Add(_key6_5); err != nil { return err } }}
+    		{{ /* row lv */ _lv_2 := lv.WithField("Items").WithKey(_key6_5) }}
+    		<li phx-click={ livegen.On(_lv_2.Target(it), "Bump", it.Bump) }>y</li>
+    	}
+    }
+- name: |-
+    a loop nested in a loop over its collection declares its own row lv
+  state: |-
+    type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}; type B struct{ Items []*C }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, r := range b.Items {
+    		<div key={ r.ID } phx-click={ r.Bump }>
+    			for _, x := range b.Items {
+    				<i key={ x.ID } phx-click={ x.Bump }>y</i>
+    			}
+    		</div>
+    	}
+    }
+  want: |-
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, b *B) {
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
+    	for _, r := range b.Items {
+    		{{ _key3_5 := r.ID }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+    		{{ /* row lv */ _lv_1 := lv.WithField("Items").WithKey(_key3_5) }}
+    		<div phx-click={ livegen.On(_lv_1.Target(r), "Bump", r.Bump) }>
+    			{{ /* dead render only */ _keys5_7 := livegen.NewKeys() }}
+    			for _, x := range b.Items {
+    				{{ _key5_7 := x.ID }}
+    				{{ /* dead render only */ if err := _keys5_7.Add(_key5_7); err != nil { return err } }}
+    				{{ /* row lv */ _lv_2 := lv.WithField("Items").WithKey(_key5_7) }}
+    				<i phx-click={ livegen.On(_lv_2.Target(x), "Bump", x.Bump) }>y</i>
+    			}
+    		</div>
+    	}
+    }
+- name: |-
     a handler on the element takes a value
   state: |-
     type C struct{ ID int }; func (c *C) Add(lv bennu.Ctx, n int) {}; type B struct{ Items []*C }

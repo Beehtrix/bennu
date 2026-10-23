@@ -40,12 +40,10 @@ func sugar(structs formstruct.Structs) Transform {
 
 // templateWalk holds one template's state across the walk of its nodes.
 type templateWalk struct {
-	t       liveTemplate
+	t       *templateScope
+	cur     scope // the scope of the walked node
 	pkg     gosrc.Package
 	structs formstruct.Structs
-	recv    *receivers
-	loops   []*parser.ForExpression // the enclosing loops, innermost last
-	forms   []formScope             // the enclosing forms, innermost last
 }
 
 // desugarTemplate desugars one template's handlers, forms and live calls,
@@ -55,15 +53,12 @@ type templateWalk struct {
 //
 // gains {{ _lv_1 := lv.WithField("Stats") }} before the <b>.
 func desugarTemplate(n *parser.HTMLTemplate, imports []gosrc.Import, pkg gosrc.Package, structs formstruct.Structs) error {
-	w := &templateWalk{t: walkedTemplate(n, imports), pkg: pkg, structs: structs, recv: newReceivers()}
+	t := newTemplateScope(n, imports)
+	w := &templateWalk{t: t, cur: t, pkg: pkg, structs: structs}
 	if err := n.Visit(w.visitor()); err != nil {
 		return err
 	}
-	decls, err := w.recv.declarations(w.t, nil, nil, n.Expression.Range)
-	if err != nil {
-		return err
-	}
-	n.Children = slices.Insert(n.Children, 0, decls...)
+	n.Children = slices.Insert(n.Children, 0, t.lvDeclarations(n.Expression.Range)...)
 	return nil
 }
 
@@ -78,7 +73,7 @@ func (w *templateWalk) visitor() *visitor.Visitor {
 	//	<i phx-click={ s.Stats.Hit }>y</i>      records &s.Stats again
 	v.IfExpression = func(n *parser.IfExpression) error {
 		for _, nodes := range branchesOf(n) {
-			if err := inScope(w.recv, *nodes, v); err != nil {
+			if err := w.inBranch(*nodes, v); err != nil {
 				return err
 			}
 		}
@@ -92,7 +87,7 @@ func (w *templateWalk) visitor() *visitor.Visitor {
 	//	}
 	v.SwitchExpression = func(n *parser.SwitchExpression) error {
 		for _, c := range n.Cases {
-			if err := inScope(w.recv, c.Children, v); err != nil {
+			if err := w.inBranch(c.Children, v); err != nil {
 				return err
 			}
 		}
@@ -109,15 +104,14 @@ func (w *templateWalk) visitor() *visitor.Visitor {
 	//
 	//	{{ /* row lv */ _lv_1 := lv.WithField("Items").WithKey(_key3_5) }}
 	v.ForExpression = func(n *parser.ForExpression) error {
-		w.loops = append(w.loops, n)
-		defer func() { w.loops = w.loops[:len(w.loops)-1] }()
-		w.recv.push()
-		err := walkFor(n)
-		w.recv.pop()
-		if err != nil {
+		outer := w.cur
+		row := newRowScope(outer, n, w.pkg)
+		w.cur = row
+		defer func() { w.cur = outer }()
+		if err := walkFor(n); err != nil {
 			return err
 		}
-		return declareRowLvs(n, w.t, w.recv, w.loops)
+		return declareRowLvs(row)
 	}
 	walkElement := v.Element
 	// An element's handlers, a form, and a text input in a form:
@@ -129,21 +123,26 @@ func (w *templateWalk) visitor() *visitor.Visitor {
 		if w.t.lv == "" {
 			return walkElement(n)
 		}
-		form, isForm, err := desugarForm(n, w.t, w.pkg, w.structs, w.loops)
+		form, err := desugarForm(n, w.cur, w.pkg, w.structs)
 		if err != nil {
 			return err
 		}
-		if err := desugarHandlers(n, fieldPath(form.field), w.t.lv, w.t, w.pkg, w.recv, w.loops); err != nil {
+		field := ""
+		if form != nil {
+			field = fieldPath(form.field)
+		}
+		if err := desugarHandlers(n, field, w.t.lv, w.cur, w.pkg); err != nil {
 			return err
 		}
-		if len(w.forms) > 0 {
-			if err := desugarValue(n, w.forms[len(w.forms)-1]); err != nil {
+		if around := w.cur.form(); around != nil {
+			if err := desugarValue(n, around); err != nil {
 				return err
 			}
 		}
-		if isForm {
-			w.forms = append(w.forms, form)
-			defer func() { w.forms = w.forms[:len(w.forms)-1] }()
+		if form != nil {
+			outer := w.cur
+			w.cur = form
+			defer func() { w.cur = outer }()
 		}
 		return walkElement(n)
 	}
@@ -155,8 +154,8 @@ func (w *templateWalk) visitor() *visitor.Visitor {
 	v.TemplElementExpression = func(n *parser.TemplElementExpression) error {
 		switch {
 		case w.t.lv == "":
-		case len(w.loops) > 0:
-			value, err := desugarRowID(n.Expression.Value, w.t, w.loops)
+		case w.cur.row() != nil:
+			value, err := desugarRowID(n.Expression.Value, w.cur)
 			if err != nil {
 				return err
 			}
@@ -173,22 +172,213 @@ func (w *templateWalk) visitor() *visitor.Visitor {
 	return v
 }
 
-// liveTemplate holds the walked template's lv name, parameters and given ids.
-type liveTemplate struct {
-	lv       string
-	bennu    string // the file's name for the bennu package
-	params   []gosrc.Param
-	rowPaths map[*parser.ForExpression][]pathStep // each loop's row path, once given
-	keys     map[string]*parser.ForExpression     // each collection's first keyed loop
+// inBranch visits a branch's nodes in a scope of their own.
+func (w *templateWalk) inBranch(nodes []parser.Node, v *visitor.Visitor) error {
+	outer := w.cur
+	w.cur = newBranchScope(outer)
+	defer func() { w.cur = outer }()
+	for _, n := range nodes {
+		if err := n.Visit(v); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-func newLiveTemplate(lv, bennu string, params []gosrc.Param) liveTemplate {
-	return liveTemplate{lv: lv, bennu: bennu, params: params, rowPaths: map[*parser.ForExpression][]pathStep{}, keys: map[string]*parser.ForExpression{}}
+// templateScope is the walked template's lv, bennu name and parameters, the root of its scopes.
+type templateScope struct {
+	lv      string
+	bennu   string // the file's name for the bennu package
+	params  []gosrc.Param
+	keys    map[string]*parser.ForExpression // each collection's first keyed loop
+	vars    receiverVars                     // the variables of the state's fields' receivers
+	lvCount int                              // the receiver variables numbered so far
+	records map[string]bool                  // the receiver variables recorded at the top level
 }
 
-// declareRowLvs inserts row context declarations before the keyed element.
-func declareRowLvs(f *parser.ForExpression, t liveTemplate, recv *receivers, loops []*parser.ForExpression) error {
-	decls, err := recv.declarations(t, f, loops, f.Expression.Range)
+// newTemplateScope opens a template's scope with its lv, bennu name and parameters,
+// or a plain template's for a malformed signature.
+func newTemplateScope(n *parser.HTMLTemplate, imports []gosrc.Import) *templateScope {
+	s := &templateScope{keys: map[string]*parser.ForExpression{}, vars: newReceiverVars(), records: map[string]bool{}}
+	t, err := templsrc.ParseTemplate(n, imports)
+	if err != nil {
+		return s
+	}
+	s.lv, _ = t.Lv()
+	s.bennu, s.params = t.BennuName(), t.Params
+	return s
+}
+
+// scope is one level of a template's names: the template, a loop's row, a branch or a form.
+type scope interface {
+	template() *templateScope          // the chain's root
+	row() *rowScope                    // the innermost row at or above this level, nil outside loops
+	form() *formScope                  // the innermost form at or above this level, nil outside forms
+	parent() scope                     // nil for the template
+	lookup(name string) (symbol, bool) // a name declared at this level
+	recorded() map[string]bool         // the receiver variables recorded at this level, nil for a form
+}
+
+// resolve finds the symbol a name stands for, at the innermost level that declares it.
+func resolve(s scope, name string) (symbol, bool) {
+	for ; s != nil; s = s.parent() {
+		if sym, ok := s.lookup(name); ok {
+			return sym, true
+		}
+	}
+	return symbol{}, false
+}
+
+// symbol is what a name stands for in a template.
+type symbol struct {
+	kind   symbolKind
+	typ    gosrc.TypeRef // the name's type, once typErr is nil
+	typErr error         // why the sugar has no type for the name
+	row    *rowScope     // the row of an element or an index
+}
+
+// symbolKind tells a template's parameters from a loop's variables.
+type symbolKind int
+
+const (
+	paramSymbol   symbolKind = iota // a template parameter other than the state
+	stateSymbol                     // the template's state parameter
+	elementSymbol                   // a loop's element
+	indexSymbol                     // a loop's index
+)
+
+func (t *templateScope) template() *templateScope  { return t }
+func (t *templateScope) row() *rowScope            { return nil }
+func (t *templateScope) form() *formScope          { return nil }
+func (t *templateScope) parent() scope             { return nil }
+func (t *templateScope) recorded() map[string]bool { return t.records }
+
+// lookup finds a template parameter, the state among them.
+func (t *templateScope) lookup(name string) (symbol, bool) {
+	i := slices.IndexFunc(t.params, func(p gosrc.Param) bool { return p.Name == name })
+	switch {
+	case i < 0:
+		return symbol{}, false
+	case i == 1:
+		return symbol{kind: stateSymbol, typ: t.params[i].Type}, true
+	}
+	return symbol{kind: paramSymbol, typ: t.params[i].Type}, true
+}
+
+// rowScope is a loop's row: its variables, and its path from the state.
+type rowScope struct {
+	up         scope
+	loop       *parser.ForExpression
+	header     gosrc.For       // the loop's index, element and range, once parsed
+	elem       gosrc.TypeRef   // the element's type, once elemErr is nil
+	elemErr    error           // why the sugar has no type for the element
+	steps      []pathStep      // the range's path, then the key, once pathErr is nil
+	collection string          // the range's path with empty keys, for the key check
+	root       *rowScope       // the row whose element the range starts at, nil for the state
+	pathErr    error           // why the rows have no path
+	checked    bool            // the key check passed
+	vars       receiverVars    // the variables of the receivers in the row
+	records    map[string]bool // the receiver variables recorded in the row
+}
+
+// newRowScope opens a loop's row inside up, with the row's path and the element's type.
+//
+//	for _, c := range r.Cells   in r's row: Rows[_key4_6].Cells[_key7_7], root r
+func newRowScope(up scope, f *parser.ForExpression, pkg gosrc.Package) *rowScope {
+	r := &rowScope{up: up, loop: f, vars: newReceiverVars(), records: map[string]bool{}}
+	header := f.Expression.Value
+	loop, err := gosrc.ParseFor(header)
+	if err != nil {
+		r.elemErr = err
+		r.pathErr = fmt.Errorf("for %s: not a range over a collection, so no id can name its rows", header)
+		return r
+	}
+	r.header = loop
+	r.elem, r.elemErr = elementType(r, pkg)
+	steps, root, err := rangeSteps(loop.Range, up)
+	switch {
+	case errors.Is(err, errNoPath):
+		r.pathErr = fmt.Errorf("for %s: %s is not a field path from %s or from an outer loop's element, so no id can name its rows", header, loop.Range, up.template().stateName())
+	case err != nil:
+		r.pathErr = err // an outer loop's rows have no path
+	default:
+		r.collection, r.root = staticText(steps), root
+		r.steps = append(steps, newPathStep('[', KeyVar(f)))
+	}
+	return r
+}
+
+func (r *rowScope) template() *templateScope  { return r.up.template() }
+func (r *rowScope) row() *rowScope            { return r }
+func (r *rowScope) form() *formScope          { return r.up.form() }
+func (r *rowScope) parent() scope             { return r.up }
+func (r *rowScope) recorded() map[string]bool { return r.records }
+
+// lookup finds the loop's element or index.
+func (r *rowScope) lookup(name string) (symbol, bool) {
+	switch {
+	case name == "" || name == "_":
+		return symbol{}, false
+	case name == r.header.Value:
+		return symbol{kind: elementSymbol, typ: r.elem, typErr: r.elemErr, row: r}, true
+	case name == r.header.Index:
+		return symbol{kind: indexSymbol, typErr: fmt.Errorf("%s is a loop's index", name), row: r}, true
+	}
+	return symbol{}, false
+}
+
+// rowPath returns the steps to the row's element: its range's path, then its key.
+// The first call checks the key, after the key of the row at the start of the range.
+func (r *rowScope) rowPath() ([]pathStep, error) {
+	if r.pathErr != nil {
+		return nil, r.pathErr
+	}
+	if !r.checked {
+		if r.root != nil {
+			if _, err := r.root.rowPath(); err != nil {
+				return nil, err
+			}
+		}
+		if err := r.template().checkKey(r.loop, r.header, r.collection); err != nil {
+			return nil, err
+		}
+		r.checked = true
+	}
+	return r.steps, nil
+}
+
+// lv returns the row's lv, a chain of With calls on the template's lv.
+func (r *rowScope) lv() (string, error) {
+	steps, err := r.rowPath()
+	return withSteps(r.template().lv, steps), err
+}
+
+// elementSteps returns the steps to the row's element, and the row, without checking its key.
+func (r *rowScope) elementSteps() ([]pathStep, *rowScope, error) {
+	return slices.Clone(r.steps), r, r.pathErr
+}
+
+// branchScope is an if's, a switch's or a conditional attribute's branch.
+type branchScope struct {
+	up      scope
+	records map[string]bool // the receiver variables recorded in the branch
+}
+
+func newBranchScope(up scope) *branchScope {
+	return &branchScope{up: up, records: map[string]bool{}}
+}
+
+func (b *branchScope) template() *templateScope     { return b.up.template() }
+func (b *branchScope) row() *rowScope               { return b.up.row() }
+func (b *branchScope) form() *formScope             { return b.up.form() }
+func (b *branchScope) parent() scope                { return b.up }
+func (b *branchScope) lookup(string) (symbol, bool) { return symbol{}, false }
+func (b *branchScope) recorded() map[string]bool    { return b.records }
+
+// declareRowLvs inserts the row's context declarations before the keyed element.
+func declareRowLvs(row *rowScope) error {
+	f := row.loop
+	decls, err := row.lvDeclarations(f.Expression.Range)
 	if err != nil || len(decls) == 0 {
 		return err
 	}
@@ -200,33 +390,8 @@ func declareRowLvs(f *parser.ForExpression, t liveTemplate, recv *receivers, loo
 	return nil
 }
 
-// rowPath returns the steps to loop k's element: its range's path, then its key.
-func (t liveTemplate) rowPath(k int, loops []*parser.ForExpression) ([]pathStep, error) {
-	if steps, ok := t.rowPaths[loops[k]]; ok {
-		return steps, nil
-	}
-	header := loops[k].Expression.Value
-	loop, err := gosrc.ParseFor(header)
-	if err != nil {
-		return nil, fmt.Errorf("for %s: not a range over a collection, so no id can name its rows", header)
-	}
-	steps, err := t.rangePath(loop.Range, k, loops)
-	if errors.Is(err, errNoPath) {
-		return nil, fmt.Errorf("for %s: %s is not a field path from %s or from an outer loop's element, so no id can name its rows", header, loop.Range, t.stateName())
-	}
-	if err != nil {
-		return nil, err // an outer loop's rows have no path
-	}
-	if err := t.checkKey(loops[k], loop, staticText(steps)); err != nil {
-		return nil, err
-	}
-	steps = append(steps, newPathStep('[', KeyVar(loops[k])))
-	t.rowPaths[loops[k]] = steps
-	return steps, nil
-}
-
 // checkKey keeps one key per collection, so a row's id names one element.
-func (t liveTemplate) checkKey(f *parser.ForExpression, loop gosrc.For, collection string) error {
+func (t *templateScope) checkKey(f *parser.ForExpression, loop gosrc.For, collection string) error {
 	key, norm, ok := loopKey(f, loop)
 	if !ok {
 		return nil // a row without a key attribute
@@ -316,22 +481,22 @@ func sliced(rangeOf string) bool {
 	return false
 }
 
-// rangePath returns the steps to a range's collection.
-func (t liveTemplate) rangePath(rangeOf string, k int, loops []*parser.ForExpression) ([]pathStep, error) {
+// rangeSteps returns the steps to a range's collection, and the row it starts at.
+func rangeSteps(rangeOf string, sc scope) ([]pathStep, *rowScope, error) {
 	e, err := goparser.ParseExpr(rangeOf)
 	if err != nil {
-		return nil, errNoPath
+		return nil, nil, errNoPath
 	}
-	return t.exprPath(e, k, loops)
+	return exprSteps(e, sc)
 }
 
 // argPath returns a state argument's field steps, none for the state itself, false for no path.
-func (t liveTemplate) argPath(arg string) ([]pathStep, bool) {
+func (t *templateScope) argPath(arg string) ([]pathStep, bool) {
 	e, err := goparser.ParseExpr(arg)
 	if err != nil {
 		return nil, false
 	}
-	steps, err := t.exprPath(e, 0, nil)
+	steps, _, err := exprSteps(e, t)
 	if err != nil || slices.ContainsFunc(steps, func(s pathStep) bool { return s.mark == '(' }) {
 		return nil, false // a method's result may be another object on each call
 	}
@@ -339,7 +504,7 @@ func (t liveTemplate) argPath(arg string) ([]pathStep, bool) {
 }
 
 // stateName returns the name of the template's state parameter, for a message.
-func (t liveTemplate) stateName() string {
+func (t *templateScope) stateName() string {
 	if len(t.params) < 2 {
 		return "the template's state"
 	}
@@ -349,85 +514,61 @@ func (t liveTemplate) stateName() string {
 // errNoPath reports an expression without a path in the state.
 var errNoPath = errors.New("no path in the state")
 
-// exprPath reads an expression's steps through slices, parentheses, & and *.
-func (t liveTemplate) exprPath(e ast.Expr, k int, loops []*parser.ForExpression) ([]pathStep, error) {
+// exprSteps reads an expression's steps through slices, parentheses, & and *, with the
+// row whose element the path starts at, nil for the state. It checks no key.
+func exprSteps(e ast.Expr, sc scope) ([]pathStep, *rowScope, error) {
 	switch e := e.(type) {
 	case *ast.ParenExpr:
-		return t.exprPath(e.X, k, loops)
+		return exprSteps(e.X, sc)
 	case *ast.StarExpr:
-		return t.exprPath(e.X, k, loops)
+		return exprSteps(e.X, sc)
 	case *ast.SliceExpr:
-		return t.exprPath(e.X, k, loops)
+		return exprSteps(e.X, sc)
 	case *ast.UnaryExpr:
 		if e.Op == token.AND {
-			return t.exprPath(e.X, k, loops)
+			return exprSteps(e.X, sc)
 		}
 	case *ast.SelectorExpr:
-		steps, err := t.exprPath(e.X, k, loops)
-		return append(steps, newPathStep('.', e.Sel.Name)), err
+		steps, root, err := exprSteps(e.X, sc)
+		return append(steps, newPathStep('.', e.Sel.Name)), root, err
 	case *ast.CallExpr:
 		if sel, ok := e.Fun.(*ast.SelectorExpr); ok && len(e.Args) == 0 {
-			steps, err := t.exprPath(sel.X, k, loops)
-			return append(steps, newPathStep('(', sel.Sel.Name)), err
+			steps, root, err := exprSteps(sel.X, sc)
+			return append(steps, newPathStep('(', sel.Sel.Name)), root, err
 		}
 	case *ast.IndexExpr:
 		if index, ok := e.Index.(*ast.Ident); ok {
-			for j := k - 1; j >= 0; j-- {
-				loop, err := gosrc.ParseFor(loops[j].Expression.Value)
-				if err == nil && loop.Index == index.Name && types.ExprString(e.X) == loop.Range {
-					steps, err := t.rowPath(j, loops)
-					return slices.Clone(steps), err // the outer row's element, by its index
-				}
+			if sym, ok := resolve(sc, index.Name); ok && sym.kind == indexSymbol && types.ExprString(e.X) == sym.row.header.Range {
+				return sym.row.elementSteps() // the outer row's element, by its index
 			}
 		}
 	case *ast.Ident:
-		if len(t.params) > 1 && e.Name == t.params[1].Name {
-			return nil, nil
-		}
-		for j := k - 1; j >= 0; j-- {
-			if loop, err := gosrc.ParseFor(loops[j].Expression.Value); err == nil && loop.Value == e.Name {
-				steps, err := t.rowPath(j, loops)
-				return slices.Clone(steps), err
+		if sym, ok := resolve(sc, e.Name); ok {
+			switch sym.kind {
+			case stateSymbol:
+				return nil, nil, nil
+			case elementSymbol:
+				return sym.row.elementSteps()
 			}
 		}
 	}
-	return nil, errNoPath
+	return nil, nil, errNoPath
 }
 
-// rowAt returns the lv of loop k's row, a chain of With calls.
-func (t liveTemplate) rowAt(k int, loops []*parser.ForExpression) (string, error) {
-	steps, err := t.rowPath(k, loops)
-	return withSteps(t.lv, steps), err
-}
-
-// usesTemplateParam reports whether a selector without & starts at a template parameter.
-func (t liveTemplate) usesTemplateParam(selector string) bool {
+// startsAtName reports whether a selector without & starts at a template parameter or a loop's element.
+func startsAtName(selector string, sc scope) bool {
 	sel, err := gosrc.ParseSelector(selector)
 	if err != nil || sel.Ptr {
 		return false
 	}
-	for _, p := range t.params {
-		if p.Name == sel.Path[0] {
-			return true
-		}
-	}
-	return false
-}
-
-// walkedTemplate reads the walked template's lv and parameters, or plain for a malformed signature.
-func walkedTemplate(n *parser.HTMLTemplate, imports []gosrc.Import) liveTemplate {
-	t, err := templsrc.ParseTemplate(n, imports)
-	if err != nil {
-		return newLiveTemplate("", "", nil)
-	}
-	lv, _ := t.Lv()
-	return newLiveTemplate(lv, t.BennuName(), t.Params)
+	sym, ok := resolve(sc, sel.Path[0])
+	return ok && sym.kind != indexSymbol
 }
 
 // desugarHandlers rewrites the element's handler attributes to livegen.On calls with lv,
 // or with a recorded receiver's lv. form is the field the element's for names, or empty.
-func desugarHandlers(e *parser.Element, form, lv string, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) error {
-	attrs, err := desugarAttrs(e.Attributes, e.Name, form, lv, t, pkg, recv, loops)
+func desugarHandlers(e *parser.Element, form, lv string, sc scope, pkg gosrc.Package) error {
+	attrs, err := desugarAttrs(e.Attributes, e.Name, form, lv, sc, pkg)
 	if err != nil {
 		return err
 	}
@@ -435,29 +576,18 @@ func desugarHandlers(e *parser.Element, form, lv string, t liveTemplate, pkg gos
 	return nil
 }
 
-// inScope visits branch nodes in a separate receiver-recording scope.
-func inScope(recv *receivers, nodes []parser.Node, v *visitor.Visitor) error {
-	recv.push()
-	defer recv.pop()
-	for _, n := range nodes {
-		if err := n.Visit(v); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // desugarAttrs rewrites the handler attributes of a list and of its conditional attributes.
-func desugarAttrs(list []parser.Attribute, element, form, lv string, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) ([]parser.Attribute, error) {
+func desugarAttrs(list []parser.Attribute, element, form, lv string, sc scope, pkg gosrc.Package) ([]parser.Attribute, error) {
+	t := sc.template()
 	var attrs []parser.Attribute
 	for _, a := range list {
 		attrs = append(attrs, a)
 		if c, ok := a.(*parser.ConditionalAttribute); ok {
-			then, err := desugarAttrsInScope(c.Then, element, form, lv, t, pkg, recv, loops)
+			then, err := desugarAttrs(c.Then, element, form, lv, newBranchScope(sc), pkg)
 			if err != nil {
 				return nil, err
 			}
-			orElse, err := desugarAttrsInScope(c.Else, element, form, lv, t, pkg, recv, loops)
+			orElse, err := desugarAttrs(c.Else, element, form, lv, newBranchScope(sc), pkg)
 			if err != nil {
 				return nil, err
 			}
@@ -472,8 +602,8 @@ func desugarAttrs(list []parser.Attribute, element, form, lv string, t liveTempl
 			return nil, onCallError(x.Key.String(), x.Expression.Value)
 		}
 		call, err := gosrc.ParseCall(x.Expression.Value)
-		if err != nil || !t.usesTemplateParam(call.Fun) && !t.usesLoopVar(call.Fun, loops) {
-			on, err := t.handlerLv(x.Expression.Value, lv, pkg, recv, loops)
+		if err != nil || !startsAtName(call.Fun, sc) {
+			on, err := handlerLv(x.Expression.Value, lv, sc, pkg)
 			if err != nil {
 				return nil, err
 			}
@@ -488,7 +618,7 @@ func desugarAttrs(list []parser.Attribute, element, form, lv string, t liveTempl
 		if len(args) > 0 && args[0] == t.lv {
 			args = args[1:]
 		}
-		values, err := desugarValueAttributes(x, call.Fun, args, t, pkg, loops)
+		values, err := desugarValueAttributes(x, call.Fun, args, sc, pkg)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", x.Expression.Value, err)
 		}
@@ -497,7 +627,7 @@ func desugarAttrs(list []parser.Attribute, element, form, lv string, t liveTempl
 				return nil, fmt.Errorf("%s: the element and the call both give %s", x.Expression.Value, v.Key.String())
 			}
 		}
-		on, err := t.handlerLv(call.Fun, lv, pkg, recv, loops)
+		on, err := handlerLv(call.Fun, lv, sc, pkg)
 		if err != nil {
 			return nil, err
 		}
@@ -513,45 +643,24 @@ func desugarAttrs(list []parser.Attribute, element, form, lv string, t liveTempl
 	return attrs, nil
 }
 
-// desugarAttrsInScope rewrites an attribute branch in a separate receiver-recording scope.
-func desugarAttrsInScope(list []parser.Attribute, element, form, lv string, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) ([]parser.Attribute, error) {
-	recv.push()
-	defer recv.pop()
-	return desugarAttrs(list, element, form, lv, t, pkg, recv, loops)
-}
-
 // handlerLv selects a recorded receiver's context for a handler's livegen.On call, or lv.
-func (t liveTemplate) handlerLv(method, lv string, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) (string, error) {
-	rec, ok, err := t.recordedReceiver(method, pkg, loops)
+func handlerLv(method, lv string, sc scope, pkg gosrc.Package) (string, error) {
+	rec, ok, err := recordedReceiver(method, sc, pkg)
 	if err != nil {
 		return "", err
 	}
 	if ok {
-		return recv.site(rec), nil
+		return siteLv(sc, rec), nil
 	}
 	return lv, nil
 }
 
-// usesLoopVar reports whether a selector starts at an enclosing loop's element variable.
-func (t liveTemplate) usesLoopVar(selector string, loops []*parser.ForExpression) bool {
-	sel, err := gosrc.ParseSelector(selector)
-	if err != nil || sel.Ptr {
-		return false
-	}
-	for _, f := range loops {
-		if loop, err := gosrc.ParseFor(f.Expression.Value); err == nil && loop.Value == sel.Path[0] {
-			return true
-		}
-	}
-	return false
-}
-
 // desugarValueAttributes returns a phx-value attribute for each argument of a handler call.
-func desugarValueAttributes(x *parser.ExpressionAttribute, method string, args []string, t liveTemplate, pkg gosrc.Package, loops []*parser.ForExpression) ([]*parser.ExpressionAttribute, error) {
+func desugarValueAttributes(x *parser.ExpressionAttribute, method string, args []string, sc scope, pkg gosrc.Package) ([]*parser.ExpressionAttribute, error) {
 	if len(args) == 0 {
 		return nil, nil
 	}
-	params, ok := t.methodValueParams(method, pkg, loops)
+	params, ok := methodValueParams(method, sc, pkg)
 	if !ok {
 		return nil, fmt.Errorf("cannot find the parameters of %s in the package", method)
 	}
@@ -652,12 +761,12 @@ func fieldPath(selector string) string {
 }
 
 // methodValueParams resolves a method's parameters, excluding an initial live context.
-func (t liveTemplate) methodValueParams(method string, pkg gosrc.Package, loops []*parser.ForExpression) ([]gosrc.Param, bool) {
+func methodValueParams(method string, sc scope, pkg gosrc.Package) ([]gosrc.Param, bool) {
 	sel, err := gosrc.ParseSelector(method)
 	if err != nil || sel.Ptr {
 		return nil, false
 	}
-	root, ok := t.rootType(sel.Path[0], pkg, loops)
+	root, ok := rootType(sel.Path[0], sc)
 	if !ok {
 		return nil, false
 	}
@@ -680,22 +789,12 @@ func (t liveTemplate) methodValueParams(method string, pkg gosrc.Package, loops 
 }
 
 // rootType resolves a selector's first name: a template parameter, or a loop's element.
-func (t liveTemplate) rootType(name string, pkg gosrc.Package, loops []*parser.ForExpression) (gosrc.TypeRef, bool) {
-	if i := slices.IndexFunc(t.params, func(p gosrc.Param) bool { return p.Name == name }); i >= 0 {
-		return t.params[i].Type, true
-	}
-	k := slices.IndexFunc(loops, func(f *parser.ForExpression) bool {
-		loop, err := gosrc.ParseFor(f.Expression.Value)
-		return err == nil && loop.Value == name
-	})
-	if k < 0 {
+func rootType(name string, sc scope) (gosrc.TypeRef, bool) {
+	sym, ok := resolve(sc, name)
+	if !ok || sym.typErr != nil {
 		return gosrc.TypeRef{}, false
 	}
-	elem, err := t.elementType(k, loops, pkg)
-	if err != nil {
-		return gosrc.TypeRef{}, false
-	}
-	return elem, true
+	return sym.typ, true
 }
 
 // isHandlerKey reports whether an attribute with this key holds a handler.
@@ -719,7 +818,7 @@ func onCallError(key, expr string) error {
 }
 
 // desugarWithID gives a live call its state's path, qualified by a written WithID, or keeps lv for the state itself.
-func desugarWithID(expr string, t liveTemplate) (string, error) {
+func desugarWithID(expr string, t *templateScope) (string, error) {
 	var err error
 	out := gosrc.EditCallArg(expr, 0, func(call gosrc.Call, first string) string {
 		qualifier, written := writtenID(first, t.lv)
@@ -749,23 +848,27 @@ func writtenID(expr, lv string) (string, bool) {
 }
 
 // desugarRowID gives a row call its row's path and the element's field path, or the state's own path.
-func desugarRowID(expr string, t liveTemplate, loops []*parser.ForExpression) (string, error) {
+func desugarRowID(expr string, sc scope) (string, error) {
+	t := sc.template()
+	if sc.row() == nil {
+		return desugarWithID(expr, t) // no row around the call
+	}
 	var err error
 	out := gosrc.EditCallArg(expr, 0, func(call gosrc.Call, first string) string {
 		if first != t.lv {
 			return first // a written id, which the bennu CLI rejects in a row
 		}
-		row, path := len(loops)-1, ""
+		row, path := sc.row(), ""
 		if len(call.Args) > 1 {
-			k, fields, ok := t.elementPath(call.Args[1], loops)
+			r, fields, ok := elementOf(call.Args[1], sc)
 			if !ok {
 				var path string
 				path, err = desugarStatePath(call, t, t.stateName()+" or from a loop's element")
 				return path
 			}
-			row, path = k, fields
+			row, path = r, fields
 		}
-		at, rowErr := t.rowAt(row, loops)
+		at, rowErr := row.lv()
 		if rowErr != nil {
 			err = rowErr
 			return first
@@ -776,7 +879,7 @@ func desugarRowID(expr string, t liveTemplate, loops []*parser.ForExpression) (s
 }
 
 // desugarStatePath writes a call's lv with its state's own path, or keeps lv for the state itself.
-func desugarStatePath(call gosrc.Call, t liveTemplate, from string) (string, error) {
+func desugarStatePath(call gosrc.Call, t *templateScope, from string) (string, error) {
 	steps, ok := t.argPath(call.Args[1])
 	if !ok {
 		return t.lv, fmt.Errorf("@%s: %s is not a field path from %s, so no id can name it", call.Fun, call.Args[1], from)
@@ -787,40 +890,48 @@ func desugarStatePath(call gosrc.Call, t liveTemplate, from string) (string, err
 	return withSteps(t.lv, steps), nil
 }
 
-// formScope is a form element's field and its form struct.
+// formScope is a form element's field and its form struct, the scope of the form's children.
 type formScope struct {
-	field string            // the form's field, as a selector: s.Profile
-	form  formstruct.Struct // the field's type, a form struct
+	up         scope
+	field      string            // the form's field, as a selector: s.Profile
+	formStruct formstruct.Struct // the field's type, a form struct
 }
 
-func newFormScope(field string, form formstruct.Struct) formScope {
-	return formScope{field: field, form: form}
+func newFormScope(up scope, field string, form formstruct.Struct) *formScope {
+	return &formScope{up: up, field: field, formStruct: form}
 }
 
-// desugarForm writes a form's livegen.For call with its sync, and returns its scope.
+func (f *formScope) template() *templateScope     { return f.up.template() }
+func (f *formScope) row() *rowScope               { return f.up.row() }
+func (f *formScope) form() *formScope             { return f }
+func (f *formScope) parent() scope                { return f.up }
+func (f *formScope) lookup(string) (symbol, bool) { return symbol{}, false }
+func (f *formScope) recorded() map[string]bool    { return nil }
+
+// desugarForm writes a form's livegen.For call with its sync, and returns its scope, nil for no form.
 //
 //	<form for={ s.Profile }>   livegen.For(lv, &s.Profile, _form.Sync): a field of the state
 //	<form for={ t.Edit }>      livegen.For(lv, &t.Edit, _form.Sync): a field of a loop's element
-func desugarForm(e *parser.Element, t liveTemplate, pkg gosrc.Package, structs formstruct.Structs, loops []*parser.ForExpression) (formScope, bool, error) {
+func desugarForm(e *parser.Element, sc scope, pkg gosrc.Package, structs formstruct.Structs) (*formScope, error) {
 	x := forAttribute(e)
 	if x == nil {
-		return formScope{}, false, nil
+		return nil, nil
 	}
 	if call, err := gosrc.ParseCall(x.Expression.Value); err == nil && strings.HasSuffix(call.Fun, ".For") {
 		if field := forField(call); field != "" {
-			return formScope{}, false, fmt.Errorf("for={ %s }: reference an object with embedded form.Form, for={ %s }", x.Expression.Value, field)
+			return nil, fmt.Errorf("for={ %s }: reference an object with embedded form.Form, for={ %s }", x.Expression.Value, field)
 		}
-		return formScope{}, false, fmt.Errorf("for={ %s }: reference an object with embedded form.Form", x.Expression.Value)
+		return nil, fmt.Errorf("for={ %s }: reference an object with embedded form.Form", x.Expression.Value)
 	}
-	field, form, ok, err := t.formField(x.Expression.Value, pkg, structs, loops)
+	field, form, ok, err := formField(x.Expression.Value, sc, pkg, structs)
 	if err != nil {
-		return formScope{}, false, fmt.Errorf("for={ %s }: %w", x.Expression.Value, err)
+		return nil, fmt.Errorf("for={ %s }: %w", x.Expression.Value, err)
 	}
 	if !ok {
-		return formScope{}, false, nil
+		return nil, nil
 	}
-	x.Expression.Value = desugarForCall(t.lv, field)
-	return newFormScope(field, form), true, nil
+	x.Expression.Value = desugarForCall(sc.template().lv, field)
+	return newFormScope(sc, field, form), nil
 }
 
 // forField returns the field a hand-written For call names: its pointer argument, else its last, or empty.
@@ -850,12 +961,12 @@ func forAttribute(e *parser.Element) *parser.ExpressionAttribute {
 }
 
 // formField finds a selector's form struct, and returns the selector as Go prints it.
-func (t liveTemplate) formField(expr string, pkg gosrc.Package, structs formstruct.Structs, loops []*parser.ForExpression) (string, formstruct.Struct, bool, error) {
+func formField(expr string, sc scope, pkg gosrc.Package, structs formstruct.Structs) (string, formstruct.Struct, bool, error) {
 	sel, err := gosrc.ParseSelector(expr)
 	if err != nil || sel.Ptr || len(sel.Path) == 0 {
 		return "", formstruct.Struct{}, false, nil
 	}
-	root, ok := t.rootType(sel.Path[0], pkg, loops)
+	root, ok := rootType(sel.Path[0], sc)
 	if !ok {
 		return "", formstruct.Struct{}, false, nil
 	}
@@ -877,7 +988,7 @@ func (t liveTemplate) formField(expr string, pkg gosrc.Package, structs formstru
 //
 //	<input name="age" value={ s.Profile.Age }/>      value={ s.Profile.Text("age") }, from form:"age"
 //	<input type="radio" value={ s.Profile.Size }/>   as written: a radio's value is its option
-func desugarValue(e *parser.Element, form formScope) error {
+func desugarValue(e *parser.Element, form *formScope) error {
 	if e.Name != "input" || !textInput(e) {
 		return nil
 	}
@@ -896,7 +1007,7 @@ func textInput(e *parser.Element) bool {
 }
 
 // desugarValues rewrites the value attributes of a list and of its conditional attributes.
-func (f formScope) desugarValues(list []parser.Attribute) error {
+func (f *formScope) desugarValues(list []parser.Attribute) error {
 	for _, a := range list {
 		switch a := a.(type) {
 		case *parser.ConditionalAttribute:
@@ -923,18 +1034,18 @@ func (f formScope) desugarValues(list []parser.Attribute) error {
 }
 
 // text returns the form's Text call for a selector of one of its tagged fields.
-func (f formScope) text(expr string) (string, bool, error) {
+func (f *formScope) text(expr string) (string, bool, error) {
 	sel, err := gosrc.ParseSelector(expr)
 	if err != nil || sel.Ptr || strings.Join(sel.Path, ".") != f.field {
 		return "", false, nil
 	}
-	fd, tagged := f.form.Fields().ByName(sel.Sel)
+	fd, tagged := f.formStruct.Fields().ByName(sel.Sel)
 	switch {
 	case tagged && fd.IsList():
 		return "", false, nil // a list's boxes read the field
 	case tagged:
 		return desugarTextCall(f.field, fd.InputName), true, nil
-	case slices.ContainsFunc(f.form.Type().Fields(), func(g gosrc.Field) bool { return g.Name == sel.Sel }):
+	case slices.ContainsFunc(f.formStruct.Type().Fields(), func(g gosrc.Field) bool { return g.Name == sel.Sel }):
 		return "", false, fmt.Errorf("value={ %s }: %s has no form tag, so the form reads no input into it", expr, sel.Sel)
 	}
 	return "", false, nil

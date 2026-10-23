@@ -20,11 +20,11 @@ func keys() Transform {
 		if err != nil {
 			return err
 		}
-		var current liveTemplate
+		var current *templateScope
 		v := visitor.New()
 		walkTemplate := v.HTMLTemplate
 		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
-			current = walkedTemplate(n, imports)
+			current = newTemplateScope(n, imports)
 			if err := rewriteLoops(&n.Children, current, nil, pkg); err != nil {
 				return err
 			}
@@ -103,7 +103,7 @@ func keySet(f *parser.ForExpression) string {
 }
 
 // rewriteLoops rewrites the loops among the nodes of a live template.
-func rewriteLoops(nodes *[]parser.Node, t liveTemplate, container *parser.Element, pkg gosrc.Package) error {
+func rewriteLoops(nodes *[]parser.Node, t *templateScope, container *parser.Element, pkg gosrc.Package) error {
 	if t.lv == "" {
 		return nil
 	}
@@ -308,7 +308,7 @@ func idAttribute(el *parser.Element) (parser.Expression, bool) {
 }
 
 // streamsOver reports whether the scan shows a loop ranging over a stream field.
-func streamsOver(t liveTemplate, f *parser.ForExpression, pkg gosrc.Package) bool {
+func streamsOver(t *templateScope, f *parser.ForExpression, pkg gosrc.Package) bool {
 	loop, err := gosrc.ParseFor(f.Expression.Value)
 	if err != nil {
 		return false
