@@ -1,0 +1,106 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    the key is declared before the row lv
+  state: |-
+    type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}; type B struct{ Items []*C }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID } phx-click={ it.Bump }>x</li>
+    	}
+    }
+  want: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	{{ /* dead render only */ $1 := livegen.NewKeys() }}
+    	for _, it := range b.Items {
+    		{{ $2 := it.ID }}
+    		{{ /* dead render only */ if err := $1.Add($2); err != nil { return err } }}
+    		{{ /* row lv */ $3 := lv.WithField("Items").WithKey($2) }}
+    		<li phx-click={ livegen.On($3.Target(it), "Bump", it.Bump) }>x</li>
+    	}
+    }
+- name: |-
+    a row call reads the key
+  state: |-
+
+  template: |-
+    templ cell(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID }>@cell(lv, it)</li>
+    	}
+    }
+  want: |-
+    templ cell(lv bennu.Ctx, c *C) {
+    	<b>x</b>
+    }
+
+    templ p(lv bennu.Ctx, b *B) {
+    	{{ /* dead render only */ $1 := livegen.NewKeys() }}
+    	for _, it := range b.Items {
+    		{{ $2 := it.ID }}
+    		{{ /* dead render only */ if err := $1.Add($2); err != nil { return err } }}
+    		<li>@cell(lv.WithField("Items").WithKey($2), it)</li>
+    	}
+    }
+- name: |-
+    two loops over one collection declare their own keys
+  state: |-
+    type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}; type B struct{ Items []*C }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID } phx-click={ it.Bump }>x</li>
+    	}
+    	for _, it := range b.Items {
+    		<li key={ it.ID } phx-click={ it.Bump }>y</li>
+    	}
+    }
+  want: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	{{ /* dead render only */ $1 := livegen.NewKeys() }}
+    	{{ /* dead render only */ $2 := livegen.NewKeys() }}
+    	for _, it := range b.Items {
+    		{{ $3 := it.ID }}
+    		{{ /* dead render only */ if err := $1.Add($3); err != nil { return err } }}
+    		{{ /* row lv */ $4 := lv.WithField("Items").WithKey($3) }}
+    		<li phx-click={ livegen.On($4.Target(it), "Bump", it.Bump) }>x</li>
+    	}
+    	for _, it := range b.Items {
+    		{{ $5 := it.ID }}
+    		{{ /* dead render only */ if err := $2.Add($5); err != nil { return err } }}
+    		{{ /* row lv */ $6 := lv.WithField("Items").WithKey($5) }}
+    		<li phx-click={ livegen.On($6.Target(it), "Bump", it.Bump) }>y</li>
+    	}
+    }
+- name: |-
+    a nested loop reads both keys
+  state: |-
+    type D struct{ ID int }; func (d *D) Toggle(lv bennu.Ctx) {}; type C struct{ ID int; Cells []*D }; type B struct{ Items []*C }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID }>
+    			for _, c := range it.Cells {
+    				<i key={ c.ID } phx-click={ c.Toggle }>x</i>
+    			}
+    		</li>
+    	}
+    }
+  want: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	{{ /* dead render only */ $1 := livegen.NewKeys() }}
+    	for _, it := range b.Items {
+    		{{ $2 := it.ID }}
+    		{{ /* dead render only */ if err := $1.Add($2); err != nil { return err } }}
+    		<li>
+    			{{ /* dead render only */ $3 := livegen.NewKeys() }}
+    			for _, c := range it.Cells {
+    				{{ $4 := c.ID }}
+    				{{ /* dead render only */ if err := $3.Add($4); err != nil { return err } }}
+    				{{ /* row lv */ $5 := lv.WithField("Items").WithKey($2).WithField("Cells").WithKey($4) }}
+    				<i phx-click={ livegen.On($5.Target(c), "Toggle", c.Toggle) }>x</i>
+    			}
+    		</li>
+    	}
+    }

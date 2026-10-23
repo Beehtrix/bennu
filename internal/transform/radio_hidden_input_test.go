@@ -5,22 +5,8 @@ package transform_test
 import (
 	"testing"
 
-	"github.com/bilus/bennu/internal/formstruct"
-	"github.com/bilus/bennu/internal/gosrc"
-	"github.com/bilus/bennu/internal/testcases"
+	"github.com/bilus/bennu/internal/transform"
 )
 
-// TestRadioHiddenInput checks each transformed template against its wanted template.
-func TestRadioHiddenInput(t *testing.T) {
-	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/radio_hidden_input.yaml") {
-		t.Run(c.Name, func(t *testing.T) {
-			tf := parse(t, c.Template)
-			if err := rewrite(tf, gosrc.Package{}, formstruct.Structs{}); err != nil {
-				t.Fatal(err)
-			}
-			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
-				t.Errorf("transformed to\n%s\nwant\n%s", got, want)
-			}
-		})
-	}
-}
+// TestRadioHiddenInput checks the radio transform's output for each spec row.
+func TestRadioHiddenInput(t *testing.T) { matchCases(t, "testdata/testcases/radio_hidden_input.yaml", transform.RadioHiddenInput) }

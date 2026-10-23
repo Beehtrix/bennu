@@ -1,0 +1,60 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    a file naming livegen gains its import
+  template: |-
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, "Inc", c.Inc) }>x</b> }
+  want: |-
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, c *C) {
+    	<b phx-click={ livegen.On(lv, "Inc", c.Inc) }>x</b>
+    }
+- name: |-
+    a file naming _form gains both imports
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ livegen.For(lv, &s.Profile, _form.Sync) }></form> }
+  want: |-
+    import "github.com/bilus/bennu/livegen"
+
+    import _form "github.com/bilus/bennu/form"
+
+    templ p(lv bennu.Ctx, s *S) {
+    	<form for={ livegen.For(lv, &s.Profile, _form.Sync) }></form>
+    }
+- name: |-
+    a file importing form as f gains _form too
+  template: |-
+    import f "github.com/bilus/bennu/form"
+
+    templ p(lv bennu.Ctx, s *S) { <form for={ livegen.For(lv, &s.Profile, _form.Sync) }></form> }
+  want: |-
+    import "github.com/bilus/bennu/livegen"
+
+    import _form "github.com/bilus/bennu/form"
+
+    import f "github.com/bilus/bennu/form"
+
+    templ p(lv bennu.Ctx, s *S) {
+    	<form for={ livegen.For(lv, &s.Profile, _form.Sync) }></form>
+    }
+- name: |-
+    a file with the import keeps it
+  template: |-
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, "Inc", c.Inc) }>x</b> }
+  want: |-
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, c *C) {
+    	<b phx-click={ livegen.On(lv, "Inc", c.Inc) }>x</b>
+    }
+- name: |-
+    a file naming neither package gets no import
+  template: |-
+    templ p(lv bennu.Ctx, c *C) { <b>x</b> }
+  want: |-
+    templ p(lv bennu.Ctx, c *C) {
+    	<b>x</b>
+    }

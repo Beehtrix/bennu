@@ -11,11 +11,55 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
+	"github.com/bilus/bennu/internal/srcmatch"
+	"github.com/bilus/bennu/internal/testcases"
 	"github.com/bilus/bennu/internal/transform"
 )
 
-// transformCase is a test case of a transform's table-driven test.
-type transformCase struct{ Name, State, Template, Want string }
+// transformCase is a row of a transform's spec: Want is a pattern for Match, and ExpectedError part of a rejection.
+type transformCase struct{ Name, State, Template, Want, ExpectedError string }
+
+// matchCases runs each row's template through the rewrites, in order, and matches the result against its want.
+func matchCases(t *testing.T, cases string, rewrites ...transform.RewriteFn) {
+	t.Helper()
+	for _, c := range testcases.Read[transformCase](t, cases) {
+		t.Run(c.Name, func(t *testing.T) {
+			tf := parse(t, c.Template)
+			pkg, structs := packageOf(t, c.State)
+			if err := apply(tf, pkg, structs, rewrites); err != nil {
+				t.Fatal(err)
+			}
+			got := format(t, tf)
+			if _, err := srcmatch.Match(wrap(c.Want), got); err != nil {
+				t.Errorf("%v\ntransformed to\n%s\nwant\n%s", err, got, c.Want)
+			}
+		})
+	}
+}
+
+// rejectCases runs each row's template through the rewrites and checks the rejection it expects.
+func rejectCases(t *testing.T, cases string, rewrites ...transform.RewriteFn) {
+	t.Helper()
+	for _, c := range testcases.Read[transformCase](t, cases) {
+		t.Run(c.Name, func(t *testing.T) {
+			pkg, structs := packageOf(t, c.State)
+			err := apply(parse(t, c.Template), pkg, structs, rewrites)
+			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
+				t.Fatalf("the transforms answered %v, want a rejection naming %q", err, c.ExpectedError)
+			}
+		})
+	}
+}
+
+// apply runs the rewrites on the file, in order.
+func apply(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Structs, rewrites []transform.RewriteFn) error {
+	for _, fn := range rewrites {
+		if err := fn(tf, pkg, structs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // packageOf scans the state's source into a package and its form structs.
 func packageOf(t *testing.T, state string) (gosrc.Package, formstruct.Structs) {
@@ -46,11 +90,16 @@ func packageOf(t *testing.T, state string) (gosrc.Package, formstruct.Structs) {
 // parse parses the template, with bennu's import after it.
 func parse(t *testing.T, template string) *parser.TemplateFile {
 	t.Helper()
-	tf, err := parser.ParseString("package p\n\n" + template + "\n\nimport \"github.com/bilus/bennu\"\n")
+	tf, err := parser.ParseString(wrap(template))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return tf
+}
+
+// wrap puts a template, or a want, in a file of package p that imports bennu.
+func wrap(template string) string {
+	return "package p\n\n" + template + "\n\nimport \"github.com/bilus/bennu\"\n"
 }
 
 // format returns the file's text from templ's formatter.
@@ -61,14 +110,4 @@ func format(t *testing.T, tf *parser.TemplateFile) string {
 		t.Fatal(err)
 	}
 	return b.String()
-}
-
-// rewrite applies the default transforms to the file.
-func rewrite(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Structs) error {
-	for _, fn := range transform.Default() {
-		if err := fn(tf, pkg, structs); err != nil {
-			return err
-		}
-	}
-	return nil
 }
