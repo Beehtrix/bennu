@@ -452,3 +452,4 @@
 * 2026-10-23
 - Decided to rebuild the sugar as transform2, measured by a spec per transform.
 - Added a source matcher with metavariables for the generated names in a spec.
+- Made each transform a public function, and the bennu CLI takes the list of them.

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/bilus/bennu/internal/generator"
+	"github.com/bilus/bennu/internal/transform"
 )
 
 // TestGenerateWalksADirectory checks which directories the walk enters and which it skips.
@@ -22,7 +23,7 @@ func TestGenerateWalksADirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := generator.Generate(dir); err != nil {
+	if err := generator.Generate(dir, transform.Default()...); err != nil {
 		t.Fatal(err)
 	}
 	for _, sub := range []string{"", "sub"} {

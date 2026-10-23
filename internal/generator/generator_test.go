@@ -11,6 +11,7 @@ import (
 
 	"github.com/bilus/bennu/internal/generator"
 	"github.com/bilus/bennu/internal/testcases"
+	"github.com/bilus/bennu/internal/transform"
 )
 
 // TestMarkupParser checks the bennu CLI's tree for each body, or its rejection.
@@ -89,7 +90,7 @@ func TestDirectivesUseBaseNames(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(dir, "sub", "p.templ"), "package fixture\n\nimport \"github.com/bilus/bennu\"\n\ntempl p(lv bennu.Ctx, s string) {\n\t<b>{ s }</b>\n}\n")
 	t.Chdir(dir)
-	if err := generator.Generate(filepath.Join("sub", "p.templ")); err != nil {
+	if err := generator.Generate(filepath.Join("sub", "p.templ"), transform.Default()...); err != nil {
 		t.Fatal(err)
 	}
 	out := readFile(t, filepath.Join("sub", "p_live.go"))
@@ -178,7 +179,7 @@ func TestAnotherFileOwnsTheTable(t *testing.T) {
 	if strings.Contains(out, "DispatchTable()") {
 		t.Fatalf("bennu wrote a table into p_live.go, want it in a_live.go:\n%s", out)
 	}
-	if err := generator.Generate(filepath.Join(dir, "a.templ")); err != nil {
+	if err := generator.Generate(filepath.Join(dir, "a.templ"), transform.Default()...); err != nil {
 		t.Fatal(err)
 	}
 	owner, err := os.ReadFile(filepath.Join(dir, "a_live.go"))

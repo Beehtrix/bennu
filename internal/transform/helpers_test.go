@@ -11,6 +11,7 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
+	"github.com/bilus/bennu/internal/transform"
 )
 
 // transformCase is a test case of a transform's table-driven test.
@@ -60,4 +61,14 @@ func format(t *testing.T, tf *parser.TemplateFile) string {
 		t.Fatal(err)
 	}
 	return b.String()
+}
+
+// rewrite applies the default transforms to the file.
+func rewrite(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Structs) error {
+	for _, fn := range transform.Default() {
+		if err := fn(tf, pkg, structs); err != nil {
+			return err
+		}
+	}
+	return nil
 }

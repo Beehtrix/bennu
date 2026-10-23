@@ -8,46 +8,50 @@ import (
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 )
 
-// checkboxHiddenInput inserts a hidden input before each named checkbox lacking one.
+// CheckboxHiddenInput inserts a hidden input before each named checkbox lacking one.
 // The hidden value is false, or empty for a [] name.
-func checkboxHiddenInput() Transform {
-	return newTransform("checkbox-hidden-input", func(tf *parser.TemplateFile, _ gosrc.Package) error {
-		v := visitor.New()
-		walkTemplate := v.HTMLTemplate
-		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
-			n.Children = withHiddenInputs(n.Children)
-			return walkTemplate(n)
+func CheckboxHiddenInput(tf *parser.TemplateFile, _ gosrc.Package, _ formstruct.Structs) error {
+	return named("checkbox-hidden-input", checkboxHiddenInput(tf))
+}
+
+// checkboxHiddenInput inserts the hidden inputs of the file's checkboxes.
+func checkboxHiddenInput(tf *parser.TemplateFile) error {
+	v := visitor.New()
+	walkTemplate := v.HTMLTemplate
+	v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
+		n.Children = withHiddenInputs(n.Children)
+		return walkTemplate(n)
+	}
+	walkElement := v.Element
+	v.Element = func(n *parser.Element) error {
+		n.Children = withHiddenInputs(n.Children)
+		return walkElement(n)
+	}
+	walkFor := v.ForExpression
+	v.ForExpression = func(n *parser.ForExpression) error {
+		n.Children = withHiddenInputs(n.Children)
+		return walkFor(n)
+	}
+	walkIf := v.IfExpression
+	v.IfExpression = func(n *parser.IfExpression) error {
+		for _, nodes := range branchesOf(n) {
+			*nodes = withHiddenInputs(*nodes)
 		}
-		walkElement := v.Element
-		v.Element = func(n *parser.Element) error {
-			n.Children = withHiddenInputs(n.Children)
-			return walkElement(n)
+		return walkIf(n)
+	}
+	walkSwitch := v.SwitchExpression
+	v.SwitchExpression = func(n *parser.SwitchExpression) error {
+		for i := range n.Cases {
+			n.Cases[i].Children = withHiddenInputs(n.Cases[i].Children)
 		}
-		walkFor := v.ForExpression
-		v.ForExpression = func(n *parser.ForExpression) error {
-			n.Children = withHiddenInputs(n.Children)
-			return walkFor(n)
-		}
-		walkIf := v.IfExpression
-		v.IfExpression = func(n *parser.IfExpression) error {
-			for _, nodes := range branchesOf(n) {
-				*nodes = withHiddenInputs(*nodes)
-			}
-			return walkIf(n)
-		}
-		walkSwitch := v.SwitchExpression
-		v.SwitchExpression = func(n *parser.SwitchExpression) error {
-			for i := range n.Cases {
-				n.Cases[i].Children = withHiddenInputs(n.Cases[i].Children)
-			}
-			return walkSwitch(n)
-		}
-		return tf.Visit(v)
-	})
+		return walkSwitch(n)
+	}
+	return tf.Visit(v)
 }
 
 // withHiddenInputs is the nodes with a hidden input before each checkbox lacking one.

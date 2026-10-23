@@ -20,22 +20,25 @@ import (
 	"github.com/bilus/bennu/livegen"
 )
 
-// sugar returns the transform that writes lv into handlers and ids into live calls.
-func sugar(structs formstruct.Structs) Transform {
-	return newTransform("sugar", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
-		imports, err := templsrc.Imports(tf)
-		if err != nil {
-			return err
-		}
-		for _, n := range tf.Nodes {
-			if t, ok := n.(*parser.HTMLTemplate); ok {
-				if err := desugarTemplate(t, imports, pkg, structs); err != nil {
-					return err
-				}
+// Sugar writes lv into handlers and ids into live calls.
+func Sugar(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Structs) error {
+	return named("sugar", sugar(tf, pkg, structs))
+}
+
+// sugar desugars every template of the file.
+func sugar(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Structs) error {
+	imports, err := templsrc.Imports(tf)
+	if err != nil {
+		return err
+	}
+	for _, n := range tf.Nodes {
+		if t, ok := n.(*parser.HTMLTemplate); ok {
+			if err := desugarTemplate(t, imports, pkg, structs); err != nil {
+				return err
 			}
 		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // templateWalk holds one template's state across the walk of its nodes.

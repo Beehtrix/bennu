@@ -157,6 +157,7 @@ import (
 	"os"
 
 	"github.com/bilus/bennu/internal/generator"
+	"github.com/bilus/bennu/internal/transform"
 )
 #+end_src
 
@@ -169,7 +170,7 @@ func main() {
 		paths = []string{"."}
 	}
 	for _, path := range paths {
-		if err := generator.Generate(path); err != nil {
+		if err := generator.Generate(path, transform.Default()...); err != nil {
 			log.Fatalf("bennu: %v", err)
 		}
 	}
@@ -206,6 +207,7 @@ import (
 	templgen "github.com/a-h/templ/generator"
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/bennu/internal/templsrc"
+	"github.com/bilus/bennu/internal/transform"
 )
 #+end_src
 
@@ -233,8 +235,8 @@ type output struct {
 	src  []byte
 }
 
-func generateFile(path string) error {
-	lp, err := loadLivePackage(filepath.Dir(path))
+func generateFile(path string, rewrites []transform.RewriteFn) error {
+	lp, err := loadLivePackage(filepath.Dir(path), rewrites)
 	if err != nil {
 		return err
 	}
@@ -339,8 +341,8 @@ func newLivePackage(index gosrc.PackageIndex, templates templsrc.Package, live m
 	return livePackage{index: index, templates: templates, live: live, tables: tables}
 }
 
-// loadLivePackage scans dir's package and form structs, transforms its templ files, and analyses them.
-func loadLivePackage(dir string) (livePackage, error) {
+// loadLivePackage scans dir's package and form structs, rewrites its templ files, and analyses them.
+func loadLivePackage(dir string, rewrites []transform.RewriteFn) (livePackage, error) {
 	index, err := gosrc.NewPackageIndex(dir)
 	if err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
@@ -353,7 +355,14 @@ func loadLivePackage(dir string) (livePackage, error) {
 	if err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
-	templates, err := templsrc.Load(dir, func(tf *parser.TemplateFile) error { return transform.ApplyAll(tf, pkg, structs) })
+	templates, err := templsrc.Load(dir, func(tf *parser.TemplateFile) error {
+		for _, rewrite := range rewrites {
+			if err := rewrite(tf, pkg, structs); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return livePackage{}, err
 	}
@@ -546,34 +555,34 @@ func outputName(templatePath, suffix string) string {
 }
 #+end_src
 
-DRAFT: =Generate= is the entry point for the CLI and the tests. Given a file, it loads the directory of the file and generates that file alone. Given a directory, =templDirs= lists the directories below it that hold =.templ= files, except the directories listed in [[#cli][The CLI]], and =Generate= loads each of them once, generates each of its files, and writes them together. =loadLivePackage= builds one =gosrc.PackageIndex= for each directory, from the imports of its Go and templ files, so the run asks =go list= once per directory. =Parse= and =usedImports= share that index through the =livePackage=.
+DRAFT: =Generate= is the entry point for the CLI and the tests. It takes the list of transforms to apply to each file, =transform.Default()= in the CLI. Given a file, it loads the directory of the file and generates that file alone. Given a directory, =templDirs= lists the directories below it that hold =.templ= files, except the directories listed in [[#cli][The CLI]], and =Generate= loads each of them once, generates each of its files, and writes them together. =loadLivePackage= builds one =gosrc.PackageIndex= for each directory, from the imports of its Go and templ files, so the run asks =go list= once per directory. =Parse= and =usedImports= share that index through the =livePackage=.
 
 #+name: generate-path
 #+begin_src go :tangle internal/generator/generator.go
-// Generate generates for a .templ file, or for every one under a directory.
-func Generate(path string) error {
+// Generate rewrites and generates for a .templ file, or for every one under a directory.
+func Generate(path string, rewrites ...transform.RewriteFn) error {
 	info, err := os.Stat(path)
 	if err != nil {
 		return err
 	}
 	if !info.IsDir() {
 		path = filepath.Clean(path)
-		return generateFile(path)
+		return generateFile(path, rewrites)
 	}
 	dirs, err := templDirs(path)
 	if err != nil {
 		return err
 	}
 	for _, dir := range dirs {
-		if err := generateDir(dir); err != nil {
+		if err := generateDir(dir, rewrites); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func generateDir(dir string) error {
-	lp, err := loadLivePackage(dir)
+func generateDir(dir string, rewrites []transform.RewriteFn) error {
+	lp, err := loadLivePackage(dir, rewrites)
 	if err != nil {
 		return err
 	}
@@ -625,6 +634,7 @@ import (
 	"testing"
 
 	"github.com/bilus/bennu/internal/generator"
+	"github.com/bilus/bennu/internal/transform"
 )
 #+end_src
 
@@ -666,7 +676,7 @@ func TestARejectedFileLeavesTheOtherFilesUnwritten(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "state.go"), head+"type B struct{ M map[string]int }\n")
 	writeFile(t, filepath.Join(dir, "a.templ"), head+"templ a(lv bennu.Ctx, b *B) {\n\t<p>a</p>\n}\n")
 	writeFile(t, filepath.Join(dir, "b.templ"), head+"templ q(lv bennu.Ctx, b *B) {\n\tfor k := range b.M {\n\t\t<b key={ k }>{ k }</b>\n\t}\n}\n")
-	if err := generator.Generate(dir); err == nil || !strings.Contains(err.Error(), "fresh order") {
+	if err := generator.Generate(dir, transform.Default()...); err == nil || !strings.Contains(err.Error(), "fresh order") {
 		t.Fatalf("bennu answered %v, want a rejection naming fresh order", err)
 	}
 	for _, name := range []string{"a_templ.go", "a_live.go", "b_templ.go", "b_live.go"} {
@@ -686,6 +696,7 @@ import (
 	"testing"
 
 	"github.com/bilus/bennu/internal/generator"
+	"github.com/bilus/bennu/internal/transform"
 )
 #+end_src
 
@@ -704,7 +715,7 @@ func TestGenerateWalksADirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := generator.Generate(dir); err != nil {
+	if err := generator.Generate(dir, transform.Default()...); err != nil {
 		t.Fatal(err)
 	}
 	for _, sub := range []string{"", "sub"} {
@@ -2896,6 +2907,7 @@ import (
 
 	"github.com/bilus/bennu/internal/generator"
 	"github.com/bilus/bennu/internal/testcases"
+	"github.com/bilus/bennu/internal/transform"
 )
 #+end_src
 
@@ -2917,6 +2929,7 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/bennu/internal/generator"
 	"github.com/bilus/bennu/internal/testcases"
+	"github.com/bilus/bennu/internal/transform"
 )
 #+end_src
 
@@ -2935,7 +2948,7 @@ func generateIn(t *testing.T, dir, template string) (string, error) {
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := generator.Generate(path); err != nil {
+	if err := generator.Generate(path, transform.Default()...); err != nil {
 		return "", err
 	}
 	out, err := os.ReadFile(filepath.Join(dir, "p_live.go"))
@@ -4227,7 +4240,7 @@ func TestDirectivesUseBaseNames(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(dir, "sub", "p.templ"), "package fixture\n\nimport \"github.com/bilus/bennu\"\n\ntempl p(lv bennu.Ctx, s string) {\n\t<b>{ s }</b>\n}\n")
 	t.Chdir(dir)
-	if err := generator.Generate(filepath.Join("sub", "p.templ")); err != nil {
+	if err := generator.Generate(filepath.Join("sub", "p.templ"), transform.Default()...); err != nil {
 		t.Fatal(err)
 	}
 	out := readFile(t, filepath.Join("sub", "p_live.go"))
@@ -5525,7 +5538,7 @@ func TestAnotherFileOwnsTheTable(t *testing.T) {
 	if strings.Contains(out, "DispatchTable()") {
 		t.Fatalf("bennu wrote a table into p_live.go, want it in a_live.go:\n%s", out)
 	}
-	if err := generator.Generate(filepath.Join(dir, "a.templ")); err != nil {
+	if err := generator.Generate(filepath.Join(dir, "a.templ"), transform.Default()...); err != nil {
 		t.Fatal(err)
 	}
 	owner, err := os.ReadFile(filepath.Join(dir, "a_live.go"))
@@ -6236,6 +6249,7 @@ import (
 
 	"github.com/bilus/bennu/internal/generator"
 	"github.com/bilus/bennu/internal/testcases"
+	"github.com/bilus/bennu/internal/transform"
 )
 #+end_src
 
@@ -6324,7 +6338,7 @@ func componentIDModule(t *testing.T) string {
 	module := t.TempDir()
 	makeModule(t, module)
 	copyTestdata(t, filepath.Join(module, "ui"), "ui")
-	if err := generator.Generate(filepath.Join(module, "ui")); err != nil {
+	if err := generator.Generate(filepath.Join(module, "ui"), transform.Default()...); err != nil {
 		t.Fatalf("bennu rejected the ui package: %v", err)
 	}
 	return module
@@ -6360,7 +6374,7 @@ func generateAll(dir string) error {
 		return err
 	}
 	for _, path := range paths {
-		if err := generator.Generate(path); err != nil {
+		if err := generator.Generate(path, transform.Default()...); err != nil {
 			return err
 		}
 	}
@@ -11694,7 +11708,7 @@ func makeModule(t *testing.T, dir string) {
 // generateModule runs the bennu CLI over path in dir's module, then tidies it.
 func generateModule(t *testing.T, dir, path string) {
 	t.Helper()
-	if err := generator.Generate(path); err != nil {
+	if err := generator.Generate(path, transform.Default()...); err != nil {
 		t.Fatalf("bennu rejected the fixture: %v", err)
 	}
 	runGo(t, dir, "mod", "tidy")

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/bilus/bennu/internal/generator"
+	"github.com/bilus/bennu/internal/transform"
 )
 
 // TestARejectionWritesNoFile checks that a template rejected while its file is generated leaves no file.
@@ -33,7 +34,7 @@ func TestARejectedFileLeavesTheOtherFilesUnwritten(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "state.go"), head+"type B struct{ M map[string]int }\n")
 	writeFile(t, filepath.Join(dir, "a.templ"), head+"templ a(lv bennu.Ctx, b *B) {\n\t<p>a</p>\n}\n")
 	writeFile(t, filepath.Join(dir, "b.templ"), head+"templ q(lv bennu.Ctx, b *B) {\n\tfor k := range b.M {\n\t\t<b key={ k }>{ k }</b>\n\t}\n}\n")
-	if err := generator.Generate(dir); err == nil || !strings.Contains(err.Error(), "fresh order") {
+	if err := generator.Generate(dir, transform.Default()...); err == nil || !strings.Contains(err.Error(), "fresh order") {
 		t.Fatalf("bennu answered %v, want a rejection naming fresh order", err)
 	}
 	for _, name := range []string{"a_templ.go", "a_live.go", "b_templ.go", "b_live.go"} {

@@ -27,8 +27,8 @@ func newLivePackage(index gosrc.PackageIndex, templates templsrc.Package, live m
 	return livePackage{index: index, templates: templates, live: live, tables: tables}
 }
 
-// loadLivePackage scans dir's package and form structs, transforms its templ files, and analyses them.
-func loadLivePackage(dir string) (livePackage, error) {
+// loadLivePackage scans dir's package and form structs, rewrites its templ files, and analyses them.
+func loadLivePackage(dir string, rewrites []transform.RewriteFn) (livePackage, error) {
 	index, err := gosrc.NewPackageIndex(dir)
 	if err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
@@ -41,7 +41,14 @@ func loadLivePackage(dir string) (livePackage, error) {
 	if err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
-	templates, err := templsrc.Load(dir, func(tf *parser.TemplateFile) error { return transform.ApplyAll(tf, pkg, structs) })
+	templates, err := templsrc.Load(dir, func(tf *parser.TemplateFile) error {
+		for _, rewrite := range rewrites {
+			if err := rewrite(tf, pkg, structs); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return livePackage{}, err
 	}

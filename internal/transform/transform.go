@@ -15,43 +15,20 @@ import (
 	"github.com/bilus/bennu/internal/templsrc"
 )
 
-// RewriteFn rewrites a parsed template file in place.
-type RewriteFn func(tf *parser.TemplateFile, pkg gosrc.Package) error
+// RewriteFn is a transform: it rewrites a parsed template file in place.
+type RewriteFn func(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Structs) error
 
-// Transform is one named rewrite of a template before generation.
-type Transform struct {
-	name      string
-	rewriteFn RewriteFn
-}
-
-func newTransform(name string, rewriteFn RewriteFn) Transform {
-	return Transform{name: name, rewriteFn: rewriteFn}
-}
-
-// apply rewrites the file, and names the transform in an error.
-func (t Transform) apply(tf *parser.TemplateFile, pkg gosrc.Package) error {
-	if err := t.rewriteFn(tf, pkg); err != nil {
-		return fmt.Errorf("transform %s: %w", t.name, err)
+// named prefixes a transform's error with the transform's name.
+func named(transform string, err error) error {
+	if err != nil {
+		return fmt.Errorf("transform %s: %w", transform, err)
 	}
 	return nil
 }
 
-// pipeline returns every transform, in the order ApplyAll applies them.
-func pipeline(structs formstruct.Structs) []Transform {
-	return []Transform{sugar(structs), keys(), checkboxHiddenInput(), radioHiddenInput()}
-}
-
-// ApplyAll runs the pipeline on the file, then imports form and livegen as needed.
-func ApplyAll(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Structs) error {
-	for _, t := range pipeline(structs) {
-		if err := t.apply(tf, pkg); err != nil {
-			return err
-		}
-	}
-	if err := importForm(tf); err != nil {
-		return err
-	}
-	return importLivegen(tf)
+// Default returns the transforms in the order the bennu CLI applies them.
+func Default() []RewriteFn {
+	return []RewriteFn{Sugar, Keys, CheckboxHiddenInput, RadioHiddenInput, ImportForm, ImportLivegen}
 }
 
 // formPkgName is the transforms' name for the form package in a template.
@@ -60,8 +37,8 @@ const formPkgName = "_form"
 // formPkgNamed matches formPkgName before a selector's dot.
 var formPkgNamed = regexp.MustCompile(`\b` + formPkgName + `\.`)
 
-// importForm imports the form package as _form into a transformed file that names it.
-func importForm(tf *parser.TemplateFile) error {
+// ImportForm imports the form package as _form into a transformed file that names it.
+func ImportForm(tf *parser.TemplateFile, _ gosrc.Package, _ formstruct.Structs) error {
 	var b bytes.Buffer
 	if err := tf.Write(&b); err != nil {
 		return fmt.Errorf("write the transformed template: %w", err)
@@ -81,8 +58,8 @@ func importForm(tf *parser.TemplateFile) error {
 	return nil
 }
 
-// importLivegen imports the livegen package into a transformed file that names it.
-func importLivegen(tf *parser.TemplateFile) error {
+// ImportLivegen imports the livegen package into a transformed file that names it.
+func ImportLivegen(tf *parser.TemplateFile, _ gosrc.Package, _ formstruct.Structs) error {
 	var b bytes.Buffer
 	if err := tf.Write(&b); err != nil {
 		return fmt.Errorf("write the transformed template: %w", err)

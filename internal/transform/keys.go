@@ -9,61 +9,65 @@ import (
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 )
 
 // Keys gives every loop of a live template the check of its rows' keys.
-func keys() Transform {
-	return newTransform("keys", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
-		imports, err := templsrc.Imports(tf)
-		if err != nil {
+func Keys(tf *parser.TemplateFile, pkg gosrc.Package, _ formstruct.Structs) error {
+	return named("keys", keys(tf, pkg))
+}
+
+// keys rewrites the loops of the file's templates.
+func keys(tf *parser.TemplateFile, pkg gosrc.Package) error {
+	imports, err := templsrc.Imports(tf)
+	if err != nil {
+		return err
+	}
+	var current *templateScope
+	v := visitor.New()
+	walkTemplate := v.HTMLTemplate
+	v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
+		current = newTemplateScope(n, imports)
+		if err := rewriteLoops(&n.Children, current, nil, pkg); err != nil {
 			return err
 		}
-		var current *templateScope
-		v := visitor.New()
-		walkTemplate := v.HTMLTemplate
-		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
-			current = newTemplateScope(n, imports)
-			if err := rewriteLoops(&n.Children, current, nil, pkg); err != nil {
+		return walkTemplate(n)
+	}
+	walkIf := v.IfExpression
+	v.IfExpression = func(n *parser.IfExpression) error {
+		for _, nodes := range branchesOf(n) {
+			if err := rewriteLoops(nodes, current, nil, pkg); err != nil {
 				return err
 			}
-			return walkTemplate(n)
 		}
-		walkIf := v.IfExpression
-		v.IfExpression = func(n *parser.IfExpression) error {
-			for _, nodes := range branchesOf(n) {
-				if err := rewriteLoops(nodes, current, nil, pkg); err != nil {
-					return err
-				}
-			}
-			return walkIf(n)
-		}
-		walkSwitch := v.SwitchExpression
-		v.SwitchExpression = func(n *parser.SwitchExpression) error {
-			for i := range n.Cases {
-				if err := rewriteLoops(&n.Cases[i].Children, current, nil, pkg); err != nil {
-					return err
-				}
-			}
-			return walkSwitch(n)
-		}
-		walkElement := v.Element
-		v.Element = func(n *parser.Element) error {
-			if err := rewriteLoops(&n.Children, current, n, pkg); err != nil {
+		return walkIf(n)
+	}
+	walkSwitch := v.SwitchExpression
+	v.SwitchExpression = func(n *parser.SwitchExpression) error {
+		for i := range n.Cases {
+			if err := rewriteLoops(&n.Cases[i].Children, current, nil, pkg); err != nil {
 				return err
 			}
-			return walkElement(n)
 		}
-		walkFor := v.ForExpression
-		v.ForExpression = func(n *parser.ForExpression) error {
-			if err := rewriteLoops(&n.Children, current, nil, pkg); err != nil {
-				return err
-			}
-			return walkFor(n)
+		return walkSwitch(n)
+	}
+	walkElement := v.Element
+	v.Element = func(n *parser.Element) error {
+		if err := rewriteLoops(&n.Children, current, n, pkg); err != nil {
+			return err
 		}
-		return tf.Visit(v)
-	})
+		return walkElement(n)
+	}
+	walkFor := v.ForExpression
+	v.ForExpression = func(n *parser.ForExpression) error {
+		if err := rewriteLoops(&n.Children, current, nil, pkg); err != nil {
+			return err
+		}
+		return walkFor(n)
+	}
+	return tf.Visit(v)
 }
 
 // branchesOf returns each branch's nodes, with the else last.

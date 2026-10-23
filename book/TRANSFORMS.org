@@ -13,10 +13,7 @@ the same way.
 :CUSTOM_ID: transform-pipeline
 :END:
 
-A =Transform= changes the template AST in place. It has a callback, containing the
-transformation, and a name, used for error reporting. You apply a transform by
-calling its =apply= method, with the scan of the package, for a rewrite that
-depends on a Go declaration.
+A transform changes a template file's AST in place through a =RewriteFn= function. It receives the package scan and the package's form structs for rewrites that depend on a Go declaration, and uses =named= to identify itself in errors.
 
 #+begin_src go :tangle internal/transform/transform.go :exports none
 // Package transform rewrites parsed templates before the bennu CLI generates code.
@@ -37,42 +34,25 @@ import (
 
 #+name: transform-type
 #+begin_src go :tangle internal/transform/transform.go
-// RewriteFn rewrites a parsed template file in place.
-type RewriteFn func(tf *parser.TemplateFile, pkg gosrc.Package) error
+// RewriteFn is a transform: it rewrites a parsed template file in place.
+type RewriteFn func(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Structs) error
 
-// Transform is one named rewrite of a template before generation.
-type Transform struct {
-	name      string
-	rewriteFn RewriteFn
-}
-
-func newTransform(name string, rewriteFn RewriteFn) Transform {
-	return Transform{name: name, rewriteFn: rewriteFn}
-}
-
-// apply rewrites the file, and names the transform in an error.
-func (t Transform) apply(tf *parser.TemplateFile, pkg gosrc.Package) error {
-	if err := t.rewriteFn(tf, pkg); err != nil {
-		return fmt.Errorf("transform %s: %w", t.name, err)
+// named prefixes a transform's error with the transform's name.
+func named(transform string, err error) error {
+	if err != nil {
+		return fmt.Errorf("transform %s: %w", transform, err)
 	}
 	return nil
 }
 #+end_src
 
-=pipeline= lists the transforms in the order =ApplyAll= applies them. It is a
-function, so a caller cannot change the list at run time. The sugar transform
-runs first, so every later transform and both generators see each handler as
-a =livegen.On= call and each live call with its id. The keys transform follows,
-and gives every loop the check of its rows' keys.
+=Default= specifies the order in which the bennu CLI applies the transforms. The CLI accepts this list as an argument, allowing a test to supply another list with one transform replaced. The sugar transform runs first: every later transform and both generators therefore see each handler as a =livegen.On= call and each live call with its id. The keys transform runs next and adds a check of the rows' keys to every loop.
 
-DRAFT: The checkbox transform and the radio transform run last. They add hidden inputs, which no earlier transform needs to see.
+DRAFT: The checkbox transform and the radio transform run after the keys transform. They add hidden inputs, which no earlier transform needs to see.
 
-DRAFT: The transforms insert calls to =livegen.NewKeys=, =livegen.On= and =livegen.For=, and templ's generator copies these calls into the file of the dead render. A template imports =bennu= alone, so =ApplyAll= ends with =importLivegen=, which adds the =livegen= import to a file that needs it. =importLivegen= writes the transformed file as templ's formatter would, and =templsrc.NamesLivegen= looks for the package's name followed by a dot. If the name occurs and =templsrc.Imports= finds no import of the package, =importLivegen= puts the import before the file's other Go blocks.
+DRAFT: The transforms insert calls to =livegen.NewKeys=, =livegen.On= and =livegen.For=, and templ's generator copies these calls into the file of the dead render. A template imports =bennu= alone, so the default list ends with =ImportLivegen=, which adds the =livegen= import to a file that needs it. =ImportLivegen= writes the transformed file as templ's formatter would, and =templsrc.NamesLivegen= looks for the package's name followed by a dot. If the name occurs and =templsrc.Imports= finds no import of the package, =ImportLivegen= puts the import before the file's other Go blocks.
 
-=ApplyAll= receives the package's form structs along with its Go
-declarations, because the bennu CLI reads them once per package with
-=formstruct.Read= rather than once per file. =pipeline= passes them only to the sugar transform,
-which uses them to look up a form's field.
+The bennu CLI reads the package's form structs once per package with =formstruct.Read=, rather than once per file, and passes them to every transform along with the package's Go declarations. Only the sugar transform uses the form structs, to look up a form's field.
 
 The sugar transform uses =_form.Sync= in every form's =for= attribute.
 The package name =_form= starts with an underscore, like the transforms'
@@ -80,7 +60,7 @@ other names, =_lv_...= and =_key...=. This avoids clashes with the file's
 own import of the form package, whatever its name, and with a parameter,
 loop variable or local variable named =form=.
 
-=importForm= runs before =importLivegen= and follows the same approach.
+=ImportForm= runs before =ImportLivegen= and follows the same approach.
 If the transformed file refers to =_form= and has no import of the form
 package under that name, it adds
 =import _form "github.com/bilus/bennu/form"= before the file's other Go
@@ -91,22 +71,9 @@ forms links neither the form package nor its validator.
 
 #+name: transform-pipeline
 #+begin_src go :tangle internal/transform/transform.go
-// pipeline returns every transform, in the order ApplyAll applies them.
-func pipeline(structs formstruct.Structs) []Transform {
-	return []Transform{sugar(structs), keys(), checkboxHiddenInput(), radioHiddenInput()}
-}
-
-// ApplyAll runs the pipeline on the file, then imports form and livegen as needed.
-func ApplyAll(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Structs) error {
-	for _, t := range pipeline(structs) {
-		if err := t.apply(tf, pkg); err != nil {
-			return err
-		}
-	}
-	if err := importForm(tf); err != nil {
-		return err
-	}
-	return importLivegen(tf)
+// Default returns the transforms in the order the bennu CLI applies them.
+func Default() []RewriteFn {
+	return []RewriteFn{Sugar, Keys, CheckboxHiddenInput, RadioHiddenInput, ImportForm, ImportLivegen}
 }
 
 // formPkgName is the transforms' name for the form package in a template.
@@ -115,8 +82,8 @@ const formPkgName = "_form"
 // formPkgNamed matches formPkgName before a selector's dot.
 var formPkgNamed = regexp.MustCompile(`\b` + formPkgName + `\.`)
 
-// importForm imports the form package as _form into a transformed file that names it.
-func importForm(tf *parser.TemplateFile) error {
+// ImportForm imports the form package as _form into a transformed file that names it.
+func ImportForm(tf *parser.TemplateFile, _ gosrc.Package, _ formstruct.Structs) error {
 	var b bytes.Buffer
 	if err := tf.Write(&b); err != nil {
 		return fmt.Errorf("write the transformed template: %w", err)
@@ -136,8 +103,8 @@ func importForm(tf *parser.TemplateFile) error {
 	return nil
 }
 
-// importLivegen imports the livegen package into a transformed file that names it.
-func importLivegen(tf *parser.TemplateFile) error {
+// ImportLivegen imports the livegen package into a transformed file that names it.
+func ImportLivegen(tf *parser.TemplateFile, _ gosrc.Package, _ formstruct.Structs) error {
 	var b bytes.Buffer
 	if err := tf.Write(&b); err != nil {
 		return fmt.Errorf("write the transformed template: %w", err)
@@ -204,6 +171,7 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
+	"github.com/bilus/bennu/internal/transform"
 )
 
 // transformCase is a test case of a transform's table-driven test.
@@ -253,6 +221,16 @@ func format(t *testing.T, tf *parser.TemplateFile) string {
 		t.Fatal(err)
 	}
 	return b.String()
+}
+
+// rewrite applies the default transforms to the file.
+func rewrite(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Structs) error {
+	for _, fn := range transform.Default() {
+		if err := fn(tf, pkg, structs); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 #+end_src
 
@@ -594,6 +572,7 @@ import (
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 )
@@ -601,42 +580,45 @@ import (
 
 #+name: checkbox-hidden-input
 #+begin_src go :tangle internal/transform/checkbox_hidden_input.go
-// checkboxHiddenInput inserts a hidden input before each named checkbox lacking one.
+// CheckboxHiddenInput inserts a hidden input before each named checkbox lacking one.
 // The hidden value is false, or empty for a [] name.
-func checkboxHiddenInput() Transform {
-	return newTransform("checkbox-hidden-input", func(tf *parser.TemplateFile, _ gosrc.Package) error {
-		v := visitor.New()
-		walkTemplate := v.HTMLTemplate
-		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
-			n.Children = withHiddenInputs(n.Children)
-			return walkTemplate(n)
+func CheckboxHiddenInput(tf *parser.TemplateFile, _ gosrc.Package, _ formstruct.Structs) error {
+	return named("checkbox-hidden-input", checkboxHiddenInput(tf))
+}
+
+// checkboxHiddenInput inserts the hidden inputs of the file's checkboxes.
+func checkboxHiddenInput(tf *parser.TemplateFile) error {
+	v := visitor.New()
+	walkTemplate := v.HTMLTemplate
+	v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
+		n.Children = withHiddenInputs(n.Children)
+		return walkTemplate(n)
+	}
+	walkElement := v.Element
+	v.Element = func(n *parser.Element) error {
+		n.Children = withHiddenInputs(n.Children)
+		return walkElement(n)
+	}
+	walkFor := v.ForExpression
+	v.ForExpression = func(n *parser.ForExpression) error {
+		n.Children = withHiddenInputs(n.Children)
+		return walkFor(n)
+	}
+	walkIf := v.IfExpression
+	v.IfExpression = func(n *parser.IfExpression) error {
+		for _, nodes := range branchesOf(n) {
+			*nodes = withHiddenInputs(*nodes)
 		}
-		walkElement := v.Element
-		v.Element = func(n *parser.Element) error {
-			n.Children = withHiddenInputs(n.Children)
-			return walkElement(n)
+		return walkIf(n)
+	}
+	walkSwitch := v.SwitchExpression
+	v.SwitchExpression = func(n *parser.SwitchExpression) error {
+		for i := range n.Cases {
+			n.Cases[i].Children = withHiddenInputs(n.Cases[i].Children)
 		}
-		walkFor := v.ForExpression
-		v.ForExpression = func(n *parser.ForExpression) error {
-			n.Children = withHiddenInputs(n.Children)
-			return walkFor(n)
-		}
-		walkIf := v.IfExpression
-		v.IfExpression = func(n *parser.IfExpression) error {
-			for _, nodes := range branchesOf(n) {
-				*nodes = withHiddenInputs(*nodes)
-			}
-			return walkIf(n)
-		}
-		walkSwitch := v.SwitchExpression
-		v.SwitchExpression = func(n *parser.SwitchExpression) error {
-			for i := range n.Cases {
-				n.Cases[i].Children = withHiddenInputs(n.Cases[i].Children)
-			}
-			return walkSwitch(n)
-		}
-		return tf.Visit(v)
-	})
+		return walkSwitch(n)
+	}
+	return tf.Visit(v)
 }
 #+end_src
 
@@ -807,7 +789,6 @@ import (
 	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/testcases"
-	"github.com/bilus/bennu/internal/transform"
 )
 #+end_src
 
@@ -818,7 +799,7 @@ func TestCheckboxHiddenInput(t *testing.T) {
 	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/checkbox_hidden_input.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
-			if err := transform.ApplyAll(tf, gosrc.Package{}, formstruct.Structs{}); err != nil {
+			if err := rewrite(tf, gosrc.Package{}, formstruct.Structs{}); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
@@ -850,6 +831,7 @@ import (
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 )
@@ -857,19 +839,22 @@ import (
 
 #+name: radio-hidden-input
 #+begin_src go :tangle internal/transform/radio_hidden_input.go
-// radioHiddenInput puts a hidden empty input before each radio name's first radio.
-func radioHiddenInput() Transform {
-	return newTransform("radio-hidden-input", func(tf *parser.TemplateFile, _ gosrc.Package) error {
-		v := visitor.New()
-		walkElement := v.Element
-		v.Element = func(n *parser.Element) error {
-			if n.Name == "form" {
-				n.Children = withRadioInputs(n.Children)
-			}
-			return walkElement(n)
+// RadioHiddenInput puts a hidden empty input before each radio name's first radio.
+func RadioHiddenInput(tf *parser.TemplateFile, _ gosrc.Package, _ formstruct.Structs) error {
+	return named("radio-hidden-input", radioHiddenInput(tf))
+}
+
+// radioHiddenInput inserts the hidden inputs of the file's radio groups.
+func radioHiddenInput(tf *parser.TemplateFile) error {
+	v := visitor.New()
+	walkElement := v.Element
+	v.Element = func(n *parser.Element) error {
+		if n.Name == "form" {
+			n.Children = withRadioInputs(n.Children)
 		}
-		return tf.Visit(v)
-	})
+		return walkElement(n)
+	}
+	return tf.Visit(v)
 }
 
 // withRadioInputs adds a hidden empty input for each radio name lacking one.
@@ -1031,7 +1016,6 @@ import (
 	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/testcases"
-	"github.com/bilus/bennu/internal/transform"
 )
 #+end_src
 
@@ -1042,7 +1026,7 @@ func TestRadioHiddenInput(t *testing.T) {
 	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/radio_hidden_input.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
-			if err := transform.ApplyAll(tf, gosrc.Package{}, formstruct.Structs{}); err != nil {
+			if err := rewrite(tf, gosrc.Package{}, formstruct.Structs{}); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
@@ -1210,22 +1194,25 @@ import (
 
 #+name: sugar
 #+begin_src go :tangle internal/transform/sugar.go
-// sugar returns the transform that writes lv into handlers and ids into live calls.
-func sugar(structs formstruct.Structs) Transform {
-	return newTransform("sugar", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
-		imports, err := templsrc.Imports(tf)
-		if err != nil {
-			return err
-		}
-		for _, n := range tf.Nodes {
-			if t, ok := n.(*parser.HTMLTemplate); ok {
-				if err := desugarTemplate(t, imports, pkg, structs); err != nil {
-					return err
-				}
+// Sugar writes lv into handlers and ids into live calls.
+func Sugar(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Structs) error {
+	return named("sugar", sugar(tf, pkg, structs))
+}
+
+// sugar desugars every template of the file.
+func sugar(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Structs) error {
+	imports, err := templsrc.Imports(tf)
+	if err != nil {
+		return err
+	}
+	for _, n := range tf.Nodes {
+		if t, ok := n.(*parser.HTMLTemplate); ok {
+			if err := desugarTemplate(t, imports, pkg, structs); err != nil {
+				return err
 			}
 		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // templateWalk holds one template's state across the walk of its nodes.
@@ -2139,7 +2126,6 @@ import (
 	"testing"
 
 	"github.com/bilus/bennu/internal/testcases"
-	"github.com/bilus/bennu/internal/transform"
 )
 #+end_src
 
@@ -2440,7 +2426,7 @@ func TestSugar(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
 			pkg, structs := packageOf(t, c.State)
-			if err := transform.ApplyAll(tf, pkg, structs); err != nil {
+			if err := rewrite(tf, pkg, structs); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
@@ -2497,7 +2483,7 @@ func TestSugarRejects(t *testing.T) {
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/sugar-rejects.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			pkg, structs := packageOf(t, c.State)
-			err := transform.ApplyAll(parse(t, c.Template), pkg, structs)
+			err := rewrite(parse(t, c.Template), pkg, structs)
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
 				t.Fatalf("the transforms answered %v, want a rejection naming %q", err, c.ExpectedError)
 			}
@@ -3258,6 +3244,7 @@ import (
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 )
@@ -3271,56 +3258,59 @@ for the key's declaration ahead of them.
 #+name: transform-keys
 #+begin_src go :tangle internal/transform/keys.go
 // Keys gives every loop of a live template the check of its rows' keys.
-func keys() Transform {
-	return newTransform("keys", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
-		imports, err := templsrc.Imports(tf)
-		if err != nil {
+func Keys(tf *parser.TemplateFile, pkg gosrc.Package, _ formstruct.Structs) error {
+	return named("keys", keys(tf, pkg))
+}
+
+// keys rewrites the loops of the file's templates.
+func keys(tf *parser.TemplateFile, pkg gosrc.Package) error {
+	imports, err := templsrc.Imports(tf)
+	if err != nil {
+		return err
+	}
+	var current *templateScope
+	v := visitor.New()
+	walkTemplate := v.HTMLTemplate
+	v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
+		current = newTemplateScope(n, imports)
+		if err := rewriteLoops(&n.Children, current, nil, pkg); err != nil {
 			return err
 		}
-		var current *templateScope
-		v := visitor.New()
-		walkTemplate := v.HTMLTemplate
-		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
-			current = newTemplateScope(n, imports)
-			if err := rewriteLoops(&n.Children, current, nil, pkg); err != nil {
+		return walkTemplate(n)
+	}
+	walkIf := v.IfExpression
+	v.IfExpression = func(n *parser.IfExpression) error {
+		for _, nodes := range branchesOf(n) {
+			if err := rewriteLoops(nodes, current, nil, pkg); err != nil {
 				return err
 			}
-			return walkTemplate(n)
 		}
-		walkIf := v.IfExpression
-		v.IfExpression = func(n *parser.IfExpression) error {
-			for _, nodes := range branchesOf(n) {
-				if err := rewriteLoops(nodes, current, nil, pkg); err != nil {
-					return err
-				}
-			}
-			return walkIf(n)
-		}
-		walkSwitch := v.SwitchExpression
-		v.SwitchExpression = func(n *parser.SwitchExpression) error {
-			for i := range n.Cases {
-				if err := rewriteLoops(&n.Cases[i].Children, current, nil, pkg); err != nil {
-					return err
-				}
-			}
-			return walkSwitch(n)
-		}
-		walkElement := v.Element
-		v.Element = func(n *parser.Element) error {
-			if err := rewriteLoops(&n.Children, current, n, pkg); err != nil {
+		return walkIf(n)
+	}
+	walkSwitch := v.SwitchExpression
+	v.SwitchExpression = func(n *parser.SwitchExpression) error {
+		for i := range n.Cases {
+			if err := rewriteLoops(&n.Cases[i].Children, current, nil, pkg); err != nil {
 				return err
 			}
-			return walkElement(n)
 		}
-		walkFor := v.ForExpression
-		v.ForExpression = func(n *parser.ForExpression) error {
-			if err := rewriteLoops(&n.Children, current, nil, pkg); err != nil {
-				return err
-			}
-			return walkFor(n)
+		return walkSwitch(n)
+	}
+	walkElement := v.Element
+	v.Element = func(n *parser.Element) error {
+		if err := rewriteLoops(&n.Children, current, n, pkg); err != nil {
+			return err
 		}
-		return tf.Visit(v)
-	})
+		return walkElement(n)
+	}
+	walkFor := v.ForExpression
+	v.ForExpression = func(n *parser.ForExpression) error {
+		if err := rewriteLoops(&n.Children, current, nil, pkg); err != nil {
+			return err
+		}
+		return walkFor(n)
+	}
+	return tf.Visit(v)
 }
 
 // branchesOf returns each branch's nodes, with the else last.
@@ -3599,7 +3589,7 @@ by the key variable's name, allowing the bennu CLI to track when it has read tha
 block.
 
 =livegen.NewKeys= creates the set as a =tree.Keys= through the
-=livegen= package. =ApplyAll= adds the =livegen= import to the
+=livegen= package. =ImportLivegen= adds the =livegen= import to the
 transformed file when a transform uses the package name. The path
 methods of =lv= build a row's id from the steps of its path, as described in
 [[file:implementation/STATE.org::#row-keys][A component in a row]].
@@ -3682,7 +3672,6 @@ import (
 	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/testcases"
-	"github.com/bilus/bennu/internal/transform"
 )
 
 // TestKeys checks that the template of each test case transforms to its wanted template.
@@ -3690,7 +3679,7 @@ func TestKeys(t *testing.T) {
 	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/keys.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
-			if err := transform.ApplyAll(tf, gosrc.Package{}, formstruct.Structs{}); err != nil {
+			if err := rewrite(tf, gosrc.Package{}, formstruct.Structs{}); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
@@ -3705,7 +3694,7 @@ func TestKeysRejects(t *testing.T) {
 	type testCase struct{ Name, Template, ExpectedError string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/keys-rejects.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
-			err := transform.ApplyAll(parse(t, c.Template), gosrc.Package{}, formstruct.Structs{})
+			err := rewrite(parse(t, c.Template), gosrc.Package{}, formstruct.Structs{})
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
 				t.Fatalf("Keys answered %v, want a rejection naming %q", err, c.ExpectedError)
 			}
@@ -3717,7 +3706,7 @@ func TestKeysRejects(t *testing.T) {
 func TestKeysRejectsAStreamLoopOutsideAContainer(t *testing.T) {
 	pkg, structs := packageOf(t, "type T struct{ Users *stream.Stream[User] }\ntype User struct{ Name string }")
 	tf := parse(t, "templ p(lv bennu.Ctx, t *T) {\n\tfor id, u := range t.Users.Items() {\n\t\t<tr key={ id }>{ u.Name }</tr>\n\t}\n}")
-	err := transform.ApplyAll(tf, pkg, structs)
+	err := rewrite(tf, pkg, structs)
 	if err == nil || !strings.Contains(err.Error(), "the one child of an element") {
 		t.Fatalf("Keys answered %v, want a rejection of a stream loop outside a container", err)
 	}

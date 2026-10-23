@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/bilus/bennu/internal/generator"
+	"github.com/bilus/bennu/internal/transform"
 )
 
 func main() {
@@ -17,7 +18,7 @@ func main() {
 		paths = []string{"."}
 	}
 	for _, path := range paths {
-		if err := generator.Generate(path); err != nil {
+		if err := generator.Generate(path, transform.Default()...); err != nil {
 			log.Fatalf("bennu: %v", err)
 		}
 	}

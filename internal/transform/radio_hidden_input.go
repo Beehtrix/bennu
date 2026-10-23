@@ -7,23 +7,27 @@ import (
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 )
 
-// radioHiddenInput puts a hidden empty input before each radio name's first radio.
-func radioHiddenInput() Transform {
-	return newTransform("radio-hidden-input", func(tf *parser.TemplateFile, _ gosrc.Package) error {
-		v := visitor.New()
-		walkElement := v.Element
-		v.Element = func(n *parser.Element) error {
-			if n.Name == "form" {
-				n.Children = withRadioInputs(n.Children)
-			}
-			return walkElement(n)
+// RadioHiddenInput puts a hidden empty input before each radio name's first radio.
+func RadioHiddenInput(tf *parser.TemplateFile, _ gosrc.Package, _ formstruct.Structs) error {
+	return named("radio-hidden-input", radioHiddenInput(tf))
+}
+
+// radioHiddenInput inserts the hidden inputs of the file's radio groups.
+func radioHiddenInput(tf *parser.TemplateFile) error {
+	v := visitor.New()
+	walkElement := v.Element
+	v.Element = func(n *parser.Element) error {
+		if n.Name == "form" {
+			n.Children = withRadioInputs(n.Children)
 		}
-		return tf.Visit(v)
-	})
+		return walkElement(n)
+	}
+	return tf.Visit(v)
 }
 
 // withRadioInputs adds a hidden empty input for each radio name lacking one.

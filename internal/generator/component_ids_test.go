@@ -16,6 +16,7 @@ import (
 
 	"github.com/bilus/bennu/internal/generator"
 	"github.com/bilus/bennu/internal/testcases"
+	"github.com/bilus/bennu/internal/transform"
 )
 
 // TestComponentIDs checks the rejection, events and routes of each test case.
@@ -94,7 +95,7 @@ func componentIDModule(t *testing.T) string {
 	module := t.TempDir()
 	makeModule(t, module)
 	copyTestdata(t, filepath.Join(module, "ui"), "ui")
-	if err := generator.Generate(filepath.Join(module, "ui")); err != nil {
+	if err := generator.Generate(filepath.Join(module, "ui"), transform.Default()...); err != nil {
 		t.Fatalf("bennu rejected the ui package: %v", err)
 	}
 	return module
@@ -130,7 +131,7 @@ func generateAll(dir string) error {
 		return err
 	}
 	for _, path := range paths {
-		if err := generator.Generate(path); err != nil {
+		if err := generator.Generate(path, transform.Default()...); err != nil {
 			return err
 		}
 	}

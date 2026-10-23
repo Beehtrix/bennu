@@ -18,6 +18,7 @@ import (
 	templgen "github.com/a-h/templ/generator"
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/bennu/internal/templsrc"
+	"github.com/bilus/bennu/internal/transform"
 )
 
 // output is a generated file not yet on disk.
@@ -26,8 +27,8 @@ type output struct {
 	src  []byte
 }
 
-func generateFile(path string) error {
-	lp, err := loadLivePackage(filepath.Dir(path))
+func generateFile(path string, rewrites []transform.RewriteFn) error {
+	lp, err := loadLivePackage(filepath.Dir(path), rewrites)
 	if err != nil {
 		return err
 	}
@@ -80,30 +81,30 @@ func outputName(templatePath, suffix string) string {
 	return strings.TrimSuffix(templatePath, filepath.Ext(templatePath)) + suffix
 }
 
-// Generate generates for a .templ file, or for every one under a directory.
-func Generate(path string) error {
+// Generate rewrites and generates for a .templ file, or for every one under a directory.
+func Generate(path string, rewrites ...transform.RewriteFn) error {
 	info, err := os.Stat(path)
 	if err != nil {
 		return err
 	}
 	if !info.IsDir() {
 		path = filepath.Clean(path)
-		return generateFile(path)
+		return generateFile(path, rewrites)
 	}
 	dirs, err := templDirs(path)
 	if err != nil {
 		return err
 	}
 	for _, dir := range dirs {
-		if err := generateDir(dir); err != nil {
+		if err := generateDir(dir, rewrites); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func generateDir(dir string) error {
-	lp, err := loadLivePackage(dir)
+func generateDir(dir string, rewrites []transform.RewriteFn) error {
+	lp, err := loadLivePackage(dir, rewrites)
 	if err != nil {
 		return err
 	}

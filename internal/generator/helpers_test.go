@@ -17,6 +17,7 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/bennu/internal/generator"
 	"github.com/bilus/bennu/internal/testcases"
+	"github.com/bilus/bennu/internal/transform"
 )
 
 // generateIn writes the template into dir, runs the bennu CLI, and returns the output.
@@ -27,7 +28,7 @@ func generateIn(t *testing.T, dir, template string) (string, error) {
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := generator.Generate(path); err != nil {
+	if err := generator.Generate(path, transform.Default()...); err != nil {
 		return "", err
 	}
 	out, err := os.ReadFile(filepath.Join(dir, "p_live.go"))
@@ -154,7 +155,7 @@ func makeModule(t *testing.T, dir string) {
 // generateModule runs the bennu CLI over path in dir's module, then tidies it.
 func generateModule(t *testing.T, dir, path string) {
 	t.Helper()
-	if err := generator.Generate(path); err != nil {
+	if err := generator.Generate(path, transform.Default()...); err != nil {
 		t.Fatalf("bennu rejected the fixture: %v", err)
 	}
 	runGo(t, dir, "mod", "tidy")
