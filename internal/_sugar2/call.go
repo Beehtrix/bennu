@@ -18,12 +18,16 @@ type eventHandlerCall struct {
 	args   []arg
 }
 
-// parseEventHandlerCall pairs the call's arguments with the method's parameters, in order,
-// and rejects a count that differs. A call without arguments names the method and needs no signature.
-func parseEventHandlerCall(templ liveTemplate, call gosrc.Call) (eventHandlerCall, error) {
+// parseEventHandlerCall reads a handler's expression: the method alone, c.Inc, or a call whose
+// arguments mirror the method's parameters, lv included. A call without arguments is rejected.
+func parseEventHandlerCall(templ liveTemplate, expr string) (eventHandlerCall, error) {
+	call, err := gosrc.ParseCall(expr)
+	if err != nil {
+		return eventHandlerCall{method: expr}, nil
+	}
 	c := eventHandlerCall{method: call.Fun}
 	if len(call.Args) == 0 {
-		return c, nil
+		return c, fmt.Errorf("%s: write the method alone, %s, or a call with every argument", expr, call.Fun)
 	}
 	sig, ok := templ.LookupHandlerMethod(call.Fun)
 	if !ok {

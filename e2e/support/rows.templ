@@ -17,7 +17,7 @@ templ rowsPage(lv bennu.Ctx, r *rows) {
 					<span class="title">{ it.Title }</span> @rowCounter(lv, &it.Counter) @badge(it.ID)
 					<span class="n">{ strconv.Itoa(it.N) }</span>
 					<button class="bump" phx-click={ it.Bump }>+1</button>
-					<button class="add" phx-click={ it.Add(2) }>+2</button>
+					<button class="add" phx-click={ it.Add(lv, 2) }>+2</button>
 				</li>
 			}
 		</ul>

@@ -39,7 +39,7 @@ func rowsPageTree(lv bennu.Ctx, r *rows) (*livegen.Tree, error) {
 		root_qd4.Set(3, livegen.Text(/*line rows.templ:18:24*/strconv.Itoa(it.N)/*line rows_live.go:39:103*/))
 		root_qd4.Set(4, livegen.Text(livegen.On(_lv_1.Target(it), "Bump", livegen.Method[func(bennu.Ctx)](/*line rows.templ:19:39*/it.Bump/*line rows_live.go:40:161*/))))
 		root_qd4.Set(5, livegen.Text(livegen.On(_lv_1, "Add", livegen.Method[func(bennu.Ctx, int)](/*line rows.templ:20:38*/it.Add/*line rows_live.go:41:153*/))))
-		root_qd4.Set(6, livegen.Text(livegen.Arg[int](/*line rows.templ:20:45*/2/*line rows_live.go:42:103*/)))
+		root_qd4.Set(6, livegen.Text(livegen.Arg[int](/*line rows.templ:20:49*/2/*line rows_live.go:42:103*/)))
 		row_qd2.Set(0, root_qd4)
 		if err_qd9 := row_qd2.Add(_key13_7); err_qd9 != nil {
 			return nil, err_qd9

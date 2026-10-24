@@ -617,11 +617,10 @@ func desugarAttrs(list []parser.Attribute, element, form, lv string, sc scope, p
 			x.Expression.Value = desugarOnCall(on, key, x.Expression.Value)
 			continue
 		}
-		args := call.Args
-		if len(args) > 0 && args[0] == t.lv {
-			args = args[1:]
+		if len(call.Args) == 0 {
+			return nil, fmt.Errorf("%s: write the method alone, %s, or a call with every argument", x.Expression.Value, call.Fun)
 		}
-		values, err := desugarValueAttributes(x, call.Fun, args, sc, pkg)
+		values, err := desugarValueAttributes(x, call.Fun, call.Args, sc, pkg)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", x.Expression.Value, err)
 		}
@@ -658,23 +657,23 @@ func handlerLv(method, lv string, sc scope, pkg gosrc.Package) (string, error) {
 	return lv, nil
 }
 
-// desugarValueAttributes returns a phx-value attribute for each argument of a handler call.
+// desugarValueAttributes returns a phx-value attribute for each argument of a handler call, the method's lv excluded.
 func desugarValueAttributes(x *parser.ExpressionAttribute, method string, args []string, sc scope, pkg gosrc.Package) ([]*parser.ExpressionAttribute, error) {
-	if len(args) == 0 {
-		return nil, nil
-	}
-	params, ok := methodValueParams(method, sc, pkg)
+	params, ok := methodParams(method, sc, pkg)
 	if !ok {
 		return nil, fmt.Errorf("cannot find the parameters of %s in the package", method)
 	}
-	if len(args) > len(params) {
-		return nil, fmt.Errorf("%s takes %d values, not %d", method, len(params), len(args))
+	if len(args) != len(params) {
+		return nil, fmt.Errorf("%s takes %d arguments, not %d", method, len(params), len(args))
 	}
 	var attrs []*parser.ExpressionAttribute
 	text, from := x.Expression.Value, len(method)
 	for i, arg := range args {
 		offset := from + strings.Index(text[from:], arg)
 		from = offset + len(arg)
+		if templsrc.IsCtx(params[i]) {
+			continue
+		}
 		attrs = append(attrs, &parser.ExpressionAttribute{
 			Key:        parser.ConstantAttributeKey{Name: "phx-value-" + params[i].Name},
 			Expression: parser.Expression{Value: arg, Range: rangeIn(x.Expression, offset, len(arg))},
@@ -763,8 +762,8 @@ func fieldPath(selector string) string {
 	return strings.Join(append(sel.Path[1:], sel.Sel), ".")
 }
 
-// methodValueParams resolves a method's parameters, excluding an initial live context.
-func methodValueParams(method string, sc scope, pkg gosrc.Package) ([]gosrc.Param, bool) {
+// methodParams resolves a method's parameters, its lv included.
+func methodParams(method string, sc scope, pkg gosrc.Package) ([]gosrc.Param, bool) {
 	sel, err := gosrc.ParseSelector(method)
 	if err != nil || sel.Ptr {
 		return nil, false
@@ -784,9 +783,6 @@ func methodValueParams(method string, sc scope, pkg gosrc.Package) ([]gosrc.Para
 	sig, ok := typ.Method(sel.Sel)
 	if !ok {
 		return nil, false
-	}
-	if templsrc.LeadsWithCtx(sig.Params) {
-		return sig.Params[1:], true
 	}
 	return sig.Params, true
 }

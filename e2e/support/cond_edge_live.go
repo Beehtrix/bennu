@@ -78,7 +78,7 @@ func condEdgePageTree(lv bennu.Ctx, c *condEdge) (*livegen.Tree, error) {
 		case/*line cond_edge.templ:46:11*/int/*line cond_edge_live.go:78:72*/:
 			branch_qd14 := livegen.New(condEdgePageTreeStatics[11])
 			branch_qd14.Set(0, livegen.Text(livegen.On(lv, "ModeTo", livegen.Method[func(bennu.Ctx, int)](/*line cond_edge.templ:47:27*/c.ModeTo/*line cond_edge_live.go:80:169*/))))
-			branch_qd14.Set(1, livegen.Text(livegen.Arg[int](/*line cond_edge.templ:47:37*/v/*line cond_edge_live.go:81:117*/)))
+			branch_qd14.Set(1, livegen.Text(livegen.Arg[int](/*line cond_edge.templ:47:40*/v/*line cond_edge_live.go:81:117*/)))
 			branch_qd14.Set(2, livegen.Text(/*line cond_edge.templ:47:47*/strconv.Itoa(v)/*line cond_edge_live.go:82:114*/))
 			branch_qd13.Set(0, branch_qd14)
 		default:

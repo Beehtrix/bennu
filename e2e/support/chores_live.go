@@ -39,7 +39,7 @@ func choresPageTree(lv bennu.Ctx, s *chores) (*livegen.Tree, error) {
 		root_qd4.Set(6, livegen.Text(/*line chores.templ:18:34*/t.Edit.Text("title")/*line chores_live.go:39:109*/))
 		root_qd4.Set(7, livegen.Text(/*line chores.templ:19:25*/t.Edit.Error("title")/*line chores_live.go:40:110*/))
 		root_qd4.Set(8, livegen.Text(livegen.On(lv, "Delete", livegen.Method[func(bennu.Ctx, string)](/*line chores.templ:21:40*/s.Delete/*line chores_live.go:41:162*/))))
-		root_qd4.Set(9, livegen.Text(livegen.Arg[string](/*line chores.templ:21:49*/t.ID/*line chores_live.go:42:113*/)))
+		root_qd4.Set(9, livegen.Text(livegen.Arg[string](/*line chores.templ:21:53*/t.ID/*line chores_live.go:42:113*/)))
 		row_qd2.Set(0, root_qd4)
 		if err_qd5 := row_qd2.Add(_key13_6); err_qd5 != nil {
 			return nil, err_qd5

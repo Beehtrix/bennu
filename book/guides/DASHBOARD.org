@@ -92,7 +92,7 @@ templ dashboardPage(lv bennu.Ctx, d *Dashboard) {
 			</section>
 			<div id="tabs" class="tabs">
 				for _, t := range d.Tabs() {
-					<button key={ t.Status } class={ templ.KV("active", t.Active) } phx-click={ d.ShowStatus(t.Status) }>{ t.Label } { strconv.Itoa(t.Count) }</button>
+					<button key={ t.Status } class={ templ.KV("active", t.Active) } phx-click={ d.ShowStatus(lv, t.Status) }>{ t.Label } { strconv.Itoa(t.Count) }</button>
 				}
 			</div>
 			<table id="issues" class="issues">

@@ -18,9 +18,10 @@ import (
 var rows = []string{
 	"a handler gains lv",
 	"lv by another name",
-	"a call without arguments is the method",
+	"a call with lv alone is the method",
 	"a phx-value attribute stays as written",
 	"a template without lv stays as written",
+	"a method named On gets the sugar",
 	"an argument becomes a phx-value attribute",
 	"an argument may be an expression",
 	"two arguments name two parameters",
@@ -29,68 +30,32 @@ var rows = []string{
 
 // rejects lists the sugar's rejections the sketch covers.
 var rejects = []string{
+	"more arguments than parameters",
+	"fewer arguments than parameters",
+	"a call without arguments",
 	"a method missing from the scan",
 	"the same value from the element and the call",
 }
 
 type specRow struct{ Name, State, Template, Want, ExpectedError string }
 
-// deviations are the sketch's own rows where its rules differ from the sugar's:
-// a call's arguments mirror the method's parameters, lv included.
-var deviations = []specRow{
-	{
-		Name:     "a call with lv alone is the method",
-		State:    "type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}",
-		Template: `templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv) }>x</b> }`,
-		Want:     `templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, "Inc", c.Inc) }>x</b> }`,
-	},
-	{
-		Name:     "a method named On gets the sugar",
-		State:    "type C struct{}; func (c *C) On(lv bennu.Ctx, n int) {}",
-		Template: `templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.On(lv, 1) }>x</b> }`,
-		Want:     `templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, "On", c.On) } phx-value-n={ 1 }>x</b> }`,
-	},
-}
-
-// deviatingRejects are the sketch's own rejections where its rules differ from the sugar's.
-var deviatingRejects = []specRow{
-	{
-		Name:          "more arguments than parameters",
-		State:         "type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}",
-		Template:      `templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv, 1) }>x</b> }`,
-		ExpectedError: "c.Inc takes 1 arguments, not 2",
-	},
-	{
-		Name:          "fewer arguments than parameters",
-		State:         "type C struct{}; func (c *C) On(lv bennu.Ctx, n int) {}",
-		Template:      `templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.On(1) }>x</b> }`,
-		ExpectedError: "c.On takes 2 arguments, not 1",
-	},
-}
-
-// TestSugar runs the covered rows of the sugar spec, and the sketch's own, through the sketch.
+// TestSugar runs the covered rows of the sugar spec through the sketch.
 func TestSugar(t *testing.T) {
 	cases := testcases.Read[specRow](t, "../transform/testdata/testcases/sugar.yaml")
-	t.Logf("%d of %d sugar rows covered, %d deviate", len(rows), len(cases), len(deviations))
+	t.Logf("%d of %d sugar rows covered", len(rows), len(cases))
 	for _, name := range rows {
 		c := row(t, cases, name)
 		t.Run(name, func(t *testing.T) { accept(t, c) })
 	}
-	for _, c := range deviations {
-		t.Run(c.Name, func(t *testing.T) { accept(t, c) })
-	}
 }
 
-// TestSugarRejects runs the covered rejections of the sugar spec, and the sketch's own, through the sketch.
+// TestSugarRejects runs the covered rejections of the sugar spec through the sketch.
 func TestSugarRejects(t *testing.T) {
 	cases := testcases.Read[specRow](t, "../transform/testdata/testcases/sugar-rejects.yaml")
-	t.Logf("%d of %d rejections covered, %d deviate", len(rejects), len(cases), len(deviatingRejects))
+	t.Logf("%d of %d rejections covered", len(rejects), len(cases))
 	for _, name := range rejects {
 		c := row(t, cases, name)
 		t.Run(name, func(t *testing.T) { reject(t, c) })
-	}
-	for _, c := range deviatingRejects {
-		t.Run(c.Name, func(t *testing.T) { reject(t, c) })
 	}
 }
 

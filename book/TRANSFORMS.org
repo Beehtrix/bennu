@@ -1104,26 +1104,7 @@ The transform rejects expressions that call =On= from =bennu= or =livegen= and r
 
 A live component call explicitly includes =lv=, so =@cellPanel(lv, &b.Left)= is live in any file, package or module. Without =lv=, the call is a plain templ call, and its template cannot use live features. Outside a loop, a live call whose first argument is only =lv= receives the state argument's path from the template's state parameter. The transform expresses that path as =With= calls on =lv= after the caller's id. =argPath= follows fields, parentheses, =&=, =*= and slicing from the state parameter. For example, =&b.Left= produces =lv.WithField("Left")=, =&b.Left.Inner= produces =lv.WithField("Left").WithField("Inner")=, and =b.Items[1:]= produces =lv.WithField("Items")=. Because these steps follow the caller's id, a call with =&b.Inner= inside the component at =Box= gives its component the id =Box.Inner=, just as a page call with =&s.Box.Inner= does. Passing the state parameter itself leaves =lv= unchanged: =@summary(lv, b)= uses its caller's id, either the page's empty id or =Box= inside the component at =Box=. Any other argument lacks a field path from the state parameter, so no id can name it and the transform rejects the call. These arguments include a method's result such as =b.Cell()=, which may return a different object on every call; a field of that result such as =&b.Box().Inner=; a position such as =&b.Items[0]= or =b.M["k"]=; a function's result such as =pick(b)=; a composite literal; another parameter; and a code block's variable. The error identifies the argument, as in =@child: pick(b) is not a field path from b, so no id can name it=. Calls on the same path share an id because they name the same state, and nested components need no hand-written =WithID=. A written =lv.WithID(x)= qualifies the state's path. The transform inserts the path before it, changing =@child(lv.WithID("Left"), &b.Right)= to =@child(lv.WithField("Right").WithID("Left"), &b.Right)=. =WithID= then adds =#= and the escaped id, producing a name such as =Right#Left=. Path steps escape =#=, so a written id cannot equal a path. A written id on a state without a path is rejected just as a lone =lv= would be. A literal id may hold any text, since =WithID= escapes it.
 
-A handler may also be written as a call. The transform drops a first
-argument that names the template's =lv=, so =c.Inc(lv)= and =c.Inc()= both
-become =livegen.On(lv, "Inc", c.Inc)=. The arguments after =lv= fill the handler's
-parameters after =lv=, in order: =c.Set(lv, 345)= becomes
-=livegen.On(lv, "Set", c.Set)=, and the element gains the attribute
-~phx-value-n={ 345 }~, where =n= is the parameter's name in the method's
-declaration, from the scan of the package. The value stays in the template's
-markup, and the generator binds the value like any other =phx-value=
-attribute (see [[file:GENERATION.org::#handler-parameters][Event handler parameters]]).
-A handler without an =lv= parameter takes values the same way, as in
-=c.Set(345)=, and the generator calls such a handler without =lv=. The
-transform fails when a call passes values to a method missing from the scan,
-when a call has more values than the method has value parameters, and when
-the call's own attribute list already has a =phx-value= attribute for one
-of the values. A call inside a conditional attribute gets its values in
-that branch, after its handler: ~if c.On { phx-click={ c.Set(lv, 345) } }~
-becomes ~if c.On { phx-click={ livegen.On(lv, "Set", c.Set) } phx-value-n={ 345 } }~.
-A duplicate value in another list, such as the element's top-level list
-around the branch, is the bennu CLI's to reject through =newSourceElement=,
-because those lists may render together.
+A handler can be written as a call with arguments matching the method's parameters, including =lv=. For example, =c.Set(lv, 345)= for =Set(lv bennu.Ctx, n int)= becomes =livegen.On(lv, "Set", c.Set)=. Each argument other than the one supplied for =lv= adds a value attribute to the element: here, ~phx-value-n={ 345 }~, where =n= is the parameter name found in the method's declaration by the package scan. The value remains in the template's markup, and the generator binds it like any other =phx-value= attribute (see [[file:GENERATION.org::#handler-parameters][Event handler parameters]]). A handler without an =lv= parameter accepts values in the same way, as in =c.Set(345)=, and the generator calls it without =lv=. The transform rejects a call that passes arguments to a method absent from the scan, supplies a different number of arguments from the method's parameter count, or has no arguments: the method alone, =c.Inc=, names a handler without values. It also rejects a call whose own attribute list already contains a =phx-value= attribute for one of its values. Within a conditional attribute, the values follow the handler in the same branch: ~if c.On { phx-click={ c.Set(lv, 345) } }~ becomes ~if c.On { phx-click={ livegen.On(lv, "Set", c.Set) } phx-value-n={ 345 } }~. The bennu CLI rejects a duplicate value in another list through =newSourceElement=, because the lists may render together; one example is the element's top-level list surrounding the branch.
 
 Two calls in one attribute list can add two =phx-value= attributes with the
 same key. For example, =c.Add(lv, a)= and =c.Sub(lv, b)= on one element add
@@ -1177,7 +1158,7 @@ Each case in =TestSugar= provides a template and an output pattern for the sugar
 | a written id never equals the path of a field     |                                                                  | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left.Inner"), &b.Right)</div><div>@child(lv, &b.Left.Inner)</div> }~ | ~templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Right").WithID("Left.Inner"), &b.Right)</div><div>@child(lv.WithField("Left").WithField("Inner"), &b.Left.Inner)</div> }~ |
 | a call of a template without lv stays as written    |                                                                  | ~templ plain(n int) { <b>x</b> } templ p(lv bennu.Ctx) { <div>@plain(1)</div> }~                           | ~templ plain(n int) { <b>x</b> } templ p(lv bennu.Ctx) { <div>@plain(1)</div> }~                                    |
 | a call of a template in another file gets the field's id |                                                           | ~templ p(lv bennu.Ctx, b *B) { <div>@other(lv, &b.Left)</div> }~                                        | ~templ p(lv bennu.Ctx, b *B) { <div>@other(lv.WithField("Left"), &b.Left)</div> }~                        |
-| a call with lv alone is the method |  | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv) }>x</b> }~ | ~templ p(lv bennu.Ctx, c *C) {\n\t<b phx-click={ livegen.On(lv, "Inc", c.Inc) }>x</b>\n}~ |
+| a call with lv alone is the method | ~type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv) }>x</b> }~ | ~templ p(lv bennu.Ctx, c *C) {\n\t<b phx-click={ livegen.On(lv, "Inc", c.Inc) }>x</b>\n}~ |
 | a call in a loop gets a row id |  | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li>@cell(lv, it)</li>\n\t}\n}~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li>@cell(lv.WithField("Items").WithKey(k1), it)</li>\n\t}\n}~ |
 | a second loop over the collection shares its rows' path |  | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li>@cell(lv, it)</li>\n\t}\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k2 := it.ID }}\n\t\t<li>@cell(lv, it)</li>\n\t}\n}~ | <<sugar-a-second-loop-over-the-collection-want>> |
 | one key under two variable names |  | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li>@cell(lv, it)</li>\n\t}\n\tfor _, x := range b.Items {\n\t\t{{ /* key */ k2 := x.ID }}\n\t\t<li>@cell(lv, x)</li>\n\t}\n}~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li>@cell(lv.WithField("Items").WithKey(k1), it)</li>\n\t}\n\tfor _, x := range b.Items {\n\t\t{{ /* key */ k2 := x.ID }}\n\t\t<li>@cell(lv.WithField("Items").WithKey(k2), x)</li>\n\t}\n}~ |
@@ -1196,12 +1177,11 @@ Each case in =TestSugar= provides a template and an output pattern for the sugar
 | a handler on a field of the element | ~type O struct{}; func (o *O) Promote(lv bennu.Ctx) {}; type C struct{ ID int; Owner *O }; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li phx-click={ it.Owner.Promote }>x</li>\n\t}\n}~ | <<sugar-a-handler-on-a-field-of-the-element-want>> |
 | two loops over one collection declare their own row lv | ~type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li phx-click={ it.Bump }>x</li>\n\t}\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k2 := it.ID }}\n\t\t<li phx-click={ it.Bump }>y</li>\n\t}\n}~ | <<sugar-two-loops-over-one-collection-declare-their-own-row-lv-want>> |
 | a loop nested in a loop over its collection declares its own row lv | ~type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, r := range b.Items {\n\t\t{{ /* key */ k1 := r.ID }}\n\t\t<div phx-click={ r.Bump }>\n\t\t\tfor _, x := range b.Items {\n\t\t\t\t{{ /* key */ k2 := x.ID }}\n\t\t\t\t<i phx-click={ x.Bump }>y</i>\n\t\t\t}\n\t\t</div>\n\t}\n}~ | <<sugar-a-loop-nested-in-a-loop-over-its-collection-declares-its-own-row-lv-want>> |
-| a handler on the element takes a value | ~type C struct{ ID int }; func (c *C) Add(lv bennu.Ctx, n int) {}; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li phx-click={ it.Add(2) }>x</li>\n\t}\n}~ | <<sugar-a-handler-on-the-element-takes-a-value-want>> |
+| a handler on the element takes a value | ~type C struct{ ID int }; func (c *C) Add(lv bennu.Ctx, n int) {}; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li phx-click={ it.Add(lv, 2) }>x</li>\n\t}\n}~ | <<sugar-a-handler-on-the-element-takes-a-value-want>> |
 | a call with a field of the element gets the field's id | ~type C struct{ ID int; Counter D }; type D struct{}; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li>@cell(lv, &it.Counter)</li>\n\t}\n}~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li>@cell(lv.WithField("Items").WithKey(k1).WithField("Counter"), &it.Counter)</li>\n\t}\n}~ |
 | a state field in a row gets its own path | ~type C struct{ ID int }; type B struct{ Items []*C; Total C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li>@child(lv, &b.Total)</li>\n\t}\n}~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li>@child(lv.WithField("Total"), &b.Total)</li>\n\t}\n}~ |
 | the state itself in a row keeps the caller's id | ~type C struct{ ID int }; type B struct{ Items []*C; Total C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li>@child(lv, b)</li>\n\t}\n}~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li>@child(lv, b)</li>\n\t}\n}~ |
-| a method named On gets the sugar | ~type C struct{}; func (c *C) On(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.On(1) }>x</b> }~ | ~templ p(lv bennu.Ctx, c *C) {\n\t<b phx-click={ livegen.On(lv, "On", c.On) } phx-value-n={ 1 }>x</b>\n}~ |
-| a call without arguments is the method |  | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc() }>x</b> }~ | ~templ p(lv bennu.Ctx, c *C) {\n\t<b phx-click={ livegen.On(lv, "Inc", c.Inc) }>x</b>\n}~ |
+| a method named On gets the sugar | ~type C struct{}; func (c *C) On(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.On(lv, 1) }>x</b> }~ | ~templ p(lv bennu.Ctx, c *C) {\n\t<b phx-click={ livegen.On(lv, "On", c.On) } phx-value-n={ 1 }>x</b>\n}~ |
 | an argument becomes a phx-value attribute | ~type C struct{}; func (c *C) Set(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Set(lv, 345) }>x</b> }~ | ~templ p(lv bennu.Ctx, c *C) {\n\t<b phx-click={ livegen.On(lv, "Set", c.Set) } phx-value-n={ 345 }>x</b>\n}~ |
 | an argument may be an expression | ~type C struct{ By int }; func (c *C) Inc(lv bennu.Ctx, by int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv, c.By) }>x</b> }~ | ~templ p(lv bennu.Ctx, c *C) {\n\t<b phx-click={ livegen.On(lv, "Inc", c.Inc) } phx-value-by={ c.By }>x</b>\n}~ |
 | two arguments name two parameters | ~type C struct{}; func (c *C) Move(lv bennu.Ctx, x, y int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Move(lv, 1, 2) }>x</b> }~ | ~templ p(lv bennu.Ctx, c *C) {\n\t<b phx-click={ livegen.On(lv, "Move", c.Move) } phx-value-x={ 1 } phx-value-y={ 2 }>x</b>\n}~ |
@@ -1844,11 +1824,10 @@ func desugarAttrs(list []parser.Attribute, element, form, lv string, sc scope, p
 			x.Expression.Value = desugarOnCall(on, key, x.Expression.Value)
 			continue
 		}
-		args := call.Args
-		if len(args) > 0 && args[0] == t.lv {
-			args = args[1:]
+		if len(call.Args) == 0 {
+			return nil, fmt.Errorf("%s: write the method alone, %s, or a call with every argument", x.Expression.Value, call.Fun)
 		}
-		values, err := desugarValueAttributes(x, call.Fun, args, sc, pkg)
+		values, err := desugarValueAttributes(x, call.Fun, call.Args, sc, pkg)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", x.Expression.Value, err)
 		}
@@ -1885,23 +1864,23 @@ func handlerLv(method, lv string, sc scope, pkg gosrc.Package) (string, error) {
 	return lv, nil
 }
 
-// desugarValueAttributes returns a phx-value attribute for each argument of a handler call.
+// desugarValueAttributes returns a phx-value attribute for each argument of a handler call, the method's lv excluded.
 func desugarValueAttributes(x *parser.ExpressionAttribute, method string, args []string, sc scope, pkg gosrc.Package) ([]*parser.ExpressionAttribute, error) {
-	if len(args) == 0 {
-		return nil, nil
-	}
-	params, ok := methodValueParams(method, sc, pkg)
+	params, ok := methodParams(method, sc, pkg)
 	if !ok {
 		return nil, fmt.Errorf("cannot find the parameters of %s in the package", method)
 	}
-	if len(args) > len(params) {
-		return nil, fmt.Errorf("%s takes %d values, not %d", method, len(params), len(args))
+	if len(args) != len(params) {
+		return nil, fmt.Errorf("%s takes %d arguments, not %d", method, len(params), len(args))
 	}
 	var attrs []*parser.ExpressionAttribute
 	text, from := x.Expression.Value, len(method)
 	for i, arg := range args {
 		offset := from + strings.Index(text[from:], arg)
 		from = offset + len(arg)
+		if templsrc.IsCtx(params[i]) {
+			continue
+		}
 		attrs = append(attrs, &parser.ExpressionAttribute{
 			Key:        parser.ConstantAttributeKey{Name: "phx-value-" + params[i].Name},
 			Expression: parser.Expression{Value: arg, Range: rangeIn(x.Expression, offset, len(arg))},
@@ -2020,17 +1999,12 @@ func desugarOnCall(lv, key, method string) string {
 }
 #+end_src
 
-=methodValueParams= resolves a method's selector through the package scan.
-=rootType= resolves the first name, a template parameter or an enclosing
-loop's element variable, whose type =elementType= supplies. Intermediate
-names select fields through =gosrc.TypeAt=, and the last name selects
-the method. The result contains the parameters after =lv=, or every
-parameter if the method has no =lv=.
+=methodParams= uses the package scan to resolve a method's selector. =rootType= resolves the first name, which is either a template parameter or an enclosing loop's element variable; =elementType= supplies the loop variable's type. Intermediate names select fields through =gosrc.TypeAt=, and the final name selects the method. The result contains all of the method's parameters, including its =lv=, and =desugarValueAttributes= pairs them with the call's arguments.
 
 #+name: sugar-method-params
 #+begin_src go :tangle internal/transform/sugar.go
-// methodValueParams resolves a method's parameters, excluding an initial live context.
-func methodValueParams(method string, sc scope, pkg gosrc.Package) ([]gosrc.Param, bool) {
+// methodParams resolves a method's parameters, its lv included.
+func methodParams(method string, sc scope, pkg gosrc.Package) ([]gosrc.Param, bool) {
 	sel, err := gosrc.ParseSelector(method)
 	if err != nil || sel.Ptr {
 		return nil, false
@@ -2050,9 +2024,6 @@ func methodValueParams(method string, sc scope, pkg gosrc.Package) ([]gosrc.Para
 	sig, ok := typ.Method(sel.Sel)
 	if !ok {
 		return nil, false
-	}
-	if templsrc.LeadsWithCtx(sig.Params) {
-		return sig.Params[1:], true
 	}
 	return sig.Params, true
 }
@@ -2400,9 +2371,11 @@ error message.
 #+caption: =TestSugarRejects=
 | name                                   | state                                                   | template                                                                          | expectedError          |
 |----------------------------------------+---------------------------------------------------------+-----------------------------------------------------------------------------------+------------------------|
-| more arguments than parameters         | ~type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}~      | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv, 1) }>x</b> }~              | takes 0 values, not 1  |
+| more arguments than parameters | ~type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv, 1) }>x</b> }~ | takes 1 arguments, not 2 |
+| fewer arguments than parameters | ~type C struct{}; func (c *C) On(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.On(1) }>x</b> }~ | takes 2 arguments, not 1 |
+| a call without arguments | ~type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc() }>x</b> }~ | write the method alone, c.Inc |
 | a method missing from the scan         | ~type C struct{}~                                       | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Nope(lv, 1) }>x</b> }~             | cannot find the parameters |
-| a row handler in a template without a state | ~type item struct{ ID string }; func (i *item) Add(lv bennu.Ctx, n int) {}; type holder struct{ Items []*item }; var x holder~ | ~templ p(lv bennu.Ctx) {\n\tfor _, it := range x.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<b phx-click={ it.Add(1) }>x</b>\n\t}\n}~ | cannot find the parameters |
+| a row handler in a template without a state | ~type item struct{ ID string }; func (i *item) Add(lv bennu.Ctx, n int) {}; type holder struct{ Items []*item }; var x holder~ | ~templ p(lv bennu.Ctx) {\n\tfor _, it := range x.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<b phx-click={ it.Add(lv, 1) }>x</b>\n\t}\n}~ | cannot find the parameters |
 | the same value from the element and the call | ~type C struct{}; func (c *C) Set(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Set(lv, 1) } phx-value-n="2">x</b> }~ | both give phx-value-n  |
 | the same value from the branch and the call | ~type C struct{ On bool }; func (c *C) Set(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ c.Set(lv, 1) } phx-value-n="2" }>x</b> }~ | both give phx-value-n  |
 | a handler on a copy of the element | ~type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}; type B struct{ Items []C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li phx-click={ it.Bump }>x</li>\n\t}\n}~ | a copy of the element |
@@ -2453,7 +2426,7 @@ import "github.com/bilus/bennu"
 templ child(lv bennu.Ctx, c *C) {
 	<b phx-click={ c.Inc }>x</b>
 	<b phx-click={ c.Set(lv, 3) }>y</b>
-	<b phx-click={ c.Tick() }>z</b>
+	<b phx-click={ c.Tick }>z</b>
 }
 
 templ p(lv bennu.Ctx, s *S) {

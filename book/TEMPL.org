@@ -52,7 +52,7 @@ definition, so it works in any patch.
 
 A handler can be a method of the template's state,
 =phx-click={ c.Inc }=, or of another receiver: a state field,
-=r.Stats.Hit=, a loop element, =it.Bump= or =it.Add(2)=, or an element's
+=r.Stats.Hit=, a loop element, =it.Bump= or =it.Add(lv, 2)=, or an element's
 field, =it.Owner.Promote=. The render records the receiver under an id
 such as =Stats=, =Items[3]= or =Items[3].Owner=. The event includes that
 id, so dispatch finds the receiver without evaluating the expression
@@ -110,7 +110,7 @@ row would have no state at the time of its event. Bennu rejects such a
 call, also inside a keyed loop of the row.
 
 Bind the row's events to a handler of the template's state and pass the
-row's key, =phx-click={ u.Toggle(user.ID) }=. The handler loads the item by
+row's key, =phx-click={ u.Toggle(lv, user.ID) }=. The handler loads the item by
 the key, changes it, saves it and inserts it into the stream again, so the
 client updates the row. The key comes from the client, so the handler checks
 it like any other input. A plain templ component, =@badge(user.Name)=, has no

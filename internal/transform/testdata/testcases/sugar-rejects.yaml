@@ -7,7 +7,23 @@
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv, 1) }>x</b> }
   expectedError: |-
-    takes 0 values, not 1
+    takes 1 arguments, not 2
+- name: |-
+    fewer arguments than parameters
+  state: |-
+    type C struct{}; func (c *C) On(lv bennu.Ctx, n int) {}
+  template: |-
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.On(1) }>x</b> }
+  expectedError: |-
+    takes 2 arguments, not 1
+- name: |-
+    a call without arguments
+  state: |-
+    type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}
+  template: |-
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc() }>x</b> }
+  expectedError: |-
+    write the method alone, c.Inc
 - name: |-
     a method missing from the scan
   state: |-
@@ -24,7 +40,7 @@
     templ p(lv bennu.Ctx) {
     	for _, it := range x.Items {
     		{{ /* key */ k1 := it.ID }}
-    		<b phx-click={ it.Add(1) }>x</b>
+    		<b phx-click={ it.Add(lv, 1) }>x</b>
     	}
     }
   expectedError: |-

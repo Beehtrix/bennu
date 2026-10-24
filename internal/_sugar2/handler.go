@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/bennu/internal/gosrc"
 )
 
 // eventHandler is a handler attribute and the element that holds it.
@@ -32,14 +31,10 @@ func isHandlerKey(key parser.AttributeKey) bool {
 	return strings.HasPrefix(k, "phx-") && !strings.HasPrefix(k, "phx-value-")
 }
 
-// Call returns the handler's call: its method, and the arguments, none for a bare method.
-func (h eventHandler) Call() gosrc.Call {
+// Expr returns the handler's expression as written: c.Inc, or a call such as c.Set(lv, 1).
+func (h eventHandler) Expr() string {
 	// TODO: Support JS calls.
-	call, err := gosrc.ParseCall(h.attr.Expression.Value)
-	if err != nil {
-		return gosrc.Call{Fun: h.attr.Expression.Value}
-	}
-	return call
+	return h.attr.Expression.Value
 }
 
 // set replaces the handler's expression.

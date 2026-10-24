@@ -26,14 +26,14 @@ templ usersPage(lv bennu.Ctx, u *users) {
 						<td class="name">{ user.Name }</td>
 						<td class="status">{ status(user) }</td>
 						<td>
-							<button class="toggle" phx-click={ u.Toggle(user.ID) }>toggle</button>
-							<button class="remove" phx-click={ u.Remove(user.ID) }>remove</button>
+							<button class="toggle" phx-click={ u.Toggle(lv, user.ID) }>toggle</button>
+							<button class="remove" phx-click={ u.Remove(lv, user.ID) }>remove</button>
 						</td>
 					</tr>
 				}
 			</tbody>
 		</table>
-		<button id="add-first" phx-click={ u.AddAt("zed", 0) }>add first</button>
+		<button id="add-first" phx-click={ u.AddAt(lv, "zed", 0) }>add first</button>
 		<button id="reload" phx-click={ u.Reload }>reload</button>
 	</main>
 }

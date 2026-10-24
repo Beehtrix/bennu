@@ -223,7 +223,7 @@
 - name: |-
     a call with lv alone is the method
   state: |-
-
+    type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv) }>x</b> }
   want: |-
@@ -648,7 +648,7 @@
     templ p(lv bennu.Ctx, b *B) {
     	for _, it := range b.Items {
     		{{ /* key */ k1 := it.ID }}
-    		<li phx-click={ it.Add(2) }>x</li>
+    		<li phx-click={ it.Add(lv, 2) }>x</li>
     	}
     }
   want: |-
@@ -718,20 +718,10 @@
   state: |-
     type C struct{}; func (c *C) On(lv bennu.Ctx, n int) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.On(1) }>x</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.On(lv, 1) }>x</b> }
   want: |-
     templ p(lv bennu.Ctx, c *C) {
     	<b phx-click={ livegen.On(lv, "On", c.On) } phx-value-n={ 1 }>x</b>
-    }
-- name: |-
-    a call without arguments is the method
-  state: |-
-
-  template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc() }>x</b> }
-  want: |-
-    templ p(lv bennu.Ctx, c *C) {
-    	<b phx-click={ livegen.On(lv, "Inc", c.Inc) }>x</b>
     }
 - name: |-
     an argument becomes a phx-value attribute

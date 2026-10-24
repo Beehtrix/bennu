@@ -4326,7 +4326,7 @@ source.
 | two parameters bind in order | ~type C struct{}; func (c *C) Move(lv bennu.Ctx, x int, y string) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Move } phx-value-x="1" phx-value-y="a">hi</b> }~ | ~c.Move(lv, x_qd2, y_qd4)~ |
 | two handlers on one element share its values | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}; func (c *C) Key(lv bennu.Ctx, k string) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add } phx-keyup={ c.Key } phx-value-n="5" phx-value-k="x">hi</b> }~ | ~c.Key(lv, k_qd2)~ |
 | a handler without parameters ignores the event | ~type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }~ | ~"Inc": func(lv bennu.Ctx, _ livegen.Event) error {~ |
-| a handler without lv                                  | ~type C struct{}; func (c *C) Tick() {}~                                                             | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Tick() }>hi</b> }~                                                                            | <<parameters-a-handler-without-lv-want>> |
+| a handler without lv                                  | ~type C struct{}; func (c *C) Tick() {}~                                                             | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Tick }>hi</b> }~                                                                            | <<parameters-a-handler-without-lv-want>> |
 | a sugared call binds its value                        | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}~                                            | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add(lv, 5) }>hi</b> }~                                                                        | ~n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")~                          |
 | the value of a sugared call goes into the tree        | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}~                                            | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add(lv, 5) }>hi</b> }~                                                                        | ~livegen.Text(livegen.Arg[int](/*line~                                         |
 | a method the scan cannot see is called as written | ~type B struct{}; func (b *B) Reset(lv bennu.Ctx) {}; type C struct{ B }~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Reset }>hi</b> }~ | ~c.Reset(lv)~ |
@@ -7257,7 +7257,7 @@ literal event name of a row that never existed. The =#hidden= button has the lit
 would send. With =#filter= on, =ul#first= omits =b=, so the button lets a
 spec send an event for a row absent from the last render. Handlers on other receivers exercise the same lookup. Each row of
 =ul#first= shows the item's =N= in =span.n=, =button.bump= calls
-=it.Bump=, and =button.add= calls =it.Add(2)= with a value for the
+=it.Bump=, and =button.add= calls =it.Add(lv, 2)= with a value for the
 item's method. =#stats= shows =r.Stats.Hits=, and =#stats-hit= calls
 =r.Stats.Hit=. =Stats= is a plain field of the page state, not a
 component. Each row of =ul#owned= shows the owner's =Rank= in
@@ -7563,7 +7563,7 @@ templ rowsPage(lv bennu.Ctx, r *rows) {
 					<span class="title">{ it.Title }</span> @rowCounter(lv, &it.Counter) @badge(it.ID)
 					<span class="n">{ strconv.Itoa(it.N) }</span>
 					<button class="bump" phx-click={ it.Bump }>+1</button>
-					<button class="add" phx-click={ it.Add(2) }>+2</button>
+					<button class="add" phx-click={ it.Add(lv, 2) }>+2</button>
 				</li>
 			}
 		</ul>
@@ -8553,14 +8553,14 @@ templ usersPage(lv bennu.Ctx, u *users) {
 						<td class="name">{ user.Name }</td>
 						<td class="status">{ status(user) }</td>
 						<td>
-							<button class="toggle" phx-click={ u.Toggle(user.ID) }>toggle</button>
-							<button class="remove" phx-click={ u.Remove(user.ID) }>remove</button>
+							<button class="toggle" phx-click={ u.Toggle(lv, user.ID) }>toggle</button>
+							<button class="remove" phx-click={ u.Remove(lv, user.ID) }>remove</button>
 						</td>
 					</tr>
 				}
 			</tbody>
 		</table>
-		<button id="add-first" phx-click={ u.AddAt("zed", 0) }>add first</button>
+		<button id="add-first" phx-click={ u.AddAt(lv, "zed", 0) }>add first</button>
 		<button id="reload" phx-click={ u.Reload }>reload</button>
 	</main>
 }

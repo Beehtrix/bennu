@@ -7,7 +7,7 @@ import "github.com/bilus/bennu"
 templ child(lv bennu.Ctx, c *C) {
 	<b phx-click={ c.Inc }>x</b>
 	<b phx-click={ c.Set(lv, 3) }>y</b>
-	<b phx-click={ c.Tick() }>z</b>
+	<b phx-click={ c.Tick }>z</b>
 }
 
 templ p(lv bennu.Ctx, s *S) {

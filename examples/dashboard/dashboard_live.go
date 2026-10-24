@@ -93,9 +93,9 @@ func dashboardPageTree(lv bennu.Ctx, d *Dashboard) (*livegen.Tree, error) {
 		root_qd28.Set(0, style_qd29)
 		root_qd28.Set(1, livegen.Text(names_qd30))
 		root_qd28.Set(2, livegen.Text(livegen.On(lv, "ShowStatus", livegen.Method[func(bennu.Ctx, string)](/*line dashboard.templ:99:82*/d.ShowStatus/*line dashboard_live.go:95:177*/))))
-		root_qd28.Set(3, livegen.Text(livegen.Arg[string](/*line dashboard.templ:99:95*/t.Status/*line dashboard_live.go:96:124*/)))
-		root_qd28.Set(4, livegen.Text(/*line dashboard.templ:99:109*/t.Label/*line dashboard_live.go:97:104*/))
-		root_qd28.Set(5, livegen.Text(/*line dashboard.templ:99:121*/strconv.Itoa(t.Count)/*line dashboard_live.go:98:118*/))
+		root_qd28.Set(3, livegen.Text(livegen.Arg[string](/*line dashboard.templ:99:99*/t.Status/*line dashboard_live.go:96:124*/)))
+		root_qd28.Set(4, livegen.Text(/*line dashboard.templ:99:113*/t.Label/*line dashboard_live.go:97:104*/))
+		root_qd28.Set(5, livegen.Text(/*line dashboard.templ:99:125*/strconv.Itoa(t.Count)/*line dashboard_live.go:98:118*/))
 		row_qd26.Set(0, root_qd28)
 		if err_qd31 := row_qd26.Add(_key97_8); err_qd31 != nil {
 			return nil, err_qd31

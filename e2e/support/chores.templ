@@ -18,7 +18,7 @@ templ choresPage(lv bennu.Ctx, s *chores) {
 					<input name="title" value={ t.Edit.Title }/>
 					<p class="error">{ t.Edit.Error("title") }</p>
 				</form>
-				<button class="delete" phx-click={ s.Delete(t.ID) }>x</button>
+				<button class="delete" phx-click={ s.Delete(lv, t.ID) }>x</button>
 			</li>
 		}
 	</ul>

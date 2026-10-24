@@ -32,9 +32,9 @@ func usersPageTree(lv bennu.Ctx, u *users) (*livegen.Tree, error) {
 		root_qd5.Set(1, livegen.Text(/*line users.templ:26:26*/user.Name/*line users_live.go:32:95*/))
 		root_qd5.Set(2, livegen.Text(/*line users.templ:27:28*/status(user)/*line users_live.go:33:98*/))
 		root_qd5.Set(3, livegen.Text(livegen.On(lv, "Toggle", livegen.Method[func(bennu.Ctx, int)](/*line users.templ:29:43*/u.Toggle/*line users_live.go:34:157*/))))
-		root_qd5.Set(4, livegen.Text(livegen.Arg[int](/*line users.templ:29:52*/user.ID/*line users_live.go:35:111*/)))
+		root_qd5.Set(4, livegen.Text(livegen.Arg[int](/*line users.templ:29:56*/user.ID/*line users_live.go:35:111*/)))
 		root_qd5.Set(5, livegen.Text(livegen.On(lv, "Remove", livegen.Method[func(bennu.Ctx, int)](/*line users.templ:30:43*/u.Remove/*line users_live.go:36:157*/))))
-		root_qd5.Set(6, livegen.Text(livegen.Arg[int](/*line users.templ:30:52*/user.ID/*line users_live.go:37:111*/)))
+		root_qd5.Set(6, livegen.Text(livegen.Arg[int](/*line users.templ:30:56*/user.ID/*line users_live.go:37:111*/)))
 		row_qd2.Set(0, root_qd5)
 		if err_qd6 := row_qd2.Add(_key23_8); err_qd6 != nil {
 			return nil, err_qd6
@@ -42,8 +42,8 @@ func usersPageTree(lv bennu.Ctx, u *users) (*livegen.Tree, error) {
 	}
 	t_qd1.Set(5, rows_qd3)
 	t_qd1.Set(6, livegen.Text(livegen.On(lv, "AddAt", livegen.Method[func(bennu.Ctx, string, int)](/*line users.templ:36:38*/u.AddAt/*line users_live.go:44:159*/))))
-	t_qd1.Set(7, livegen.Text(livegen.Arg[string](/*line users.templ:36:46*/"zed"/*line users_live.go:45:108*/)))
-	t_qd1.Set(8, livegen.Text(livegen.Arg[int](/*line users.templ:36:53*/0/*line users_live.go:46:101*/)))
+	t_qd1.Set(7, livegen.Text(livegen.Arg[string](/*line users.templ:36:50*/"zed"/*line users_live.go:45:108*/)))
+	t_qd1.Set(8, livegen.Text(livegen.Arg[int](/*line users.templ:36:57*/0/*line users_live.go:46:101*/)))
 	t_qd1.Set(9, livegen.Text(livegen.On(lv, "Reload", livegen.Method[func(bennu.Ctx)](/*line users.templ:37:35*/u.Reload/*line users_live.go:47:148*/))))
 	return t_qd1, nil
 }

@@ -53,7 +53,7 @@
   state: |-
     type C struct{}; func (c *C) Tick() {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Tick() }>hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Tick }>hi</b> }
   want: |-
     "Tick": func(lv bennu.Ctx, _ livegen.Event) error {
     			c.Tick()

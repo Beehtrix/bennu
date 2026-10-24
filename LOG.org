@@ -455,3 +455,8 @@
 - Made each transform a public function, and the bennu CLI takes the list of them.
 - Split the transform specs by transform, with metavariables for the generated names.
 - Moved the keys transform ahead of the sugar, with the key's declaration marked for the sugar.
+
+* 2026-10-24
+- Decided that a handler call passes every argument of its method, lv included, and that the method alone names a handler without values.
+- Rejected handler calls without arguments and calls whose argument count differs from the method's.
+- Sketched the sugar's handler rewrite outside the book, measured against the sugar spec.
