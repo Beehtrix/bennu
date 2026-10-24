@@ -2,6 +2,7 @@ package sugar2
 
 import (
 	"slices"
+	"strconv"
 
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
@@ -18,16 +19,18 @@ const (
 
 // symbol holds a name and type from template code; for a ctx, it also holds the path used to build the id.
 type symbol struct {
-	name string
-	kind symbolKind
-	typ  gosrc.TypeRef
-	path []pathStep // the state access path for a ctx symbol; nil for the template's own ctx
+	name   string
+	kind   symbolKind
+	typ    gosrc.TypeRef
+	path   []pathStep // the state access path for a ctx symbol; nil for the template's own ctx
+	target string     // for a ctx the sugar declares: the expression Target records under the path's id
 }
 
 // scope holds the symbols declared by a template node and its enclosing scope.
 type scope struct {
-	up      *scope
-	symbols []symbol // ordered by declaration
+	up       *scope
+	symbols  []symbol // ordered by declaration
+	contexts int      // the contexts declared so far, counted by the root scope
 }
 
 // newTemplateScope declares the parameters of a live template, with ctx first and state second.
@@ -68,4 +71,34 @@ func (s *scope) context(path []pathStep) (symbol, bool) {
 		}
 	}
 	return symbol{}, false
+}
+
+// declare adds a symbol to the scope and returns it; a ctx without a name gets the template's next _lv name.
+func (s *scope) declare(sym symbol) symbol {
+	if sym.kind == ctxSymbol && sym.name == "" {
+		root := s.root()
+		root.contexts++
+		sym.name = "_lv_" + strconv.Itoa(root.contexts)
+	}
+	s.symbols = append(s.symbols, sym)
+	return sym
+}
+
+// root returns the template's scope, the outermost one.
+func (s *scope) root() *scope {
+	for s.up != nil {
+		s = s.up
+	}
+	return s
+}
+
+// declared returns the contexts the sugar declared in this scope, in order.
+func (s *scope) declared() []symbol {
+	var ctxs []symbol
+	for _, sym := range s.symbols {
+		if sym.kind == ctxSymbol && sym.target != "" {
+			ctxs = append(ctxs, sym)
+		}
+	}
+	return ctxs
 }

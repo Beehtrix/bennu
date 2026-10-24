@@ -19,7 +19,6 @@ func Sugar(tf *parser.TemplateFile, pkg gosrc.Package, _ formstruct.Structs) err
 		return err
 	}
 	for _, t := range templates {
-		lv := t.LvParam()
 		for _, h := range t.Handlers() {
 			call, err := parseEventHandlerCall(t, h.Expr())
 			if err != nil {
@@ -28,8 +27,9 @@ func Sugar(tf *parser.TemplateFile, pkg gosrc.Package, _ formstruct.Structs) err
 			if err := h.addValues(call.Method(), newValueAttributes(skipCtx(call.Args()))); err != nil {
 				return err
 			}
-			h.set(onCall(lv, call.Method()))
+			h.set(onCall(receiverContext(h, call.Method(), t), call.Method()))
 		}
+		t.insertDeclarations()
 	}
 	return nil
 }

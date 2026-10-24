@@ -1,6 +1,8 @@
 package sugar2
 
 import (
+	"slices"
+
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
 	"github.com/bilus/bennu/internal/gosrc"
@@ -80,4 +82,19 @@ func (t liveTemplate) LookupHandlerMethod(method string) (gosrc.Signature, bool)
 		return gosrc.Signature{}, false
 	}
 	return typ.Method(sel.Sel)
+}
+
+// insertDeclarations puts the declarations of the template's contexts at the template's top.
+func (t liveTemplate) insertDeclarations() {
+	own := t.LvParam()
+	var nodes []parser.Node
+	for _, ctx := range t.scope.declared() {
+		nodes = append(nodes, goCode(contextDeclaration(ctx, own), t.src.Node.Expression.Range))
+	}
+	t.src.Node.Children = slices.Insert(t.src.Node.Children, 0, nodes...)
+}
+
+// goCode returns a code node with the text, on a line of its own.
+func goCode(text string, at parser.Range) *parser.GoCode {
+	return &parser.GoCode{Expression: parser.Expression{Value: text, Range: at}, TrailingSpace: parser.SpaceVertical}
 }

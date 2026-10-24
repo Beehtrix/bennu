@@ -13,7 +13,7 @@ import (
 	"github.com/bilus/bennu/internal/testcases"
 )
 
-type specRow struct{ Name, State, Template, Want, ExpectedError, Sugar2 string }
+type specRow struct{ Name, State, Template, Want, Want2, ExpectedError, Sugar2 string }
 
 // TestSugar runs the sugar spec against the sketch using the rows marked for sugar2.
 func TestSugar(t *testing.T) {
@@ -53,8 +53,12 @@ func accept(t *testing.T, c specRow) {
 	if err := tf.Write(&b); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := srcmatch.Match(wrap(c.Want), b.String()); err != nil {
-		t.Errorf("%v\ntransformed to\n%s\nwant\n%s", err, b.String(), c.Want)
+	want := c.Want
+	if c.Want2 != "" {
+		want = c.Want2 // sugar2's own expectation, where its output differs from the sugar's
+	}
+	if _, err := srcmatch.Match(wrap(want), b.String()); err != nil {
+		t.Errorf("%v\ntransformed to\n%s\nwant\n%s", err, b.String(), want)
 	}
 }
 

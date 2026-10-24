@@ -46,3 +46,42 @@ func keyOf(method string) string {
 	}
 	return sel.Sel
 }
+
+// withSteps writes a ctx followed by a With call for each step of a path: lv.WithField("Stats").
+func withSteps(ctx string, steps []pathStep) string {
+	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
+//line sugar2_qudy.go:38
+	return qudyCapture(func() {
+//line sugar2_qudy.go:39
+		qudyOut(`%v`, ctx)
+//line sugar2_qudy.go:40
+		for _, s := range steps {
+			switch s.kind {
+			case keyStep:
+//line sugar2_qudy.go:43
+				qudyOut(`.WithKey(%v)`, s.name)
+//line sugar2_qudy.go:44
+			case methodStep:
+//line sugar2_qudy.go:45
+				qudyOut(`.WithCall(%q)`, fmt.Sprint(s.name))
+//line sugar2_qudy.go:46
+			default:
+//line sugar2_qudy.go:47
+				qudyOut(`.WithField(%q)`, fmt.Sprint(s.name))
+//line sugar2_qudy.go:48
+			}
+		}
+	})
+}
+
+// contextDeclaration writes the code that declares a context and records its target: _lv_1 := lv.WithField("Stats").Target(&b.Stats).
+func contextDeclaration(ctx symbol, own string) string {
+	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
+//line sugar2_qudy.go:55
+	chain := withSteps(own, ctx.path)
+	return qudyCapture(func() {
+//line sugar2_qudy.go:57
+		qudyOut(`%v := %v.Target(%v)`, ctx.name, chain, ctx.target)
+//line sugar2_qudy.go:58
+	})
+}
