@@ -8,6 +8,8 @@
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv, 1) }>x</b> }
   expectedError: |-
     takes 1 arguments, not 2
+  sugar2: |-
+    yes
 - name: |-
     fewer arguments than parameters
   state: |-
@@ -16,6 +18,8 @@
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.On(1) }>x</b> }
   expectedError: |-
     takes 2 arguments, not 1
+  sugar2: |-
+    yes
 - name: |-
     a call without arguments
   state: |-
@@ -24,6 +28,8 @@
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc() }>x</b> }
   expectedError: |-
     write the method alone, c.Inc
+  sugar2: |-
+    yes
 - name: |-
     a method missing from the scan
   state: |-
@@ -32,6 +38,8 @@
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Nope(lv, 1) }>x</b> }
   expectedError: |-
     cannot find the parameters
+  sugar2: |-
+    yes
 - name: |-
     a row handler in a template without a state
   state: |-
@@ -45,6 +53,8 @@
     }
   expectedError: |-
     cannot find the parameters
+  sugar2: |-
+
 - name: |-
     the same value from the element and the call
   state: |-
@@ -52,7 +62,9 @@
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Set(lv, 1) } phx-value-n="2">x</b> }
   expectedError: |-
-    both give phx-value-n
+    produces a duplicate value attribute phx-value-n
+  sugar2: |-
+    yes
 - name: |-
     the same value from the branch and the call
   state: |-
@@ -60,7 +72,9 @@
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ c.Set(lv, 1) } phx-value-n="2" }>x</b> }
   expectedError: |-
-    both give phx-value-n
+    produces a duplicate value attribute phx-value-n
+  sugar2: |-
+    yes
 - name: |-
     a handler on a copy of the element
   state: |-
@@ -74,6 +88,8 @@
     }
   expectedError: |-
     a copy of the element
+  sugar2: |-
+
 - name: |-
     a handler on an element of a method's result
   state: |-
@@ -87,6 +103,8 @@
     }
   expectedError: |-
     a range over a field
+  sugar2: |-
+
 - name: |-
     a handler on a stream row's element
   state: |-
@@ -101,6 +119,8 @@
     }
   expectedError: |-
     a stream row cannot hold a handler on its element
+  sugar2: |-
+
 - name: |-
     a value from a field without a form tag
   state: |-
@@ -109,6 +129,8 @@
     templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile }><input name="note" value={ s.Profile.Note }/></form> }
   expectedError: |-
     has no form tag
+  sugar2: |-
+
 - name: |-
     a hand-written bennu.For names the field to write
   state: |-
@@ -117,6 +139,8 @@
     templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Profile) } phx-submit={ s.Save }><input name="age"/></form> }
   expectedError: |-
     reference an object with embedded form.Form, for={ s.Profile }
+  sugar2: |-
+
 - name: |-
     a hand-written bennu.On names the attribute to write
   state: |-
@@ -125,6 +149,8 @@
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) }>x</b> }
   expectedError: |-
     On belongs to generated code, so write phx-click={ c.Inc }
+  sugar2: |-
+
 - name: |-
     a hand-written livegen.On names the attribute to write
   state: |-
@@ -133,6 +159,8 @@
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Inc) }>x</b> }
   expectedError: |-
     On belongs to generated code, so write phx-click={ c.Inc }
+  sugar2: |-
+
 - name: |-
     a method's result as a component's state
   state: |-
@@ -141,6 +169,8 @@
     templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }
   expectedError: |-
     b.Cell() is not a field path from b
+  sugar2: |-
+
 - name: |-
     a field of a method's result as a component's state
   state: |-
@@ -149,6 +179,8 @@
     templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Box().Inner)</div> }
   expectedError: |-
     &b.Box().Inner is not a field path from b
+  sugar2: |-
+
 - name: |-
     a slice element as a component's state
   state: |-
@@ -157,6 +189,8 @@
     templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Items[0])</div> }
   expectedError: |-
     &b.Items[0] is not a field path from b
+  sugar2: |-
+
 - name: |-
     a map element as a component's state
   state: |-
@@ -165,6 +199,8 @@
     templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.M["k"])</div> }
   expectedError: |-
     b.M["k"] is not a field path from b
+  sugar2: |-
+
 - name: |-
     a function's result as a component's state
   state: |-
@@ -173,6 +209,8 @@
     templ p(lv bennu.Ctx, b *B) { <div>@child(lv, pick(b))</div> }
   expectedError: |-
     pick(b) is not a field path from b
+  sugar2: |-
+
 - name: |-
     a composite literal as a component's state
   state: |-
@@ -181,6 +219,8 @@
     templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &C{})</div> }
   expectedError: |-
     &C{} is not a field path from b
+  sugar2: |-
+
 - name: |-
     another parameter as a component's state
   state: |-
@@ -189,6 +229,8 @@
     templ p(lv bennu.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }
   expectedError: |-
     extra is not a field path from b
+  sugar2: |-
+
 - name: |-
     a code block's variable as a component's state
   state: |-
@@ -197,6 +239,8 @@
     templ p(lv bennu.Ctx, b *B) { {{ l := &b.Left }} <div>@child(lv, l)</div> }
   expectedError: |-
     l is not a field path from b
+  sugar2: |-
+
 - name: |-
     a code block's variable as a row component's state
   state: |-
@@ -211,6 +255,8 @@
     }
   expectedError: |-
     c is not a field path from b or from a loop's element
+  sugar2: |-
+
 - name: |-
     a method's result on a row's element
   state: |-
@@ -224,6 +270,8 @@
     }
   expectedError: |-
     it.Cell() is not a field path from b or from a loop's element
+  sugar2: |-
+
 - name: |-
     a position in a row's element
   state: |-
@@ -237,6 +285,8 @@
     }
   expectedError: |-
     &it.Tags[0] is not a field path from b or from a loop's element
+  sugar2: |-
+
 - name: |-
     a function's result in a row
   state: |-
@@ -250,6 +300,8 @@
     }
   expectedError: |-
     pick(it) is not a field path from b or from a loop's element
+  sugar2: |-
+
 - name: |-
     a component in the rows of another parameter
   state: |-
@@ -263,6 +315,8 @@
     }
   expectedError: |-
     xs is not a field path from b
+  sugar2: |-
+
 - name: |-
     a component in the rows of a function's result
   state: |-
@@ -276,6 +330,8 @@
     }
   expectedError: |-
     pick(b) is not a field path from b
+  sugar2: |-
+
 - name: |-
     two loops over one collection with two keys
   state: |-
@@ -293,6 +349,8 @@
     }
   expectedError: |-
     the key it.Name differs from it.ID
+  sugar2: |-
+
 - name: |-
     an index key over a sliced range
   state: |-
@@ -306,6 +364,8 @@
     }
   expectedError: |-
     counts positions in b.Items[1:]
+  sugar2: |-
+
 - name: |-
     a written id on a state without a path
   state: |-
@@ -314,3 +374,5 @@
     templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("x"), pick(b))</div> }
   expectedError: |-
     pick(b) is not a field path from b
+  sugar2: |-
+

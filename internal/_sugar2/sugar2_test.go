@@ -3,7 +3,6 @@ package sugar2
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -14,49 +13,32 @@ import (
 	"github.com/bilus/bennu/internal/testcases"
 )
 
-// rows lists the sugar spec rows the sketch covers.
-var rows = []string{
-	"a handler gains lv",
-	"lv by another name",
-	"a call with lv alone is the method",
-	"a phx-value attribute stays as written",
-	"a template without lv stays as written",
-	"a method named On gets the sugar",
-	"an argument becomes a phx-value attribute",
-	"an argument may be an expression",
-	"two arguments name two parameters",
-	"a handler without lv takes its values the same way",
-}
+type specRow struct{ Name, State, Template, Want, ExpectedError, Sugar2 string }
 
-// rejects lists the sugar's rejections the sketch covers.
-var rejects = []string{
-	"more arguments than parameters",
-	"fewer arguments than parameters",
-	"a call without arguments",
-	"a method missing from the scan",
-	"the same value from the element and the call",
-}
-
-type specRow struct{ Name, State, Template, Want, ExpectedError string }
-
-// TestSugar runs the covered rows of the sugar spec through the sketch.
+// TestSugar runs the sugar spec through the sketch, the rows marked for sugar2.
 func TestSugar(t *testing.T) {
-	cases := testcases.Read[specRow](t, "../transform/testdata/testcases/sugar.yaml")
-	t.Logf("%d of %d sugar rows covered", len(rows), len(cases))
-	for _, name := range rows {
-		c := row(t, cases, name)
-		t.Run(name, func(t *testing.T) { accept(t, c) })
-	}
+	eachRow(t, "../transform/testdata/testcases/sugar.yaml", accept)
 }
 
-// TestSugarRejects runs the covered rejections of the sugar spec through the sketch.
+// TestSugarRejects runs the sugar's rejections through the sketch, the rows marked for sugar2.
 func TestSugarRejects(t *testing.T) {
-	cases := testcases.Read[specRow](t, "../transform/testdata/testcases/sugar-rejects.yaml")
-	t.Logf("%d of %d rejections covered", len(rejects), len(cases))
-	for _, name := range rejects {
-		c := row(t, cases, name)
-		t.Run(name, func(t *testing.T) { reject(t, c) })
+	eachRow(t, "../transform/testdata/testcases/sugar-rejects.yaml", reject)
+}
+
+// eachRow runs the spec file's rows that sugar2 supports, and skips the rest.
+func eachRow(t *testing.T, path string, run func(*testing.T, specRow)) {
+	t.Helper()
+	cases := testcases.Read[specRow](t, path)
+	covered := 0
+	for _, c := range cases {
+		if c.Sugar2 != "yes" {
+			t.Run(c.Name, func(t *testing.T) { t.Skip("not supported by sugar2 yet") })
+			continue
+		}
+		covered++
+		t.Run(c.Name, func(t *testing.T) { run(t, c) })
 	}
+	t.Logf("%d of %d rows covered", covered, len(cases))
 }
 
 // accept checks that the row's template transforms to its want.
@@ -84,16 +66,6 @@ func reject(t *testing.T, c specRow) {
 	if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
 		t.Fatalf("the sketch answered %v, want a rejection naming %q", err, c.ExpectedError)
 	}
-}
-
-// row finds a spec row by name.
-func row(t *testing.T, cases []specRow, name string) specRow {
-	t.Helper()
-	i := slices.IndexFunc(cases, func(c specRow) bool { return c.Name == name })
-	if i < 0 {
-		t.Fatalf("no spec row %q", name)
-	}
-	return cases[i]
 }
 
 // parse parses a template as the spec harness does.

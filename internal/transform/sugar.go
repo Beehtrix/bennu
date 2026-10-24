@@ -626,7 +626,7 @@ func desugarAttrs(list []parser.Attribute, element, form, lv string, sc scope, p
 		}
 		for _, v := range values {
 			if hasAttribute(list, v.Key.String()) {
-				return nil, fmt.Errorf("%s: the element and the call both give %s", x.Expression.Value, v.Key.String())
+				return nil, fmt.Errorf("%s: an argument to the event handler method %s produces a duplicate value attribute %s", x.Expression.Value, call.Fun, v.Key.String())
 			}
 		}
 		on, err := handlerLv(call.Fun, lv, sc, pkg)

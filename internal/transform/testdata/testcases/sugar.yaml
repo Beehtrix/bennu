@@ -10,6 +10,8 @@
     templ p(lv bennu.Ctx, c *C) {
     	<b phx-click={ livegen.On(lv, "Inc", c.Inc) }>x</b>
     }
+  sugar2: |-
+    yes
 - name: |-
     lv by another name
   state: |-
@@ -20,6 +22,8 @@
     templ p(l bennu.Ctx, c *C) {
     	<b phx-click={ livegen.On(l, "Inc", c.Inc) }>x</b>
     }
+  sugar2: |-
+    yes
 - name: |-
     a handler on a form field gains lv
   state: |-
@@ -30,6 +34,8 @@
     templ p(lv bennu.Ctx, s *S) {
     	<form phx-change={ livegen.On(lv, "Validate?for=MyForm", s.MyForm.Validate) }></form>
     }
+  sugar2: |-
+
 - name: |-
     a phx-value attribute stays as written
   state: |-
@@ -38,6 +44,8 @@
     templ p(lv bennu.Ctx, c *C) { <b phx-value-n={ c.N }>x</b> }
   want: |-
     templ p(lv bennu.Ctx, c *C) { <b phx-value-n={ c.N }>x</b> }
+  sugar2: |-
+    yes
 - name: |-
     a template without lv stays as written
   state: |-
@@ -46,6 +54,8 @@
     templ p(c *C) { <b phx-click={ c.Inc }>x</b> }
   want: |-
     templ p(c *C) { <b phx-click={ c.Inc }>x</b> }
+  sugar2: |-
+    yes
 - name: |-
     a component call without lv stays a plain call
   state: |-
@@ -54,6 +64,8 @@
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(&b.Left)</div> }
   want: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(&b.Left)</div> }
+  sugar2: |-
+
 - name: |-
     a call without arguments stays as written
   state: |-
@@ -62,6 +74,8 @@
     templ child(lv bennu.Ctx) { <b>x</b> } templ p(lv bennu.Ctx) { <div>@child()</div> }
   want: |-
     templ child(lv bennu.Ctx) { <b>x</b> } templ p(lv bennu.Ctx) { <div>@child()</div> }
+  sugar2: |-
+
 - name: |-
     a call with lv gets the field's id
   state: |-
@@ -76,6 +90,8 @@
     templ p(lv bennu.Ctx, b *B) {
     	<div>@child(lv.WithField("Left"), &b.Left)</div>
     }
+  sugar2: |-
+
 - name: |-
     a nested field names the component by its path
   state: |-
@@ -90,6 +106,8 @@
     templ p(lv bennu.Ctx, b *B) {
     	<div>@child(lv.WithField("Left").WithField("Inner"), &b.Left.Inner)</div>
     }
+  sugar2: |-
+
 - name: |-
     the path is the one the call writes
   state: |-
@@ -104,6 +122,8 @@
     templ p(lv bennu.Ctx, b *B) {
     	<div>@child(lv.WithField("Base").WithField("Inner"), &b.Base.Inner)</div>
     }
+  sugar2: |-
+
 - name: |-
     a field in parentheses names the component by its path
   state: |-
@@ -112,6 +132,8 @@
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &(b.Left))</div> }
   want: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left"), &(b.Left))</div> }
+  sugar2: |-
+
 - name: |-
     two fields with the same last name get two ids
   state: |-
@@ -127,6 +149,8 @@
     	<div>@child(lv.WithField("Left").WithField("Inner"), &b.Left.Inner)</div>
     	<div>@child(lv.WithField("Right").WithField("Inner"), &b.Right.Inner)</div>
     }
+  sugar2: |-
+
 - name: |-
     the state itself keeps the caller's id
   state: |-
@@ -135,6 +159,8 @@
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b)</div> }
   want: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b)</div> }
+  sugar2: |-
+
 - name: |-
     a slice of a field names the component by the field
   state: |-
@@ -143,6 +169,8 @@
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.Items[1:])</div> }
   want: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Items"), b.Items[1:])</div> }
+  sugar2: |-
+
 - name: |-
     a repeated call shares its path
   state: |-
@@ -151,6 +179,8 @@
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left)</div><div>@child(lv, &b.Left)</div> }
   want: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left"), &b.Left)</div><div>@child(lv.WithField("Left"), &b.Left)</div> }
+  sugar2: |-
+
 - name: |-
     a written id qualifies the state's path
   state: |-
@@ -165,6 +195,8 @@
     templ p(lv bennu.Ctx, b *B) {
     	<div>@child(lv.WithField("Left").WithID("Left"), &b.Left)</div>
     }
+  sugar2: |-
+
 - name: |-
     an empty written id follows the state's path
   state: |-
@@ -173,6 +205,8 @@
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID(""), &b.Left)</div> }
   want: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left").WithID(""), &b.Left)</div> }
+  sugar2: |-
+
 - name: |-
     an id from an expression qualifies the state's path
   state: |-
@@ -181,6 +215,8 @@
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID(b.Key), &b.Left)</div> }
   want: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left").WithID(b.Key), &b.Left)</div> }
+  sugar2: |-
+
 - name: |-
     a written id never equals the id of a field
   state: |-
@@ -196,6 +232,8 @@
     	<div>@child(lv.WithField("Right").WithID("Left"), &b.Right)</div>
     	<div>@child(lv.WithField("Left"), &b.Left)</div>
     }
+  sugar2: |-
+
 - name: |-
     a written id never equals the path of a field
   state: |-
@@ -204,6 +242,8 @@
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("Left.Inner"), &b.Right)</div><div>@child(lv, &b.Left.Inner)</div> }
   want: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Right").WithID("Left.Inner"), &b.Right)</div><div>@child(lv.WithField("Left").WithField("Inner"), &b.Left.Inner)</div> }
+  sugar2: |-
+
 - name: |-
     a call of a template without lv stays as written
   state: |-
@@ -212,6 +252,8 @@
     templ plain(n int) { <b>x</b> } templ p(lv bennu.Ctx) { <div>@plain(1)</div> }
   want: |-
     templ plain(n int) { <b>x</b> } templ p(lv bennu.Ctx) { <div>@plain(1)</div> }
+  sugar2: |-
+
 - name: |-
     a call of a template in another file gets the field's id
   state: |-
@@ -220,6 +262,8 @@
     templ p(lv bennu.Ctx, b *B) { <div>@other(lv, &b.Left)</div> }
   want: |-
     templ p(lv bennu.Ctx, b *B) { <div>@other(lv.WithField("Left"), &b.Left)</div> }
+  sugar2: |-
+
 - name: |-
     a call with lv alone is the method
   state: |-
@@ -230,6 +274,8 @@
     templ p(lv bennu.Ctx, c *C) {
     	<b phx-click={ livegen.On(lv, "Inc", c.Inc) }>x</b>
     }
+  sugar2: |-
+    yes
 - name: |-
     a call in a loop gets a row id
   state: |-
@@ -248,6 +294,8 @@
     		<li>@cell(lv.WithField("Items").WithKey(k1), it)</li>
     	}
     }
+  sugar2: |-
+
 - name: |-
     a second loop over the collection shares its rows' path
   state: |-
@@ -274,6 +322,8 @@
     		<li>@cell(lv.WithField("Items").WithKey(k2), it)</li>
     	}
     }
+  sugar2: |-
+
 - name: |-
     one key under two variable names
   state: |-
@@ -300,6 +350,8 @@
     		<li>@cell(lv.WithField("Items").WithKey(k2), x)</li>
     	}
     }
+  sugar2: |-
+
 - name: |-
     a loop over part of the collection reads through to its field
   state: |-
@@ -318,6 +370,8 @@
     		<li>@cell(lv.WithField("Items").WithKey(k1), it)</li>
     	}
     }
+  sugar2: |-
+
 - name: |-
     nested loops chain the inner collection's field
   state: |-
@@ -346,6 +400,8 @@
     		</div>
     	}
     }
+  sugar2: |-
+
 - name: |-
     sibling inner loops keep their own fields
   state: |-
@@ -382,6 +438,8 @@
     		</div>
     	}
     }
+  sugar2: |-
+
 - name: |-
     a loop over the state itself starts with its key
   state: |-
@@ -400,6 +458,8 @@
     		<li>@cell(lv.WithKey(k1), it)</li>
     	}
     }
+  sugar2: |-
+
 - name: |-
     two loops over the state itself share their rows' path
   state: |-
@@ -426,6 +486,8 @@
     		<li>@cell(lv.WithKey(k2), it)</li>
     	}
     }
+  sugar2: |-
+
 - name: |-
     two loops over an outer element share their rows' path
   state: |-
@@ -462,6 +524,8 @@
     		</div>
     	}
     }
+  sugar2: |-
+
 - name: |-
     a handler in a loop over the state inside a loop over part of another
   state: |-
@@ -491,6 +555,8 @@
     		</div>
     	}
     }
+  sugar2: |-
+
 - name: |-
     a handler on a field of the state records it
   state: |-
@@ -502,6 +568,8 @@
     	{{ $1 := lv.WithField("Stats") }}
     	<b phx-click={ livegen.On($1.Target(&b.Stats), "Hit", b.Stats.Hit) }>x</b>
     }
+  sugar2: |-
+
 - name: |-
     a second handler on the field reuses its lv
   state: |-
@@ -513,6 +581,8 @@
     	{{ $1 := lv.WithField("Stats") }}
     	<b phx-click={ livegen.On($1.Target(&b.Stats), "Hit", b.Stats.Hit) }>x</b><i phx-click={ livegen.On($1, "Reset", b.Stats.Reset) }>y</i>
     }
+  sugar2: |-
+
 - name: |-
     a handler in a branch records in the branch
   state: |-
@@ -532,6 +602,8 @@
     	}
     	<i phx-click={ livegen.On($1.Target(&b.Stats), "Hit", b.Stats.Hit) }>y</i>
     }
+  sugar2: |-
+
 - name: |-
     a pointer field records its value
   state: |-
@@ -543,6 +615,8 @@
     	{{ $1 := lv.WithField("Stats") }}
     	<b phx-click={ livegen.On($1.Target(b.Stats), "Hit", b.Stats.Hit) }>x</b>
     }
+  sugar2: |-
+
 - name: |-
     a handler on a loop's element
   state: |-
@@ -562,6 +636,8 @@
     		<li phx-click={ livegen.On($1.Target(it), "Bump", it.Bump) }>x</li>
     	}
     }
+  sugar2: |-
+
 - name: |-
     a handler on a field of the element
   state: |-
@@ -582,6 +658,8 @@
     		<li phx-click={ livegen.On($2.Target(it.Owner), "Promote", it.Owner.Promote) }>x</li>
     	}
     }
+  sugar2: |-
+
 - name: |-
     two loops over one collection declare their own row lv
   state: |-
@@ -610,6 +688,8 @@
     		<li phx-click={ livegen.On($2.Target(it), "Bump", it.Bump) }>y</li>
     	}
     }
+  sugar2: |-
+
 - name: |-
     a loop nested in a loop over its collection declares its own row lv
   state: |-
@@ -640,6 +720,8 @@
     		</div>
     	}
     }
+  sugar2: |-
+
 - name: |-
     a handler on the element takes a value
   state: |-
@@ -659,6 +741,8 @@
     		<li phx-click={ livegen.On($1.Target(it), "Add", it.Add) } phx-value-n={ 2 }>x</li>
     	}
     }
+  sugar2: |-
+
 - name: |-
     a call with a field of the element gets the field's id
   state: |-
@@ -677,6 +761,8 @@
     		<li>@cell(lv.WithField("Items").WithKey(k1).WithField("Counter"), &it.Counter)</li>
     	}
     }
+  sugar2: |-
+
 - name: |-
     a state field in a row gets its own path
   state: |-
@@ -695,6 +781,8 @@
     		<li>@child(lv.WithField("Total"), &b.Total)</li>
     	}
     }
+  sugar2: |-
+
 - name: |-
     the state itself in a row keeps the caller's id
   state: |-
@@ -713,6 +801,8 @@
     		<li>@child(lv, b)</li>
     	}
     }
+  sugar2: |-
+
 - name: |-
     a method named On gets the sugar
   state: |-
@@ -723,6 +813,8 @@
     templ p(lv bennu.Ctx, c *C) {
     	<b phx-click={ livegen.On(lv, "On", c.On) } phx-value-n={ 1 }>x</b>
     }
+  sugar2: |-
+    yes
 - name: |-
     an argument becomes a phx-value attribute
   state: |-
@@ -733,6 +825,8 @@
     templ p(lv bennu.Ctx, c *C) {
     	<b phx-click={ livegen.On(lv, "Set", c.Set) } phx-value-n={ 345 }>x</b>
     }
+  sugar2: |-
+    yes
 - name: |-
     an argument may be an expression
   state: |-
@@ -743,6 +837,8 @@
     templ p(lv bennu.Ctx, c *C) {
     	<b phx-click={ livegen.On(lv, "Inc", c.Inc) } phx-value-by={ c.By }>x</b>
     }
+  sugar2: |-
+    yes
 - name: |-
     two arguments name two parameters
   state: |-
@@ -753,6 +849,8 @@
     templ p(lv bennu.Ctx, c *C) {
     	<b phx-click={ livegen.On(lv, "Move", c.Move) } phx-value-x={ 1 } phx-value-y={ 2 }>x</b>
     }
+  sugar2: |-
+    yes
 - name: |-
     a handler without lv takes its values the same way
   state: |-
@@ -763,6 +861,8 @@
     templ p(lv bennu.Ctx, c *C) {
     	<b phx-click={ livegen.On(lv, "Set", c.Set) } phx-value-n={ 345 }>x</b>
     }
+  sugar2: |-
+    yes
 - name: |-
     a handler on a form field takes a value
   state: |-
@@ -774,6 +874,8 @@
     	{{ $1 := lv.WithField("MyForm") }}
     	<form phx-submit={ livegen.On($1.Target(&s.MyForm), "Save?for=MyForm", s.MyForm.Save) } phx-value-n={ 1 }></form>
     }
+  sugar2: |-
+
 - name: |-
     a call in a conditional attribute gives its branch the value
   state: |-
@@ -791,6 +893,8 @@
     		}
     	>x</b>
     }
+  sugar2: |-
+    yes
 - name: |-
     a form's for and its handlers keep lv
   state: |-
@@ -801,6 +905,8 @@
     templ p(lv bennu.Ctx, s *S) {
     	<form for={ livegen.For(lv, &s.Profile, _form.Sync) } phx-submit={ livegen.On(lv, "Save?for=Profile", s.Save) }></form>
     }
+  sugar2: |-
+
 - name: |-
     an input's value reads the form's text
   state: |-
@@ -811,6 +917,8 @@
     templ p(lv bennu.Ctx, s *S) {
     	<form for={ livegen.For(lv, &s.Profile, _form.Sync) }><input name="age" value={ s.Profile.Text("age") }/></form>
     }
+  sugar2: |-
+
 - name: |-
     a radio's value stays as written
   state: |-
@@ -821,6 +929,8 @@
     templ p(lv bennu.Ctx, s *S) {
     	<form for={ livegen.For(lv, &s.Profile, _form.Sync) }><input type="radio" name="age" value={ s.Profile.Age }/></form>
     }
+  sugar2: |-
+
 - name: |-
     a row's form keeps the template's lv
   state: |-
@@ -840,6 +950,8 @@
     		<form for={ livegen.For(lv, &r.Edit, _form.Sync) } phx-submit={ livegen.On($1.Target(r), "Save?for=Edit", r.Save) }><input name="title" value={ r.Edit.Text("title") }/></form>
     	}
     }
+  sugar2: |-
+
 - name: |-
     a file importing form as f keeps its import
   state: |-
@@ -854,6 +966,8 @@
     templ p(lv bennu.Ctx, s *S) {
     	<form for={ livegen.For(lv, &s.Profile, _form.Sync) }></form>
     }
+  sugar2: |-
+
 - name: |-
     a labels for stays as written
   state: |-
@@ -862,3 +976,5 @@
     templ p(lv bennu.Ctx, s *S) { <label for={ s.Name }>x</label> }
   want: |-
     templ p(lv bennu.Ctx, s *S) { <label for={ s.Name }>x</label> }
+  sugar2: |-
+

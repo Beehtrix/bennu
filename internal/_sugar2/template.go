@@ -60,7 +60,7 @@ func (t liveTemplate) Handlers() []eventHandler {
 	v := visitor.New()
 	walkElement := v.Element
 	v.Element = func(e *parser.Element) error {
-		handlers = append(handlers, parseEventHandlers(e)...)
+		handlers = append(handlers, parseEventHandlers(&e.Attributes)...)
 		return walkElement(e)
 	}
 	_ = t.src.Node.Visit(v)

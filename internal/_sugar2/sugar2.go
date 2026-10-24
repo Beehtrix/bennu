@@ -25,7 +25,7 @@ func Sugar(tf *parser.TemplateFile, pkg gosrc.Package, _ formstruct.Structs) err
 			if err != nil {
 				return err
 			}
-			if err := h.addValues(newValueAttributes(skipCtx(call.Args()))); err != nil {
+			if err := h.addValues(call.Method(), newValueAttributes(skipCtx(call.Args()))); err != nil {
 				return err
 			}
 			h.set(onCall(lv, call.Method()))
