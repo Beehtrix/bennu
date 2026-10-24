@@ -6,20 +6,20 @@ import (
 	"github.com/bilus/bennu/internal/gosrc"
 )
 
-// arg is an argument of a handler's call, with the parameter it fills.
+// arg pairs a handler call's argument with its corresponding parameter.
 type arg struct {
 	Param gosrc.Param
 	Value string
 }
 
-// eventHandlerCall is a handler's call: its method and its arguments, each with its parameter.
+// eventHandlerCall holds a handler's method and arguments, with a parameter for each argument.
 type eventHandlerCall struct {
 	method string
 	args   []arg
 }
 
-// parseEventHandlerCall reads a handler's expression: the method alone, c.Inc, or a call whose
-// arguments mirror the method's parameters, lv included. A call without arguments is rejected.
+// parseEventHandlerCall reads a handler expression as a bare method, such as c.Inc, or a call
+// with an argument for every parameter, including lv. It rejects calls with no arguments.
 func parseEventHandlerCall(templ liveTemplate, expr string) (eventHandlerCall, error) {
 	call, err := gosrc.ParseCall(expr)
 	if err != nil {
@@ -42,12 +42,12 @@ func parseEventHandlerCall(templ liveTemplate, expr string) (eventHandlerCall, e
 	return c, nil
 }
 
-// Method returns the method the handler names, as written: c.Inc.
+// Method returns the handler's method exactly as written, such as c.Inc.
 func (c eventHandlerCall) Method() string {
 	return c.method
 }
 
-// Args returns the call's arguments, each with its parameter.
+// Args returns the call's arguments paired with their parameters.
 func (c eventHandlerCall) Args() []arg {
 	return c.args
 }

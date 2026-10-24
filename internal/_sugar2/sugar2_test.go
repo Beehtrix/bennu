@@ -15,17 +15,17 @@ import (
 
 type specRow struct{ Name, State, Template, Want, ExpectedError, Sugar2 string }
 
-// TestSugar runs the sugar spec through the sketch, the rows marked for sugar2.
+// TestSugar runs the sugar spec against the sketch using the rows marked for sugar2.
 func TestSugar(t *testing.T) {
 	eachRow(t, "../transform/testdata/testcases/sugar.yaml", accept)
 }
 
-// TestSugarRejects runs the sugar's rejections through the sketch, the rows marked for sugar2.
+// TestSugarRejects runs the sugar rejection cases against the sketch using the rows marked for sugar2.
 func TestSugarRejects(t *testing.T) {
 	eachRow(t, "../transform/testdata/testcases/sugar-rejects.yaml", reject)
 }
 
-// eachRow runs the spec file's rows that sugar2 supports, and skips the rest.
+// eachRow runs supported sugar2 rows from the spec file and skips all others.
 func eachRow(t *testing.T, path string, run func(*testing.T, specRow)) {
 	t.Helper()
 	cases := testcases.Read[specRow](t, path)
@@ -41,7 +41,7 @@ func eachRow(t *testing.T, path string, run func(*testing.T, specRow)) {
 	t.Logf("%d of %d rows covered", covered, len(cases))
 }
 
-// accept checks that the row's template transforms to its want.
+// accept checks that transforming the row's template produces its expected output.
 func accept(t *testing.T, c specRow) {
 	t.Helper()
 	tf := parse(t, c.Template)
@@ -58,7 +58,7 @@ func accept(t *testing.T, c specRow) {
 	}
 }
 
-// reject checks that the row's template fails with the expected error.
+// reject checks that transforming the row's template fails with the expected error.
 func reject(t *testing.T, c specRow) {
 	t.Helper()
 	pkg, structs := packageOf(t, c.State)
@@ -68,7 +68,7 @@ func reject(t *testing.T, c specRow) {
 	}
 }
 
-// parse parses a template as the spec harness does.
+// parse uses the same template parsing as the spec harness.
 func parse(t *testing.T, template string) *parser.TemplateFile {
 	t.Helper()
 	tf, err := parser.ParseString(wrap(template))
@@ -78,12 +78,12 @@ func parse(t *testing.T, template string) *parser.TemplateFile {
 	return tf
 }
 
-// wrap puts a template, or a want, in a file of package p that imports bennu.
+// wrap places a template or expected output in a package p file with a bennu import.
 func wrap(template string) string {
 	return "package p\n\n" + template + "\n\nimport \"github.com/bilus/bennu\"\n"
 }
 
-// packageOf scans the state's source into a package and its form structs.
+// packageOf scans the state source to obtain its package and form structs.
 func packageOf(t *testing.T, state string) (gosrc.Package, formstruct.Structs) {
 	t.Helper()
 	if state == "" {

@@ -9,7 +9,7 @@ import (
 
 //go:generate qudy -runtime -o sugar2_qudy_gen.go sugar2_qudy.go
 
-// onCall writes the livegen.On call of a method: livegen.On(lv, "Inc", c.Inc).
+// onCall writes a livegen.On call for a method, such as livegen.On(lv, "Inc", c.Inc).
 func onCall(lv, method string) string {
 	key := keyOf(method)
 	return qudyCapture(func() {
@@ -17,14 +17,14 @@ func onCall(lv, method string) string {
 	})
 }
 
-// valueKey writes the attribute name that sends a value for a parameter: phx-value-n.
+// valueKey writes the name of an attribute that sends a parameter value, such as phx-value-n.
 func valueKey(name string) string {
 	return qudyCapture(func() {
 		//`phx-value-~name\
 	})
 }
 
-// keyOf returns the method's name, the handler's key: Inc for c.Inc.
+// keyOf returns the method name used as the handler key, such as Inc for c.Inc.
 func keyOf(method string) string {
 	sel, err := gosrc.ParseSelector(method)
 	if err != nil {

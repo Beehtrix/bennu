@@ -8,47 +8,48 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 )
 
-// eventHandler describes an event handler.
+// eventHandler holds a handler attribute, its containing list, and the scope where it was found.
 type eventHandler struct {
-	list *[]parser.Attribute
-	attr *parser.ExpressionAttribute
+	list  *[]parser.Attribute
+	attr  *parser.ExpressionAttribute
+	scope *scope
 }
 
-// parseEventHandlers extracts the handler attributes of a list and of the branches of its conditional attributes.
-func parseEventHandlers(list *[]parser.Attribute) []eventHandler {
+// parseEventHandlers collects handler attributes from a list and from both branches of its conditional attributes.
+func parseEventHandlers(list *[]parser.Attribute, sc *scope) []eventHandler {
 	var handlers []eventHandler
 	for _, a := range *list {
 		switch a := a.(type) {
 		case *parser.ConditionalAttribute:
-			handlers = append(handlers, parseEventHandlers(&a.Then)...)
-			handlers = append(handlers, parseEventHandlers(&a.Else)...)
+			handlers = append(handlers, parseEventHandlers(&a.Then, sc)...)
+			handlers = append(handlers, parseEventHandlers(&a.Else, sc)...)
 		case *parser.ExpressionAttribute:
 			if isHandlerKey(a.Key) {
-				handlers = append(handlers, eventHandler{list: list, attr: a})
+				handlers = append(handlers, eventHandler{list: list, attr: a, scope: sc})
 			}
 		}
 	}
 	return handlers
 }
 
-// isHandlerKey reports a phx-* attribute other than a phx-value-* one.
+// isHandlerKey reports whether an attribute starts with phx- but not phx-value-.
 func isHandlerKey(key parser.AttributeKey) bool {
 	k := key.String()
 	return strings.HasPrefix(k, "phx-") && !strings.HasPrefix(k, "phx-value-")
 }
 
-// Expr returns the handler's expression as written: c.Inc, or a call such as c.Set(lv, 1).
+// Expr returns the handler expression as written, such as c.Inc or c.Set(lv, 1).
 func (h eventHandler) Expr() string {
 	// TODO: Support JS calls.
 	return h.attr.Expression.Value
 }
 
-// set replaces the handler's expression.
+// set changes the handler's expression to expr.
 func (h eventHandler) set(expr string) {
 	h.attr.Expression.Value = expr
 }
 
-// addValues puts the method's value attributes after the handler in its list, and rejects a key the list already has.
+// addValues inserts the method's value attributes after the handler in its list, rejecting keys already in the list.
 func (h eventHandler) addValues(method string, attrs []*parser.ExpressionAttribute) error {
 	for _, v := range attrs {
 		if hasAttribute(*h.list, v.Key) {
@@ -62,7 +63,7 @@ func (h eventHandler) addValues(method string, attrs []*parser.ExpressionAttribu
 	return nil
 }
 
-// hasAttribute reports whether the attributes hold the key.
+// hasAttribute reports whether any attribute has the given key.
 func hasAttribute(attrs []parser.Attribute, key parser.AttributeKey) bool {
 	for _, a := range attrs {
 		switch a := a.(type) {

@@ -1,4 +1,4 @@
-// Package sugar2 is a sketch of the sugar transform: it finds the sites first and rewrites them after.
+// Package sugar2 sketches the sugar transform by finding the sites before rewriting them.
 package sugar2
 
 import (
@@ -12,7 +12,7 @@ import (
 // TODO: Two handlers of one element that give one parameter different values.
 // addValues rejects the second handler's value whatever its value is.
 
-// Sugar rewrites every handler attribute of the file's live templates.
+// Sugar rewrites all handler attributes in the file's live templates.
 func Sugar(tf *parser.TemplateFile, pkg gosrc.Package, _ formstruct.Structs) error {
 	templates, err := parseLiveTemplates(tf, pkg)
 	if err != nil {
@@ -34,7 +34,7 @@ func Sugar(tf *parser.TemplateFile, pkg gosrc.Package, _ formstruct.Structs) err
 	return nil
 }
 
-// skipCtx returns the arguments that send values: every one but the method's bennu.Ctx.
+// skipCtx returns the arguments that send values, excluding the method's bennu.Ctx.
 func skipCtx(args []arg) []arg {
 	var values []arg
 	for _, a := range args {
@@ -45,7 +45,7 @@ func skipCtx(args []arg) []arg {
 	return values
 }
 
-// newValueAttributes returns a phx-value attribute for each argument, under its parameter's name.
+// newValueAttributes returns one phx-value attribute per argument, using the parameter's name.
 func newValueAttributes(args []arg) []*parser.ExpressionAttribute {
 	var attrs []*parser.ExpressionAttribute
 	for _, a := range args {
@@ -54,7 +54,7 @@ func newValueAttributes(args []arg) []*parser.ExpressionAttribute {
 	return attrs
 }
 
-// newValueAttribute returns the phx-value attribute that sends an argument under a parameter's name.
+// newValueAttribute returns a phx-value attribute for sending an argument under a parameter's name.
 func newValueAttribute(name, value string) *parser.ExpressionAttribute {
 	return &parser.ExpressionAttribute{
 		Key:        parser.ConstantAttributeKey{Name: valueKey(name)},

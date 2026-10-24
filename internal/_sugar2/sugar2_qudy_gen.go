@@ -13,7 +13,7 @@ import (
 	"github.com/bilus/bennu/internal/templsrc"
 )
 
-// onCall writes the livegen.On call of a method: livegen.On(lv, "Inc", c.Inc).
+// onCall writes a livegen.On call for a method, such as livegen.On(lv, "Inc", c.Inc).
 //
 //line sugar2_qudy.go:13
 func onCall(lv, method string) string {
@@ -27,7 +27,7 @@ func onCall(lv, method string) string {
 	})
 }
 
-// valueKey writes the attribute name that sends a value for a parameter: phx-value-n.
+// valueKey writes the name of an attribute that sends a parameter value, such as phx-value-n.
 func valueKey(name string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
 //line sugar2_qudy.go:22
@@ -38,7 +38,7 @@ func valueKey(name string) string {
 	})
 }
 
-// keyOf returns the method's name, the handler's key: Inc for c.Inc.
+// keyOf returns the method name used as the handler key, such as Inc for c.Inc.
 func keyOf(method string) string {
 	sel, err := gosrc.ParseSelector(method)
 	if err != nil {
