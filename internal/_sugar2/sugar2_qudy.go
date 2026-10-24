@@ -10,20 +10,18 @@ import (
 //go:generate qudy -runtime -o sugar2_qudy_gen.go sugar2_qudy.go
 
 // onCall writes the livegen.On call of a method: livegen.On(lv, "Inc", c.Inc).
-func onCall(lv, expr string) string {
-	method := methodOf(expr)
+func onCall(lv, method string) string {
 	key := keyOf(method)
 	return qudyCapture(func() {
 		//`~{templsrc.LivegenPkgName}.On(~lv, ~"key, ~method)\
 	})
 }
 
-// methodOf returns the method a handler names: c.Inc for c.Inc and for c.Inc().
-func methodOf(expr string) string {
-	if call, err := gosrc.ParseCall(expr); err == nil && len(call.Args) == 0 {
-		return call.Fun
-	}
-	return expr
+// valueKey writes the attribute name that sends a value for a parameter: phx-value-n.
+func valueKey(name string) string {
+	return qudyCapture(func() {
+		//`phx-value-~name\
+	})
 }
 
 // keyOf returns the method's name, the handler's key: Inc for c.Inc.

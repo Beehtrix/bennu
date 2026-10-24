@@ -2,64 +2,62 @@
 package sugar2
 
 import (
-	"strings"
-
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/a-h/templ/parser/v2/visitor"
 	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 )
 
+// LATER:
+// TODO: Two handlers of one element that give one parameter different values.
+// addValues rejects the second handler's value whatever its value is.
+
 // Sugar rewrites every handler attribute of the file's live templates.
-func Sugar(tf *parser.TemplateFile, _ gosrc.Package, _ formstruct.Structs) error {
-	imports, err := templsrc.Imports(tf)
+func Sugar(tf *parser.TemplateFile, pkg gosrc.Package, _ formstruct.Structs) error {
+	templates, err := parseLiveTemplates(tf, pkg)
 	if err != nil {
 		return err
 	}
-	for _, n := range tf.Nodes {
-		t, ok := n.(*parser.HTMLTemplate)
-		if !ok {
-			continue
-		}
-		lv, ok := lvOf(t, imports)
-		if !ok {
-			continue
-		}
-		for _, x := range handlers(t) {
-			x.Expression.Value = onCall(lv, x.Expression.Value)
+	for _, t := range templates {
+		lv := t.LvParam()
+		for _, h := range t.Handlers() {
+			call, err := parseEventHandlerCall(t, h.Call())
+			if err != nil {
+				return err
+			}
+			if err := h.addValues(newValueAttributes(skipCtx(call.Args()))); err != nil {
+				return err
+			}
+			h.set(onCall(lv, call.Method()))
 		}
 	}
 	return nil
 }
 
-// lvOf returns the template's lv, or false for a plain template.
-func lvOf(n *parser.HTMLTemplate, imports []gosrc.Import) (string, bool) {
-	t, err := templsrc.ParseTemplate(n, imports)
-	if err != nil {
-		return "", false
-	}
-	return t.Lv()
-}
-
-// handlers returns the template's phx-* expression attributes, phx-value-* excluded.
-func handlers(n *parser.HTMLTemplate) []*parser.ExpressionAttribute {
-	var sites []*parser.ExpressionAttribute
-	v := visitor.New()
-	walkElement := v.Element
-	v.Element = func(e *parser.Element) error {
-		for _, a := range e.Attributes {
-			if x, ok := a.(*parser.ExpressionAttribute); ok && isHandlerKey(x.Key.String()) {
-				sites = append(sites, x)
-			}
+// skipCtx returns the arguments that send values: every one but the method's bennu.Ctx.
+func skipCtx(args []arg) []arg {
+	var values []arg
+	for _, a := range args {
+		if !templsrc.IsCtx(a.Param) {
+			values = append(values, a)
 		}
-		return walkElement(e)
 	}
-	_ = n.Visit(v)
-	return sites
+	return values
 }
 
-// isHandlerKey reports a phx-* attribute other than a phx-value-* one.
-func isHandlerKey(key string) bool {
-	return strings.HasPrefix(key, "phx-") && !strings.HasPrefix(key, "phx-value-")
+// newValueAttributes returns a phx-value attribute for each argument, under its parameter's name.
+func newValueAttributes(args []arg) []*parser.ExpressionAttribute {
+	var attrs []*parser.ExpressionAttribute
+	for _, a := range args {
+		attrs = append(attrs, newValueAttribute(a.Param.Name, a.Value))
+	}
+	return attrs
+}
+
+// newValueAttribute returns the phx-value attribute that sends an argument under a parameter's name.
+func newValueAttribute(name, value string) *parser.ExpressionAttribute {
+	return &parser.ExpressionAttribute{
+		Key:        parser.ConstantAttributeKey{Name: valueKey(name)},
+		Expression: parser.Expression{Value: value},
+	}
 }

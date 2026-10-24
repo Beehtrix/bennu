@@ -16,24 +16,26 @@ import (
 // onCall writes the livegen.On call of a method: livegen.On(lv, "Inc", c.Inc).
 //
 //line sugar2_qudy.go:13
-func onCall(lv, expr string) string {
+func onCall(lv, method string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
 //line sugar2_qudy.go:14
-	method := methodOf(expr)
 	key := keyOf(method)
 	return qudyCapture(func() {
-//line sugar2_qudy.go:17
+//line sugar2_qudy.go:16
 		qudyOut(`%v.On(%v, %q, %v)`, templsrc.LivegenPkgName, lv, fmt.Sprint(key), method)
-//line sugar2_qudy.go:18
+//line sugar2_qudy.go:17
 	})
 }
 
-// methodOf returns the method a handler names: c.Inc for c.Inc and for c.Inc().
-func methodOf(expr string) string {
-	if call, err := gosrc.ParseCall(expr); err == nil && len(call.Args) == 0 {
-		return call.Fun
-	}
-	return expr
+// valueKey writes the attribute name that sends a value for a parameter: phx-value-n.
+func valueKey(name string) string {
+	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
+//line sugar2_qudy.go:22
+	return qudyCapture(func() {
+//line sugar2_qudy.go:23
+		qudyOut(`phx-value-%v`, name)
+//line sugar2_qudy.go:24
+	})
 }
 
 // keyOf returns the method's name, the handler's key: Inc for c.Inc.
