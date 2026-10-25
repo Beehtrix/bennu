@@ -13,6 +13,11 @@ const formPkgName = "_form"
 
 // checkFormForField requires a form's for to name a field reached through fields from a template
 // symbol. The field must have a struct type that embeds form.Form; all other cases are rejected.
+//
+//	<form for={ s.Profile }>
+//	            ^ ^^^^^^^
+//	            | the field, whose type must be a struct that embeds form.Form
+//	            a template symbol, resolved in the scope
 func checkFormForField(f template.Form, pkg gosrc.Package, structs formstruct.Structs) error {
 	// TODO: I want this check, as well as others similar, to work across packages.
 	expr := f.Field()

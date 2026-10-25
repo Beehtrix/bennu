@@ -39,7 +39,7 @@
     	<form phx-change={ livegen.On(lv, "Validate?for=MyForm", s.MyForm.Validate) }></form>
     }
   sugar2: |-
-
+    yes
   want2: |-
 
 - name: |-
@@ -990,9 +990,12 @@
     	<form phx-submit={ livegen.On($1.Target(&s.MyForm), "Save?for=MyForm", s.MyForm.Save) } phx-value-n={ 1 }></form>
     }
   sugar2: |-
-
+    yes
   want2: |-
-
+    templ p(lv bennu.Ctx, s *S) {
+    	{{ $1 := lv.WithField("MyForm").Target(&s.MyForm) }}
+    	<form phx-submit={ livegen.On($1, "Save?for=MyForm", s.MyForm.Save) } phx-value-n={ 1 }></form>
+    }
 - name: |-
     a call in a conditional attribute gives its branch the value
   state: |-
@@ -1025,7 +1028,7 @@
     	<form for={ livegen.For(lv, &s.Profile, _form.Sync) } phx-submit={ livegen.On(lv, "Save?for=Profile", s.Save) }></form>
     }
   sugar2: |-
-
+    yes
   want2: |-
 
 - name: |-

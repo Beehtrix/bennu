@@ -5,15 +5,13 @@ package sugar2
 import (
 	"github.com/bilus/bennu/internal/_sugar2/path"
 	"github.com/bilus/bennu/internal/_sugar2/scope"
-	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 )
 
 //go:generate qudy -runtime -o sugar2_qudy_gen.go sugar2_qudy.go
 
 // generateEventHandler writes a method handler as a livegen.On call, such as livegen.On(lv, "Inc", c.Inc).
-func generateEventHandler(lv, method string) string {
-	key := keyOf(method)
+func generateEventHandler(lv, key, method string) string {
 	return qudyCapture(func() {
 		//`~{templsrc.LivegenPkgName}.On(~lv, ~"key, ~method)\
 	})
@@ -24,15 +22,6 @@ func generateValueAttrName(name string) string {
 	return qudyCapture(func() {
 		//`phx-value-~name\
 	})
-}
-
-// keyOf extracts the method name for use as the handler key, such as Inc from c.Inc.
-func keyOf(method string) string {
-	sel, err := gosrc.ParseSelector(method)
-	if err != nil {
-		return method
-	}
-	return sel.Sel
 }
 
 // generateCtxDeclaration writes a context declaration that records its target, as in _lv_1 := lv.WithField("Stats").Target(&b.Stats).

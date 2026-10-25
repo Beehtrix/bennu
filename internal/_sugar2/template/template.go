@@ -23,7 +23,8 @@ type Template struct {
 // Handler pairs a template handler with the scope where it was found.
 type Handler struct {
 	handler.Handler
-	Scope *scope.Scope
+	Scope   *scope.Scope
+	FormFor string // original for expression on the handler's form; empty for other elements
 }
 
 // Parse gathers the live templates in the file.
@@ -82,8 +83,12 @@ func (t Template) Handlers() []Handler {
 	v := visitor.New()
 	walkElement := v.Element
 	v.Element = func(e *parser.Element) error {
-		for _, h := range handler.Parse(&e.Attributes) {
-			handlers = append(handlers, Handler{Handler: h, Scope: t.scope})
+		formFor := ""
+		if f, ok := form.Parse(e); ok {
+			formFor = f.Field()
+		}
+		for _, h := range handler.Parse(e.Name, &e.Attributes) {
+			handlers = append(handlers, Handler{Handler: h, Scope: t.scope, FormFor: formFor})
 		}
 		return walkElement(e)
 	}

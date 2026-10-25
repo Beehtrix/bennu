@@ -11,21 +11,22 @@ import (
 
 // Handler stores a handler attribute and the element or branch attribute list containing it.
 type Handler struct {
-	list *[]parser.Attribute
-	attr *parser.ExpressionAttribute
+	element string // name of the element, for example form
+	list    *[]parser.Attribute
+	attr    *parser.ExpressionAttribute
 }
 
 // Parse gathers a list's handler attributes, including those in either branch of conditional attributes.
-func Parse(list *[]parser.Attribute) []Handler {
+func Parse(element string, list *[]parser.Attribute) []Handler {
 	var handlers []Handler
 	for _, a := range *list {
 		switch a := a.(type) {
 		case *parser.ConditionalAttribute:
-			handlers = append(handlers, Parse(&a.Then)...)
-			handlers = append(handlers, Parse(&a.Else)...)
+			handlers = append(handlers, Parse(element, &a.Then)...)
+			handlers = append(handlers, Parse(element, &a.Else)...)
 		case *parser.ExpressionAttribute:
 			if isHandlerKey(a.Key) {
-				handlers = append(handlers, Handler{list: list, attr: a})
+				handlers = append(handlers, Handler{element: element, list: list, attr: a})
 			}
 		}
 	}
@@ -41,6 +42,16 @@ func isHandlerKey(key parser.AttributeKey) bool {
 // Expr returns the original text of the handler expression, such as c.Inc or c.Set(lv, 1).
 func (h Handler) Expr() string {
 	return h.attr.Expression.Value
+}
+
+// Element returns the handler's element name, for example form.
+func (h Handler) Element() string {
+	return h.element
+}
+
+// Event returns the handler's event by removing phx- from the attribute name: click, change or submit.
+func (h Handler) Event() string {
+	return strings.TrimPrefix(h.attr.Key.String(), "phx-")
 }
 
 // Update replaces the handler expression with expr.

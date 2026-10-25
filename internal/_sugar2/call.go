@@ -21,6 +21,15 @@ type eventHandlerCall struct {
 
 // parseEventHandlerCall accepts a bare handler method, such as c.Inc, or a call with an argument
 // for each parameter, including lv. Calls without arguments are rejected.
+//
+//	c.Set(lv, 345)      for func (c *C) Set(lv bennu.Ctx, n int)
+//	^^^^^ ^^  ^^^
+//	|     |   the argument for n, sent as a value
+//	|     the argument for lv
+//	method
+//	c.Inc               the method alone, with no arguments
+//	^^^^^
+//	method
 func parseEventHandlerCall(expr string, sc *scope.Scope, pkg gosrc.Package) (eventHandlerCall, error) {
 	// TODO: Support JS calls.
 	call, err := gosrc.ParseCall(expr)
@@ -46,6 +55,12 @@ func parseEventHandlerCall(expr string, sc *scope.Scope, pkg gosrc.Package) (eve
 
 // lookupMethod finds a method signature in the package scan. It looks up the selector's first
 // name in the scope and follows the fields from there to determine the receiver's type.
+//
+//	c.Stats.Add
+//	^ ^^^^^ ^^^
+//	| |     the method, looked up on the type the fields reach
+//	| the fields, followed through the scan
+//	the root, a symbol of the scope
 func lookupMethod(method string, sc *scope.Scope, pkg gosrc.Package) (gosrc.Signature, bool) {
 	// TODO: Support methods in other packages.
 	sel, err := gosrc.ParseSelector(method)

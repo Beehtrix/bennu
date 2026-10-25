@@ -12,6 +12,14 @@ import (
 // receiverContext chooses the ctx for a handler's On call. If the handler belongs to a state field
 // with a type declared in the package, it uses the field path's context, declaring it on first use.
 // All other handlers use the template's own ctx.
+//
+//	b.Stats.Hit         _lv_1, the context of the path Stats, declared on first use
+//	^ ^^^^^ ^^^
+//	| |     the method, no part of the path
+//	| the receiver's fields: the path, when the package declares the field's type
+//	the state
+//	c.Inc               lv: the state is its own receiver
+//	b.Timer.Reset       lv: time.Timer is not in the package
 func receiverContext(h template.Handler, method string, pkg gosrc.Package, templCtx string) string {
 	own := templCtx
 	sel, err := gosrc.ParseSelector(method)

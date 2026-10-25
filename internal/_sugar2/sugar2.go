@@ -24,21 +24,26 @@ func Sugar(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Struct
 	}
 	for _, t := range templates {
 		lvParam := lvParam(t)
-		for _, f := range t.Forms() {
-			if err := checkFormForField(f, pkg, structs); err != nil {
-				return err
-			}
-			f.Update(generateFormForField(lvParam, f.Field()))
-		}
 		for _, h := range t.Handlers() {
 			call, err := parseEventHandlerCall(h.Expr(), h.Scope, pkg)
+			if err != nil {
+				return err
+			}
+			key, err := handlerKey(h, call.method)
 			if err != nil {
 				return err
 			}
 			if err := h.AddValues(call.method, newValueAttributes(skipCtx(call.args))); err != nil {
 				return err
 			}
-			h.Update(generateEventHandler(receiverContext(h, call.method, pkg, lvParam), call.method))
+			h.Update(generateEventHandler(receiverContext(h, call.method, pkg, lvParam), key, call.method))
+		}
+		// Rewrite forms after handlers, which need the original form for expression.
+		for _, f := range t.Forms() {
+			if err := checkFormForField(f, pkg, structs); err != nil {
+				return err
+			}
+			f.Update(generateFormForField(lvParam, f.Field()))
 		}
 		for _, sym := range slices.Backward(undeclaredSymbols(t.Scope())) {
 			if sym.Kind != scope.Ctx {
