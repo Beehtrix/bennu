@@ -3,6 +3,8 @@
 package sugar2
 
 import (
+	"github.com/bilus/bennu/internal/_sugar2/path"
+	"github.com/bilus/bennu/internal/_sugar2/scope"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 )
@@ -33,27 +35,10 @@ func keyOf(method string) string {
 	return sel.Sel
 }
 
-// withSteps writes a ctx followed by a With call for each step of a path: lv.WithField("Stats").
-func withSteps(ctx string, steps []pathStep) string {
+// declaration writes the code that declares a context and records its target: _lv_1 := lv.WithField("Stats").Target(&b.Stats).
+func declaration(ctx scope.Symbol, own string) string {
+	chain := path.Chain(own, ctx.Path)
 	return qudyCapture(func() {
-		//`~ctx\
-		for _, s := range steps {
-			switch s.kind {
-			case keyStep:
-				//`.WithKey(~{s.name})\
-			case methodStep:
-				//`.WithCall(~"s.name)\
-			default:
-				//`.WithField(~"s.name)\
-			}
-		}
-	})
-}
-
-// contextDeclaration writes the code that declares a context and records its target: _lv_1 := lv.WithField("Stats").Target(&b.Stats).
-func contextDeclaration(ctx symbol, own string) string {
-	chain := withSteps(own, ctx.path)
-	return qudyCapture(func() {
-		//`~{ctx.name} := ~{chain}.Target(~{ctx.target})\
+		//`~{ctx.Name} := ~{chain}.Target(~{ctx.Target})\
 	})
 }

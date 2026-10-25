@@ -2,7 +2,12 @@
 package sugar2
 
 import (
+	"slices"
+
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/bennu/internal/_sugar2/handler"
+	"github.com/bilus/bennu/internal/_sugar2/scope"
+	"github.com/bilus/bennu/internal/_sugar2/template"
 	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
@@ -14,29 +19,53 @@ import (
 
 // Sugar rewrites all handler attributes in the file's live templates.
 func Sugar(tf *parser.TemplateFile, pkg gosrc.Package, _ formstruct.Structs) error {
-	templates, err := parseLiveTemplates(tf, pkg)
+	templates, err := template.Parse(tf, pkg)
 	if err != nil {
 		return err
 	}
 	for _, t := range templates {
-		for _, h := range t.Handlers() {
-			call, err := parseEventHandlerCall(t, h.Expr())
-			if err != nil {
-				return err
-			}
-			if err := h.addValues(call.Method(), newValueAttributes(skipCtx(call.Args()))); err != nil {
-				return err
-			}
-			h.set(onCall(receiverContext(h, call.Method(), t), call.Method()))
+		lvParam := lvParam(t)
+		handlers, err := t.Handlers()
+		if err != nil {
+			return err
 		}
-		t.insertDeclarations()
+		for _, h := range handlers {
+			if err := h.AddValues(newValueAttributes(skipCtx(h.Args()))); err != nil {
+				return err
+			}
+			h.Set(onCall(receiverContext(h, pkg, lvParam), h.Method()))
+		}
+		for _, sym := range slices.Backward(undeclaredSymbols(t.Scope())) {
+			if sym.Kind != scope.Ctx {
+				panic("unsupported symbol kind")
+			}
+			t.Prepend(goCode(declaration(sym, lvParam)))
+		}
 	}
 	return nil
 }
 
+// undeclaredSymbols returns the symbols the sugar still has to declare, from the scope and the ones around it.
+func undeclaredSymbols(sc *scope.Scope) []scope.Symbol {
+	var syms []scope.Symbol
+	sc.Walk(func(sc *scope.Scope) {
+		for _, sym := range sc.Symbols() {
+			if sym.Undeclared {
+				syms = append(syms, sym)
+			}
+		}
+	})
+	return syms
+}
+
+// goCode returns a code node with the text, on a line of its own.
+func goCode(text string) *parser.GoCode {
+	return &parser.GoCode{Expression: parser.Expression{Value: text}, TrailingSpace: parser.SpaceVertical}
+}
+
 // skipCtx returns the arguments that send values, excluding the method's bennu.Ctx.
-func skipCtx(args []arg) []arg {
-	var values []arg
+func skipCtx(args []handler.Arg) []handler.Arg {
+	var values []handler.Arg
 	for _, a := range args {
 		if !templsrc.IsCtx(a.Param) {
 			values = append(values, a)
@@ -46,7 +75,7 @@ func skipCtx(args []arg) []arg {
 }
 
 // newValueAttributes returns one phx-value attribute per argument, using the parameter's name.
-func newValueAttributes(args []arg) []*parser.ExpressionAttribute {
+func newValueAttributes(args []handler.Arg) []*parser.ExpressionAttribute {
 	var attrs []*parser.ExpressionAttribute
 	for _, a := range args {
 		attrs = append(attrs, newValueAttribute(a.Param.Name, a.Value))
@@ -60,4 +89,14 @@ func newValueAttribute(name, value string) *parser.ExpressionAttribute {
 		Key:        parser.ConstantAttributeKey{Name: valueKey(name)},
 		Expression: parser.Expression{Value: value},
 	}
+}
+
+func lvParam(templ template.Template) string {
+	symbol, ok := templ.Scope().Find(func(s scope.Symbol) bool {
+		return s.Kind == scope.Ctx
+	})
+	if !ok {
+		panic("template function has no ctx parameter")
+	}
+	return symbol.Name
 }

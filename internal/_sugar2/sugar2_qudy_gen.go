@@ -9,32 +9,34 @@ import "fmt"
 
 //line sugar2_qudy.go:5
 import (
+	"github.com/bilus/bennu/internal/_sugar2/path"
+	"github.com/bilus/bennu/internal/_sugar2/scope"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 )
 
 // onCall writes a livegen.On call for a method, such as livegen.On(lv, "Inc", c.Inc).
 //
-//line sugar2_qudy.go:13
+//line sugar2_qudy.go:15
 func onCall(lv, method string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar2_qudy.go:14
+//line sugar2_qudy.go:16
 	key := keyOf(method)
 	return qudyCapture(func() {
-//line sugar2_qudy.go:16
+//line sugar2_qudy.go:18
 		qudyOut(`%v.On(%v, %q, %v)`, templsrc.LivegenPkgName, lv, fmt.Sprint(key), method)
-//line sugar2_qudy.go:17
+//line sugar2_qudy.go:19
 	})
 }
 
 // valueKey writes the name of an attribute that sends a parameter value, such as phx-value-n.
 func valueKey(name string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar2_qudy.go:22
-	return qudyCapture(func() {
-//line sugar2_qudy.go:23
-		qudyOut(`phx-value-%v`, name)
 //line sugar2_qudy.go:24
+	return qudyCapture(func() {
+//line sugar2_qudy.go:25
+		qudyOut(`phx-value-%v`, name)
+//line sugar2_qudy.go:26
 	})
 }
 
@@ -47,41 +49,14 @@ func keyOf(method string) string {
 	return sel.Sel
 }
 
-// withSteps writes a ctx followed by a With call for each step of a path: lv.WithField("Stats").
-func withSteps(ctx string, steps []pathStep) string {
+// declaration writes the code that declares a context and records its target: _lv_1 := lv.WithField("Stats").Target(&b.Stats).
+func declaration(ctx scope.Symbol, own string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar2_qudy.go:38
-	return qudyCapture(func() {
-//line sugar2_qudy.go:39
-		qudyOut(`%v`, ctx)
 //line sugar2_qudy.go:40
-		for _, s := range steps {
-			switch s.kind {
-			case keyStep:
-//line sugar2_qudy.go:43
-				qudyOut(`.WithKey(%v)`, s.name)
-//line sugar2_qudy.go:44
-			case methodStep:
-//line sugar2_qudy.go:45
-				qudyOut(`.WithCall(%q)`, fmt.Sprint(s.name))
-//line sugar2_qudy.go:46
-			default:
-//line sugar2_qudy.go:47
-				qudyOut(`.WithField(%q)`, fmt.Sprint(s.name))
-//line sugar2_qudy.go:48
-			}
-		}
-	})
-}
-
-// contextDeclaration writes the code that declares a context and records its target: _lv_1 := lv.WithField("Stats").Target(&b.Stats).
-func contextDeclaration(ctx symbol, own string) string {
-	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar2_qudy.go:55
-	chain := withSteps(own, ctx.path)
+	chain := path.Chain(own, ctx.Path)
 	return qudyCapture(func() {
-//line sugar2_qudy.go:57
-		qudyOut(`%v := %v.Target(%v)`, ctx.name, chain, ctx.target)
-//line sugar2_qudy.go:58
+//line sugar2_qudy.go:42
+		qudyOut(`%v := %v.Target(%v)`, ctx.Name, chain, ctx.Target)
+//line sugar2_qudy.go:43
 	})
 }
