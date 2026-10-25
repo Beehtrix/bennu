@@ -17,14 +17,20 @@ import (
 // TODO: Two handlers of one element that give one parameter different values.
 // addValues rejects the second handler's value whatever its value is.
 
-// Sugar rewrites all handler attributes in the file's live templates.
-func Sugar(tf *parser.TemplateFile, pkg gosrc.Package, _ formstruct.Structs) error {
+// Sugar rewrites the forms and the handler attributes of the file's live templates.
+func Sugar(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Structs) error {
 	templates, err := template.Parse(tf, pkg)
 	if err != nil {
 		return err
 	}
 	for _, t := range templates {
 		lvParam := lvParam(t)
+		for _, f := range t.Forms() {
+			if err := checkFormForField(f, pkg, structs); err != nil {
+				return err
+			}
+			f.Update(generateFormForField(lvParam, f.Field()))
+		}
 		handlers, err := t.Handlers()
 		if err != nil {
 			return err
@@ -33,13 +39,13 @@ func Sugar(tf *parser.TemplateFile, pkg gosrc.Package, _ formstruct.Structs) err
 			if err := h.AddValues(newValueAttributes(skipCtx(h.Args()))); err != nil {
 				return err
 			}
-			h.Set(onCall(receiverContext(h, pkg, lvParam), h.Method()))
+			h.Set(generateEventHandler(receiverContext(h, pkg, lvParam), h.Method()))
 		}
 		for _, sym := range slices.Backward(undeclaredSymbols(t.Scope())) {
 			if sym.Kind != scope.Ctx {
 				panic("unsupported symbol kind")
 			}
-			t.Prepend(goCode(declaration(sym, lvParam)))
+			t.Prepend(goCode(generateCtxDeclaration(sym, lvParam)))
 		}
 	}
 	return nil
@@ -86,7 +92,7 @@ func newValueAttributes(args []handler.Arg) []*parser.ExpressionAttribute {
 // newValueAttribute returns a phx-value attribute for sending an argument under a parameter's name.
 func newValueAttribute(name, value string) *parser.ExpressionAttribute {
 	return &parser.ExpressionAttribute{
-		Key:        parser.ConstantAttributeKey{Name: valueKey(name)},
+		Key:        parser.ConstantAttributeKey{Name: generateValueAttrName(name)},
 		Expression: parser.Expression{Value: value},
 	}
 }

@@ -6,6 +6,7 @@ import (
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
+	"github.com/bilus/bennu/internal/_sugar2/form"
 	"github.com/bilus/bennu/internal/_sugar2/handler"
 	"github.com/bilus/bennu/internal/_sugar2/scope"
 	"github.com/bilus/bennu/internal/gosrc"
@@ -52,6 +53,27 @@ func Parse(tf *parser.TemplateFile, pkg gosrc.Package) ([]Template, error) {
 // Package returns the scan of the template's package.
 func (t Template) Package() gosrc.Package {
 	return t.pkg
+}
+
+// Form is a form of the template with the scope it was found in.
+type Form struct {
+	form.Form
+	Scope *scope.Scope
+}
+
+// Forms returns the forms that name the object they edit, in the order they appear in the template.
+func (t Template) Forms() []Form {
+	var forms []Form
+	v := visitor.New()
+	walkElement := v.Element
+	v.Element = func(e *parser.Element) error {
+		if f, ok := form.Parse(e); ok {
+			forms = append(forms, Form{Form: f, Scope: t.scope})
+		}
+		return walkElement(e)
+	}
+	_ = t.src.Node.Visit(v)
+	return forms
 }
 
 // Handlers returns the event handlers in the order they appear in the template, with their calls parsed.

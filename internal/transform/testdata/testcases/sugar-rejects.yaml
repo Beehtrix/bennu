@@ -10,6 +10,8 @@
     takes 1 arguments, not 2
   sugar2: |-
     yes
+  expectedError2: |-
+
 - name: |-
     fewer arguments than parameters
   state: |-
@@ -20,6 +22,8 @@
     takes 2 arguments, not 1
   sugar2: |-
     yes
+  expectedError2: |-
+
 - name: |-
     a call without arguments
   state: |-
@@ -30,6 +34,8 @@
     write the method alone, c.Inc
   sugar2: |-
     yes
+  expectedError2: |-
+
 - name: |-
     a method missing from the scan
   state: |-
@@ -40,6 +46,8 @@
     cannot find the parameters
   sugar2: |-
     yes
+  expectedError2: |-
+
 - name: |-
     a row handler in a template without a state
   state: |-
@@ -55,6 +63,8 @@
     cannot find the parameters
   sugar2: |-
 
+  expectedError2: |-
+
 - name: |-
     the same value from the element and the call
   state: |-
@@ -65,6 +75,8 @@
     produces a duplicate value attribute phx-value-n
   sugar2: |-
     yes
+  expectedError2: |-
+
 - name: |-
     the same value from the branch and the call
   state: |-
@@ -75,6 +87,8 @@
     produces a duplicate value attribute phx-value-n
   sugar2: |-
     yes
+  expectedError2: |-
+
 - name: |-
     a handler on a copy of the element
   state: |-
@@ -90,6 +104,8 @@
     a copy of the element
   sugar2: |-
 
+  expectedError2: |-
+
 - name: |-
     a handler on an element of a method's result
   state: |-
@@ -104,6 +120,8 @@
   expectedError: |-
     a range over a field
   sugar2: |-
+
+  expectedError2: |-
 
 - name: |-
     a handler on a stream row's element
@@ -121,6 +139,8 @@
     a stream row cannot hold a handler on its element
   sugar2: |-
 
+  expectedError2: |-
+
 - name: |-
     a value from a field without a form tag
   state: |-
@@ -131,6 +151,8 @@
     has no form tag
   sugar2: |-
 
+  expectedError2: |-
+
 - name: |-
     a hand-written bennu.For names the field to write
   state: |-
@@ -140,7 +162,9 @@
   expectedError: |-
     reference an object with embedded form.Form, for={ s.Profile }
   sugar2: |-
-
+    yes
+  expectedError2: |-
+    reference a field whose type is a struct with embedded form.Form
 - name: |-
     a hand-written bennu.On names the attribute to write
   state: |-
@@ -150,6 +174,8 @@
   expectedError: |-
     On belongs to generated code, so write phx-click={ c.Inc }
   sugar2: |-
+
+  expectedError2: |-
 
 - name: |-
     a hand-written livegen.On names the attribute to write
@@ -161,6 +187,8 @@
     On belongs to generated code, so write phx-click={ c.Inc }
   sugar2: |-
 
+  expectedError2: |-
+
 - name: |-
     a method's result as a component's state
   state: |-
@@ -170,6 +198,8 @@
   expectedError: |-
     b.Cell() is not a field path from b
   sugar2: |-
+
+  expectedError2: |-
 
 - name: |-
     a field of a method's result as a component's state
@@ -181,6 +211,8 @@
     &b.Box().Inner is not a field path from b
   sugar2: |-
 
+  expectedError2: |-
+
 - name: |-
     a slice element as a component's state
   state: |-
@@ -190,6 +222,8 @@
   expectedError: |-
     &b.Items[0] is not a field path from b
   sugar2: |-
+
+  expectedError2: |-
 
 - name: |-
     a map element as a component's state
@@ -201,6 +235,8 @@
     b.M["k"] is not a field path from b
   sugar2: |-
 
+  expectedError2: |-
+
 - name: |-
     a function's result as a component's state
   state: |-
@@ -210,6 +246,8 @@
   expectedError: |-
     pick(b) is not a field path from b
   sugar2: |-
+
+  expectedError2: |-
 
 - name: |-
     a composite literal as a component's state
@@ -221,6 +259,8 @@
     &C{} is not a field path from b
   sugar2: |-
 
+  expectedError2: |-
+
 - name: |-
     another parameter as a component's state
   state: |-
@@ -231,6 +271,8 @@
     extra is not a field path from b
   sugar2: |-
 
+  expectedError2: |-
+
 - name: |-
     a code block's variable as a component's state
   state: |-
@@ -240,6 +282,8 @@
   expectedError: |-
     l is not a field path from b
   sugar2: |-
+
+  expectedError2: |-
 
 - name: |-
     a code block's variable as a row component's state
@@ -257,6 +301,8 @@
     c is not a field path from b or from a loop's element
   sugar2: |-
 
+  expectedError2: |-
+
 - name: |-
     a method's result on a row's element
   state: |-
@@ -271,6 +317,8 @@
   expectedError: |-
     it.Cell() is not a field path from b or from a loop's element
   sugar2: |-
+
+  expectedError2: |-
 
 - name: |-
     a position in a row's element
@@ -287,6 +335,8 @@
     &it.Tags[0] is not a field path from b or from a loop's element
   sugar2: |-
 
+  expectedError2: |-
+
 - name: |-
     a function's result in a row
   state: |-
@@ -301,6 +351,8 @@
   expectedError: |-
     pick(it) is not a field path from b or from a loop's element
   sugar2: |-
+
+  expectedError2: |-
 
 - name: |-
     a component in the rows of another parameter
@@ -317,6 +369,8 @@
     xs is not a field path from b
   sugar2: |-
 
+  expectedError2: |-
+
 - name: |-
     a component in the rows of a function's result
   state: |-
@@ -331,6 +385,8 @@
   expectedError: |-
     pick(b) is not a field path from b
   sugar2: |-
+
+  expectedError2: |-
 
 - name: |-
     two loops over one collection with two keys
@@ -351,6 +407,8 @@
     the key it.Name differs from it.ID
   sugar2: |-
 
+  expectedError2: |-
+
 - name: |-
     an index key over a sliced range
   state: |-
@@ -366,6 +424,8 @@
     counts positions in b.Items[1:]
   sugar2: |-
 
+  expectedError2: |-
+
 - name: |-
     a written id on a state without a path
   state: |-
@@ -375,4 +435,6 @@
   expectedError: |-
     pick(b) is not a field path from b
   sugar2: |-
+
+  expectedError2: |-
 

@@ -23,7 +23,6 @@ func receiverContext(h template.Handler, pkg gosrc.Package, templCtx string) str
 		return own
 	}
 	fieldPath := sel.Path[1:]
-	pkg := templ.Package()
 	ref, ok := pkg.TypeAt(root.Type, fieldPath...)
 	if !ok {
 		return own

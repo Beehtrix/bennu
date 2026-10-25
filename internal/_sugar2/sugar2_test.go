@@ -13,7 +13,7 @@ import (
 	"github.com/bilus/bennu/internal/testcases"
 )
 
-type specRow struct{ Name, State, Template, Want, Want2, ExpectedError, Sugar2 string }
+type specRow struct{ Name, State, Template, Want, Want2, ExpectedError, ExpectedError2, Sugar2 string }
 
 // TestSugar runs the sugar spec against the sketch using the rows marked for sugar2.
 func TestSugar(t *testing.T) {
@@ -67,8 +67,12 @@ func reject(t *testing.T, c specRow) {
 	t.Helper()
 	pkg, structs := packageOf(t, c.State)
 	err := Sugar(parse(t, c.Template), pkg, structs)
-	if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
-		t.Fatalf("the sketch answered %v, want a rejection naming %q", err, c.ExpectedError)
+	expected := c.ExpectedError
+	if c.ExpectedError2 != "" {
+		expected = c.ExpectedError2 // sugar2's own rejection, where its message differs from the sugar's
+	}
+	if err == nil || !strings.Contains(err.Error(), expected) {
+		t.Fatalf("the sketch answered %v, want a rejection naming %q", err, expected)
 	}
 }
 

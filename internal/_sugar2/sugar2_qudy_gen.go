@@ -15,10 +15,10 @@ import (
 	"github.com/bilus/bennu/internal/templsrc"
 )
 
-// onCall writes a livegen.On call for a method, such as livegen.On(lv, "Inc", c.Inc).
+// generateEventHandler writes a livegen.On call for a method, such as livegen.On(lv, "Inc", c.Inc).
 //
 //line sugar2_qudy.go:15
-func onCall(lv, method string) string {
+func generateEventHandler(lv, method string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
 //line sugar2_qudy.go:16
 	key := keyOf(method)
@@ -29,8 +29,8 @@ func onCall(lv, method string) string {
 	})
 }
 
-// valueKey writes the name of an attribute that sends a parameter value, such as phx-value-n.
-func valueKey(name string) string {
+// generateValueAttrName writes the name of an attribute that sends a parameter value, such as phx-value-n.
+func generateValueAttrName(name string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
 //line sugar2_qudy.go:24
 	return qudyCapture(func() {
@@ -49,8 +49,8 @@ func keyOf(method string) string {
 	return sel.Sel
 }
 
-// declaration writes the code that declares a context and records its target: _lv_1 := lv.WithField("Stats").Target(&b.Stats).
-func declaration(ctx scope.Symbol, own string) string {
+// generateCtxDeclaration writes the code that declares a context and records its target: _lv_1 := lv.WithField("Stats").Target(&b.Stats).
+func generateCtxDeclaration(ctx scope.Symbol, own string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
 //line sugar2_qudy.go:40
 	chain := path.Chain(own, ctx.Path)
@@ -58,5 +58,16 @@ func declaration(ctx scope.Symbol, own string) string {
 //line sugar2_qudy.go:42
 		qudyOut(`%v := %v.Target(%v)`, ctx.Name, chain, ctx.Target)
 //line sugar2_qudy.go:43
+	})
+}
+
+// generateFormForField writes the livegen.For call of a form's field, with the form's sync: livegen.For(lv, &s.Profile, _form.Sync).
+func generateFormForField(lv, field string) string {
+	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
+//line sugar2_qudy.go:48
+	return qudyCapture(func() {
+//line sugar2_qudy.go:49
+		qudyOut(`%v.For(%v, &%v, %v.Sync)`, templsrc.LivegenPkgName, lv, field, formPkgName)
+//line sugar2_qudy.go:50
 	})
 }
