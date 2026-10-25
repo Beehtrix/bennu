@@ -174,9 +174,9 @@
   expectedError: |-
     On belongs to generated code, so write phx-click={ c.Inc }
   sugar2: |-
-
+    yes
   expectedError2: |-
-
+    bennu is not a parameter of the template
 - name: |-
     a hand-written livegen.On names the attribute to write
   state: |-
@@ -186,9 +186,9 @@
   expectedError: |-
     On belongs to generated code, so write phx-click={ c.Inc }
   sugar2: |-
-
+    yes
   expectedError2: |-
-
+    livegen is not a parameter of the template
 - name: |-
     a method's result as a component's state
   state: |-

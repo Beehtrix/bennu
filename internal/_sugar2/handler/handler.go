@@ -7,23 +7,29 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/bennu/internal/_sugar2/gocode"
+	"github.com/bilus/bennu/internal/_sugar2/scope"
 )
 
-// Handler stores a handler attribute and the element or branch attribute list containing it.
+// Handler holds a handler attribute, the attribute list of its element or branch,
+// the scope containing it, and the parsed call.
 type Handler struct {
 	element string // name of the element, for example form
 	list    *[]parser.Attribute
 	attr    *parser.ExpressionAttribute
+	Scope   *scope.Scope
+	Call    gocode.Call
+	Key     string // Key combines the method name with the form field decoded by a form's change or submit event
 }
 
-// Parse gathers a list's handler attributes, including those in either branch of conditional attributes.
-func Parse(element string, list *[]parser.Attribute) []Handler {
+// find gathers a list's handler attributes, including those in either branch of conditional attributes.
+func find(element string, list *[]parser.Attribute) []Handler {
 	var handlers []Handler
 	for _, a := range *list {
 		switch a := a.(type) {
 		case *parser.ConditionalAttribute:
-			handlers = append(handlers, Parse(element, &a.Then)...)
-			handlers = append(handlers, Parse(element, &a.Else)...)
+			handlers = append(handlers, find(element, &a.Then)...)
+			handlers = append(handlers, find(element, &a.Else)...)
 		case *parser.ExpressionAttribute:
 			if isHandlerKey(a.Key) {
 				handlers = append(handlers, Handler{element: element, list: list, attr: a})
@@ -54,16 +60,16 @@ func (h Handler) Event() string {
 	return strings.TrimPrefix(h.attr.Key.String(), "phx-")
 }
 
-// Update replaces the handler expression with expr.
-func (h Handler) Update(expr string) {
+// update replaces the handler expression with expr.
+func (h Handler) update(expr string) {
 	h.attr.Expression.Value = expr
 }
 
-// AddValues adds the method's value attributes just after the handler in its list, unless a key is already present.
-func (h Handler) AddValues(method string, attrs []*parser.ExpressionAttribute) error {
+// addValues adds the method's value attributes just after the handler in its list, unless a key is already present.
+func (h Handler) addValues(attrs []*parser.ExpressionAttribute) error {
 	for _, v := range attrs {
 		if hasAttribute(*h.list, v.Key) {
-			return fmt.Errorf("%s: an argument to the event handler method %s produces a duplicate value attribute %s", h.attr.Expression.Value, method, v.Key.String())
+			return fmt.Errorf("%s: an argument to the event handler method %s produces a duplicate value attribute %s", h.attr.Expression.Value, h.Call.Method, v.Key.String())
 		}
 	}
 	at := slices.Index(*h.list, parser.Attribute(h.attr)) + 1

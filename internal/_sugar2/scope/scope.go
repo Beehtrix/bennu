@@ -35,6 +35,24 @@ type Scope struct {
 	up       *Scope
 	symbols  []Symbol // in declaration order
 	contexts int      // the root scope's count of contexts declared so far
+	form     string   // the form's for expression, kept as written, when this is a form scope
+	isForm   bool
+}
+
+// NewForm creates a scope for a form's children within the enclosing scope. It saves
+// the form's for expression exactly as written and declares no names.
+func NewForm(up *Scope, field string) *Scope {
+	return &Scope{up: up, form: field, isForm: true}
+}
+
+// Form returns the innermost enclosing form's for expression, or false if there is no enclosing form.
+func (s *Scope) Form() (string, bool) {
+	for sc := s; sc != nil; sc = sc.up {
+		if sc.isForm {
+			return sc.form, true
+		}
+	}
+	return "", false
 }
 
 // NewTemplate declares a live template's parameters: ctx first, then state.

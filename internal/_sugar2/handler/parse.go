@@ -1,13 +1,46 @@
-package sugar2
+package handler
 
 import (
 	"fmt"
 	"strings"
 
-	"github.com/bilus/bennu/internal/_sugar2/template"
+	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/bennu/internal/_sugar2/gocode"
+	"github.com/bilus/bennu/internal/_sugar2/scope"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/livegen"
 )
+
+// Parse returns the successfully parsed handlers of an element, with an error for each failed handler.
+// formFor is the for expression from the element's own form, unchanged, or an empty string.
+func Parse(e *parser.Element, sc *scope.Scope, info gocode.TypeInfo, formFor string) ([]Handler, []error) {
+	var handlers []Handler
+	var errs []error
+	for _, h := range find(e.Name, &e.Attributes) {
+		site, err := h.parse(sc, info, formFor)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		handlers = append(handlers, site)
+	}
+	return handlers, errs
+}
+
+// parse sets the handler's scope, parsed call and key. formFor contains the handler's own form's
+// for expression exactly as written, or an empty string.
+func (h Handler) parse(sc *scope.Scope, info gocode.TypeInfo, formFor string) (Handler, error) {
+	call, err := info.ParseCall(h.Expr(), sc)
+	if err != nil {
+		return Handler{}, err
+	}
+	key, err := handlerKey(h.element, h.Event(), call.Method, formFor)
+	if err != nil {
+		return Handler{}, err
+	}
+	h.Scope, h.Call, h.Key = sc, call, key
+	return h, nil
+}
 
 // handlerKey returns a key made from the handler's method name and the field decoded by a
 // form's change or submit event, for example Save?for=Profile.
@@ -21,12 +54,12 @@ import (
 //	<button phx-click={ c.Inc }>                       Inc
 //	                    ^^^^^                          ^^^
 //	                    method                         name alone: not a form's change or submit
-func handlerKey(h template.Handler, method string) (string, error) {
+func handlerKey(element, event, method, formFor string) (string, error) {
 	sel, err := gosrc.ParseSelector(method)
 	if err != nil || sel.Ptr {
 		return "", fmt.Errorf("%s: want a method of the template's state, of a form field in it, or of a loop's element", method)
 	}
-	field, err := decodedField(h.Element(), h.Event(), strings.Join(sel.Path[1:], "."), fieldPath(h.FormFor))
+	field, err := decodedField(element, event, strings.Join(sel.Path[1:], "."), fieldPath(formFor))
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", method, err)
 	}

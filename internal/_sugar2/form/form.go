@@ -1,18 +1,21 @@
-// Package form finds and rewrites template form elements that name the object being edited.
+// Package form finds and rewrites template form elements that reference the object being edited.
 package form
 
 import (
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/bennu/internal/_sugar2/scope"
 	"github.com/bilus/bennu/internal/templsrc"
 )
 
-// Form holds the for attribute of a form element, which names the object being edited.
+// Form holds a form element's for attribute and the scope of its children.
+// The attribute names the object being edited.
 type Form struct {
-	attr *parser.ExpressionAttribute
+	attr  *parser.ExpressionAttribute
+	Scope *scope.Scope
 }
 
-// Parse returns a form for the element, or false unless it is a form with a for expression.
-func Parse(e *parser.Element) (Form, bool) {
+// find returns a form for the element, or false unless it is a form with a for expression.
+func find(e *parser.Element) (Form, bool) {
 	if e.Name != "form" {
 		return Form{}, false
 	}
@@ -29,19 +32,21 @@ func (f Form) Field() string {
 	return f.attr.Expression.Value
 }
 
-// Update replaces the for expression with expr.
-func (f Form) Update(expr string) {
+// update replaces the for expression with expr.
+func (f Form) update(expr string) {
 	f.attr.Expression.Value = expr
 }
 
-// Input holds a text input's value attribute, which displays the text of a form field.
+// Input holds the value attribute used to display a form field's text in a text input.
 type Input struct {
-	attr *parser.ExpressionAttribute
+	attr    *parser.ExpressionAttribute
+	FormFor string // the for expression exactly as written on the enclosing form
+	Name    string // the name for the input, taken from the field's form tag
 }
 
-// ParseInputs returns a text input's value expressions from its attributes and conditional
+// findInputs returns a text input's value expressions from its attributes and conditional
 // attribute branches. It returns none for other elements, checkboxes or radio buttons.
-func ParseInputs(e *parser.Element) []Input {
+func findInputs(e *parser.Element) []Input {
 	if e.Name != "input" || !textInput(e) {
 		return nil
 	}
@@ -81,7 +86,7 @@ func (in Input) Expr() string {
 	return in.attr.Expression.Value
 }
 
-// Update replaces the value expression with expr.
-func (in Input) Update(expr string) {
+// update replaces the value expression with expr.
+func (in Input) update(expr string) {
 	in.attr.Expression.Value = expr
 }

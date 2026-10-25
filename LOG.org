@@ -462,3 +462,5 @@
 - Sketched the sugar's handler rewrite outside the book, measured against the sugar spec.
 - Decided that in the sugar's second implementation a receiver's declaration records it, so every handler site uses the bare variable.
 - Gave the sketch a symbol table with the template's parameters, and the receivers on state fields.
+* 2026-10-25 -- 2026-10-31
+- Sugar refactoring

@@ -11,63 +11,18 @@ import "fmt"
 import (
 	"github.com/bilus/bennu/internal/_sugar2/path"
 	"github.com/bilus/bennu/internal/_sugar2/scope"
-	"github.com/bilus/bennu/internal/templsrc"
 )
 
-// generateEventHandler writes a method handler as a livegen.On call, such as livegen.On(lv, "Inc", c.Inc).
-//
-//line sugar2_qudy.go:14
-func generateEventHandler(lv, key, method string) string {
-	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar2_qudy.go:15
-	return qudyCapture(func() {
-//line sugar2_qudy.go:16
-		qudyOut(`%v.On(%v, %q, %v)`, templsrc.LivegenPkgName, lv, fmt.Sprint(key), method)
-//line sugar2_qudy.go:17
-	})
-}
-
-// generateValueAttrName writes an attribute name for sending a parameter value, such as phx-value-n.
-func generateValueAttrName(name string) string {
-	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar2_qudy.go:22
-	return qudyCapture(func() {
-//line sugar2_qudy.go:23
-		qudyOut(`phx-value-%v`, name)
-//line sugar2_qudy.go:24
-	})
-}
-
 // generateCtxDeclaration writes a context declaration that records its target, as in _lv_1 := lv.WithField("Stats").Target(&b.Stats).
+//
+//line sugar2_qudy.go:13
 func generateCtxDeclaration(ctx scope.Symbol, own string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar2_qudy.go:29
+//line sugar2_qudy.go:14
 	chain := path.Generate(own, ctx.Path)
 	return qudyCapture(func() {
-//line sugar2_qudy.go:31
+//line sugar2_qudy.go:16
 		qudyOut(`%v := %v.Target(%v)`, ctx.Name, chain, ctx.Target)
-//line sugar2_qudy.go:32
-	})
-}
-
-// generateFormForField writes a livegen.For call for the form field and its sync, as in livegen.For(lv, &s.Profile, _form.Sync).
-func generateFormForField(lv, field string) string {
-	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar2_qudy.go:37
-	return qudyCapture(func() {
-//line sugar2_qudy.go:38
-		qudyOut(`%v.For(%v, &%v, %v.Sync)`, templsrc.LivegenPkgName, lv, field, formPkgName)
-//line sugar2_qudy.go:39
-	})
-}
-
-// generateInputText writes a call to the form's Text method with the input name, such as s.Profile.Text("age").
-func generateInputText(field, name string) string {
-	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar2_qudy.go:44
-	return qudyCapture(func() {
-//line sugar2_qudy.go:45
-		qudyOut(`%v.Text(%q)`, field, fmt.Sprint(name))
-//line sugar2_qudy.go:46
+//line sugar2_qudy.go:17
 	})
 }

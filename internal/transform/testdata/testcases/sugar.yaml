@@ -1109,6 +1109,6 @@
   want: |-
     templ p(lv bennu.Ctx, s *S) { <label for={ s.Name }>x</label> }
   sugar2: |-
-
+    yes
   want2: |-
 
