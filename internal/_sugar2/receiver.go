@@ -9,12 +9,12 @@ import (
 	"github.com/bilus/bennu/internal/gosrc"
 )
 
-// receiverContext returns the ctx a handler's On call gets. A handler on a field of the state whose
-// type the package declares gets the context of the field's path, declared on first use; any other
-// handler gets the template's own ctx.
-func receiverContext(h template.Handler, pkg gosrc.Package, templCtx string) string {
+// receiverContext chooses the ctx for a handler's On call. If the handler belongs to a state field
+// with a type declared in the package, it uses the field path's context, declaring it on first use.
+// All other handlers use the template's own ctx.
+func receiverContext(h template.Handler, method string, pkg gosrc.Package, templCtx string) string {
 	own := templCtx
-	sel, err := gosrc.ParseSelector(h.Method())
+	sel, err := gosrc.ParseSelector(method)
 	if err != nil || sel.Ptr || len(sel.Path) < 2 {
 		return own
 	}

@@ -1,4 +1,4 @@
-// Package handler finds the event handler attributes of a template and rewrites them in place.
+// Package handler finds and rewrites event handler attributes within a template.
 package handler
 
 import (
@@ -7,107 +7,52 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/bennu/internal/gosrc"
 )
 
-// Handler holds a handler attribute, its containing list, and its parsed call: the method,
-// and an argument for each of the method's parameters.
+// Handler stores a handler attribute and the element or branch attribute list containing it.
 type Handler struct {
-	list   *[]parser.Attribute
-	attr   *parser.ExpressionAttribute
-	method string
-	args   []Arg
+	list *[]parser.Attribute
+	attr *parser.ExpressionAttribute
 }
 
-// Arg pairs a handler call's argument with its corresponding parameter.
-type Arg struct {
-	Param gosrc.Param
-	Value string
-}
-
-// Lookup finds a method's signature, false when the package declares no such method.
-type Lookup func(method string) (gosrc.Signature, bool)
-
-// Parse collects handler attributes from a list and from both branches of its conditional attributes.
-func Parse(list *[]parser.Attribute, lookup Lookup) ([]Handler, error) {
+// Parse gathers a list's handler attributes, including those in either branch of conditional attributes.
+func Parse(list *[]parser.Attribute) []Handler {
 	var handlers []Handler
 	for _, a := range *list {
 		switch a := a.(type) {
 		case *parser.ConditionalAttribute:
-			for _, branch := range []*[]parser.Attribute{&a.Then, &a.Else} {
-				inBranch, err := Parse(branch, lookup)
-				if err != nil {
-					return nil, err
-				}
-				handlers = append(handlers, inBranch...)
-			}
+			handlers = append(handlers, Parse(&a.Then)...)
+			handlers = append(handlers, Parse(&a.Else)...)
 		case *parser.ExpressionAttribute:
 			if isHandlerKey(a.Key) {
-				h, err := parse(list, a, lookup)
-				if err != nil {
-					return nil, err
-				}
-				handlers = append(handlers, h)
+				handlers = append(handlers, Handler{list: list, attr: a})
 			}
 		}
 	}
-	return handlers, nil
+	return handlers
 }
 
-// parse reads a handler expression as a bare method, such as c.Inc, or a call
-// with an argument for every parameter, including lv. It rejects calls with no arguments.
-func parse(list *[]parser.Attribute, attr *parser.ExpressionAttribute, lookup Lookup) (Handler, error) {
-	// TODO: Support JS calls.
-	h := Handler{list: list, attr: attr}
-	expr := attr.Expression.Value
-	call, err := gosrc.ParseCall(expr)
-	if err != nil {
-		h.method = expr
-		return h, nil
-	}
-	h.method = call.Fun
-	if len(call.Args) == 0 {
-		return h, fmt.Errorf("%s: write the method alone, %s, or a call with every argument", expr, call.Fun)
-	}
-	sig, ok := lookup(call.Fun)
-	if !ok {
-		return h, fmt.Errorf("cannot find the parameters of %s in the package", call.Fun)
-	}
-	if len(call.Args) != len(sig.Params) {
-		return h, fmt.Errorf("%s takes %d arguments, not %d", call.Fun, len(sig.Params), len(call.Args))
-	}
-	for i, v := range call.Args {
-		h.args = append(h.args, Arg{Param: sig.Params[i], Value: v})
-	}
-	return h, nil
-}
-
-// isHandlerKey reports whether an attribute starts with phx- but not phx-value-.
+// isHandlerKey checks whether an attribute key begins with phx- and excludes phx-value-.
 func isHandlerKey(key parser.AttributeKey) bool {
 	k := key.String()
 	return strings.HasPrefix(k, "phx-") && !strings.HasPrefix(k, "phx-value-")
 }
 
-// Method returns the handler's method exactly as written, such as c.Inc.
-func (h Handler) Method() string {
-	return h.method
+// Expr returns the original text of the handler expression, such as c.Inc or c.Set(lv, 1).
+func (h Handler) Expr() string {
+	return h.attr.Expression.Value
 }
 
-// Args returns the call's arguments paired with their parameters.
-func (h Handler) Args() []Arg {
-	return h.args
-}
-
-// Set changes the handler's expression to expr.
-func (h Handler) Set(expr string) {
+// Update replaces the handler expression with expr.
+func (h Handler) Update(expr string) {
 	h.attr.Expression.Value = expr
 }
 
-// AddValues inserts the method's value attributes after the handler in its list, rejecting keys already in the list.
-func (h Handler) AddValues(attrs []*parser.ExpressionAttribute) error {
+// AddValues adds the method's value attributes just after the handler in its list, unless a key is already present.
+func (h Handler) AddValues(method string, attrs []*parser.ExpressionAttribute) error {
 	for _, v := range attrs {
 		if hasAttribute(*h.list, v.Key) {
-			return fmt.Errorf("%s: an argument to the event handler method %s produces a duplicate value attribute %s", h.attr.Expression.Value, h.method, v.Key.String())
+			return fmt.Errorf("%s: an argument to the event handler method %s produces a duplicate value attribute %s", h.attr.Expression.Value, method, v.Key.String())
 		}
 	}
 	at := slices.Index(*h.list, parser.Attribute(h.attr)) + 1
@@ -117,7 +62,7 @@ func (h Handler) AddValues(attrs []*parser.ExpressionAttribute) error {
 	return nil
 }
 
-// hasAttribute reports whether any attribute has the given key.
+// hasAttribute checks for an attribute with the given key.
 func hasAttribute(attrs []parser.Attribute, key parser.AttributeKey) bool {
 	for _, a := range attrs {
 		switch a := a.(type) {

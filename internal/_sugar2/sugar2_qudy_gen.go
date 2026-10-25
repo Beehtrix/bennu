@@ -15,7 +15,7 @@ import (
 	"github.com/bilus/bennu/internal/templsrc"
 )
 
-// generateEventHandler writes a livegen.On call for a method, such as livegen.On(lv, "Inc", c.Inc).
+// generateEventHandler writes a method handler as a livegen.On call, such as livegen.On(lv, "Inc", c.Inc).
 //
 //line sugar2_qudy.go:15
 func generateEventHandler(lv, method string) string {
@@ -29,7 +29,7 @@ func generateEventHandler(lv, method string) string {
 	})
 }
 
-// generateValueAttrName writes the name of an attribute that sends a parameter value, such as phx-value-n.
+// generateValueAttrName writes an attribute name for sending a parameter value, such as phx-value-n.
 func generateValueAttrName(name string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
 //line sugar2_qudy.go:24
@@ -40,7 +40,7 @@ func generateValueAttrName(name string) string {
 	})
 }
 
-// keyOf returns the method name used as the handler key, such as Inc for c.Inc.
+// keyOf extracts the method name for use as the handler key, such as Inc from c.Inc.
 func keyOf(method string) string {
 	sel, err := gosrc.ParseSelector(method)
 	if err != nil {
@@ -49,11 +49,11 @@ func keyOf(method string) string {
 	return sel.Sel
 }
 
-// generateCtxDeclaration writes the code that declares a context and records its target: _lv_1 := lv.WithField("Stats").Target(&b.Stats).
+// generateCtxDeclaration writes a context declaration that records its target, as in _lv_1 := lv.WithField("Stats").Target(&b.Stats).
 func generateCtxDeclaration(ctx scope.Symbol, own string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
 //line sugar2_qudy.go:40
-	chain := path.Chain(own, ctx.Path)
+	chain := path.Generate(own, ctx.Path)
 	return qudyCapture(func() {
 //line sugar2_qudy.go:42
 		qudyOut(`%v := %v.Target(%v)`, ctx.Name, chain, ctx.Target)
@@ -61,7 +61,7 @@ func generateCtxDeclaration(ctx scope.Symbol, own string) string {
 	})
 }
 
-// generateFormForField writes the livegen.For call of a form's field, with the form's sync: livegen.For(lv, &s.Profile, _form.Sync).
+// generateFormForField writes a livegen.For call for the form field and its sync, as in livegen.For(lv, &s.Profile, _form.Sync).
 func generateFormForField(lv, field string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
 //line sugar2_qudy.go:48

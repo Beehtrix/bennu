@@ -1,14 +1,14 @@
-// Package form finds the form elements of a template that name the object they edit, and rewrites them in place.
+// Package form finds and rewrites template form elements that name the object being edited.
 package form
 
 import parser "github.com/a-h/templ/parser/v2"
 
-// Form holds a form element's for attribute, the one that names the object the form edits.
+// Form holds the for attribute of a form element, which names the object being edited.
 type Form struct {
 	attr *parser.ExpressionAttribute
 }
 
-// Parse returns the element's form, false for an element other than a form with a for expression.
+// Parse returns a form for the element, or false unless it is a form with a for expression.
 func Parse(e *parser.Element) (Form, bool) {
 	if e.Name != "form" {
 		return Form{}, false
@@ -21,12 +21,12 @@ func Parse(e *parser.Element) (Form, bool) {
 	return Form{}, false
 }
 
-// Field returns the for expression as written, such as s.Profile.
+// Field returns the original text of the for expression, such as s.Profile.
 func (f Form) Field() string {
 	return f.attr.Expression.Value
 }
 
-// Update changes the for expression to expr.
+// Update replaces the for expression with expr.
 func (f Form) Update(expr string) {
 	f.attr.Expression.Value = expr
 }

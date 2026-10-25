@@ -11,7 +11,7 @@ import (
 
 //go:generate qudy -runtime -o sugar2_qudy_gen.go sugar2_qudy.go
 
-// generateEventHandler writes a livegen.On call for a method, such as livegen.On(lv, "Inc", c.Inc).
+// generateEventHandler writes a method handler as a livegen.On call, such as livegen.On(lv, "Inc", c.Inc).
 func generateEventHandler(lv, method string) string {
 	key := keyOf(method)
 	return qudyCapture(func() {
@@ -19,14 +19,14 @@ func generateEventHandler(lv, method string) string {
 	})
 }
 
-// generateValueAttrName writes the name of an attribute that sends a parameter value, such as phx-value-n.
+// generateValueAttrName writes an attribute name for sending a parameter value, such as phx-value-n.
 func generateValueAttrName(name string) string {
 	return qudyCapture(func() {
 		//`phx-value-~name\
 	})
 }
 
-// keyOf returns the method name used as the handler key, such as Inc for c.Inc.
+// keyOf extracts the method name for use as the handler key, such as Inc from c.Inc.
 func keyOf(method string) string {
 	sel, err := gosrc.ParseSelector(method)
 	if err != nil {
@@ -35,15 +35,15 @@ func keyOf(method string) string {
 	return sel.Sel
 }
 
-// generateCtxDeclaration writes the code that declares a context and records its target: _lv_1 := lv.WithField("Stats").Target(&b.Stats).
+// generateCtxDeclaration writes a context declaration that records its target, as in _lv_1 := lv.WithField("Stats").Target(&b.Stats).
 func generateCtxDeclaration(ctx scope.Symbol, own string) string {
-	chain := path.Chain(own, ctx.Path)
+	chain := path.Generate(own, ctx.Path)
 	return qudyCapture(func() {
 		//`~{ctx.Name} := ~{chain}.Target(~{ctx.Target})\
 	})
 }
 
-// generateFormForField writes the livegen.For call of a form's field, with the form's sync: livegen.For(lv, &s.Profile, _form.Sync).
+// generateFormForField writes a livegen.For call for the form field and its sync, as in livegen.For(lv, &s.Profile, _form.Sync).
 func generateFormForField(lv, field string) string {
 	return qudyCapture(func() {
 		//`~{templsrc.LivegenPkgName}.For(~lv, &~field, ~{formPkgName}.Sync)\

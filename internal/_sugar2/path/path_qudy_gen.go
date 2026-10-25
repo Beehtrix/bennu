@@ -7,10 +7,10 @@ package path
 
 import "fmt"
 
-// Chain writes a ctx followed by a With call for each step of the path: lv.WithField("Stats").
+// Generate writes ctx and appends a With call for each path step, as in lv.WithField("Stats").
 //
 //line path_qudy.go:8
-func Chain(ctx string, p Path) string {
+func Generate(ctx string, p Path) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
 //line path_qudy.go:9
 	return qudyCapture(func() {

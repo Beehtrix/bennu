@@ -4,7 +4,7 @@ package path
 
 //go:generate qudy -runtime -o path_qudy_gen.go path_qudy.go
 
-// Generate writes a ctx followed by a With call for each step of the path: lv.WithField("Stats").
+// Generate writes ctx and appends a With call for each path step, as in lv.WithField("Stats").
 func Generate(ctx string, p Path) string {
 	return qudyCapture(func() {
 		//`~ctx\

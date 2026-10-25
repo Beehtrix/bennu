@@ -1,4 +1,4 @@
-// Package scope holds a template's symbol tables: the names its code uses, with their types and paths.
+// Package scope stores template symbol tables, pairing the names in template code with types and paths.
 package scope
 
 import (
@@ -10,34 +10,34 @@ import (
 	"github.com/bilus/bennu/internal/templsrc"
 )
 
-// Kind distinguishes the kinds of names used in template code.
+// Kind identifies what sort of name appears in template code.
 type Kind int
 
 const (
-	Param Kind = iota // a template parameter besides ctx and state
-	State             // the second template parameter, which holds the state
-	Ctx               // a bennu.Ctx from the first template parameter or a context declared by the sugar
+	Param Kind = iota // a template parameter other than ctx or state
+	State             // the state held in the second template parameter
+	Ctx               // a bennu.Ctx supplied as the first template parameter or declared by the sugar
 )
 
-// Symbol holds a name and type from template code; for a ctx, it also holds the path used to build the id.
+// Symbol stores a template code name and its type, plus the path for building the id when the symbol is a ctx.
 type Symbol struct {
 	Name   string
 	Kind   Kind
 	Type   gosrc.TypeRef
-	Path   path.Path // the state access path for a ctx symbol; nil for the template's own ctx
-	Target string    // for a ctx the sugar declares: the expression Target records under the path's id
+	Path   path.Path // a ctx symbol's state access path, or nil for the template's own ctx
+	Target string    // the expression recorded by Target under the path's id, for a ctx declared by the sugar
 
-	Undeclared bool // the sugar created the symbol and has not written its declaration yet
+	Undeclared bool // a symbol created by the sugar whose declaration has yet to be written
 }
 
-// Scope holds the symbols declared by a template node and its enclosing scope.
+// Scope stores a template node's declared symbols and its enclosing scope.
 type Scope struct {
 	up       *Scope
-	symbols  []Symbol // ordered by declaration
-	contexts int      // the contexts declared so far, counted by the root scope
+	symbols  []Symbol // in declaration order
+	contexts int      // the root scope's count of contexts declared so far
 }
 
-// NewTemplate declares the parameters of a live template, with ctx first and state second.
+// NewTemplate declares a live template's parameters: ctx first, then state.
 func NewTemplate(params []gosrc.Param) *Scope {
 	s := &Scope{}
 	for i, p := range params {
@@ -53,7 +53,7 @@ func NewTemplate(params []gosrc.Param) *Scope {
 	return s
 }
 
-// Lookup finds a named symbol in this scope or an enclosing scope.
+// Lookup searches this scope and its enclosing scopes for a symbol with the given name.
 func (s *Scope) Lookup(name string) (Symbol, bool) {
 	for sc := s; sc != nil; sc = sc.up {
 		for _, sym := range sc.symbols {
@@ -65,7 +65,7 @@ func (s *Scope) Lookup(name string) (Symbol, bool) {
 	return Symbol{}, false
 }
 
-// Find returns the first symbol the predicate accepts, in this scope or an enclosing scope.
+// Find searches this scope and its enclosing scopes for the first symbol matching the predicate.
 func (s *Scope) Find(pred func(Symbol) bool) (Symbol, bool) {
 	for sc := s; sc != nil; sc = sc.up {
 		for _, sym := range sc.symbols {
@@ -77,25 +77,25 @@ func (s *Scope) Find(pred func(Symbol) bool) (Symbol, bool) {
 	return Symbol{}, false
 }
 
-// Context is the predicate for the ctx symbol that builds the path's id.
+// Context returns a predicate matching the ctx symbol used to build the path's id.
 func Context(p path.Path) func(Symbol) bool {
 	return func(sym Symbol) bool { return sym.Kind == Ctx && slices.Equal(sym.Path, p) }
 }
 
-// Walk calls fn for this scope and then for each enclosing scope, innermost first.
+// Walk calls fn on this scope, then on its enclosing scopes from innermost to outermost.
 func (s *Scope) Walk(fn func(sc *Scope)) {
 	for sc := s; sc != nil; sc = sc.up {
 		fn(sc)
 	}
 }
 
-// Symbols returns the scope's own symbols, in declaration order.
+// Symbols returns only this scope's symbols, ordered by declaration.
 func (s *Scope) Symbols() []Symbol {
 	return s.symbols
 }
 
-// Declare adds a symbol to the scope and returns it. A ctx without a name is the sugar's own:
-// it gets the template's next _lv name and needs a declaration.
+// Declare adds and returns a symbol in this scope. An unnamed ctx belongs to the sugar, so it
+// receives the template's next _lv name and is marked as needing a declaration.
 func (s *Scope) Declare(sym Symbol) Symbol {
 	if sym.Kind == Ctx && sym.Name == "" {
 		root := s.Root()
@@ -107,7 +107,7 @@ func (s *Scope) Declare(sym Symbol) Symbol {
 	return sym
 }
 
-// Root returns the template's scope, the outermost one.
+// Root returns the outermost scope, which belongs to the template.
 func (s *Scope) Root() *Scope {
 	for s.up != nil {
 		s = s.up

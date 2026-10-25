@@ -1,36 +1,36 @@
-// Package path holds state access paths, the routes from a template's state to the object an id names.
+// Package path represents state access paths from a template's state to the object named by an id.
 package path
 
 import "strings"
 
-// Path is a state access path: the steps from the state to an object, in order.
+// Path lists the steps of a state access path in order, from the state to an object.
 type Path []Step
 
-// Step is one step of a path, written as a With call.
+// Step represents a single path step as a With call.
 type Step struct {
 	kind stepKind
-	name string // the field's or method's name, or the key's variable
+	name string // the field or method name, or the variable holding the key
 }
 
-// stepKind tells the kinds of step apart.
+// stepKind identifies the kind of path step.
 type stepKind int
 
 const (
-	fieldStep  stepKind = iota // a field, written as WithField
-	methodStep                 // a method called without arguments, written as WithCall
-	keyStep                    // a row's key, written as WithKey
+	fieldStep  stepKind = iota // a field represented by WithField
+	methodStep                 // a method call with no arguments, represented by WithCall
+	keyStep                    // a row key represented by WithKey
 )
 
-// Field returns the step through a field.
+// Field creates a path step through a field.
 func Field(name string) Step { return Step{kind: fieldStep, name: name} }
 
-// Method returns the step through a method called without arguments.
+// Method creates a path step through a method call with no arguments.
 func Method(name string) Step { return Step{kind: methodStep, name: name} }
 
-// Key returns the step through a row's key, held by the variable.
+// Key creates a path step through the row key stored in the variable.
 func Key(variable string) Step { return Step{kind: keyStep, name: variable} }
 
-// Fields returns the path through the named fields, in order; none for no names.
+// Fields builds a path through the named fields in order, or no path if no names are given.
 func Fields(names ...string) Path {
 	var p Path
 	for _, name := range names {
@@ -39,7 +39,7 @@ func Fields(names ...string) Path {
 	return p
 }
 
-// String writes the path with each key left empty, the id's static form: Items[].Owner.
+// String writes the id's static path with empty keys, as in Items[].Owner.
 func (p Path) String() string {
 	var b strings.Builder
 	for i, s := range p {
