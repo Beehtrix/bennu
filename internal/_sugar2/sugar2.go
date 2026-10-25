@@ -38,7 +38,16 @@ func Sugar(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Struct
 			}
 			h.Update(generateEventHandler(receiverContext(h, call.method, pkg, lvParam), key, call.method))
 		}
-		// Rewrite forms after handlers, which need the original form for expression.
+		for _, in := range t.Inputs() {
+			text, ok, err := inputText(in, pkg, structs)
+			if err != nil {
+				return err
+			}
+			if ok {
+				in.Update(text)
+			}
+		}
+		// Rewrite forms after handlers and inputs, since both need the form's original for expression.
 		for _, f := range t.Forms() {
 			if err := checkFormForField(f, pkg, structs); err != nil {
 				return err

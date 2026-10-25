@@ -60,3 +60,14 @@ func generateFormForField(lv, field string) string {
 //line sugar2_qudy.go:39
 	})
 }
+
+// generateInputText writes a call to the form's Text method with the input name, such as s.Profile.Text("age").
+func generateInputText(field, name string) string {
+	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
+//line sugar2_qudy.go:44
+	return qudyCapture(func() {
+//line sugar2_qudy.go:45
+		qudyOut(`%v.Text(%q)`, field, fmt.Sprint(name))
+//line sugar2_qudy.go:46
+	})
+}

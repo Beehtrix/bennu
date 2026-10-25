@@ -1042,7 +1042,7 @@
     	<form for={ livegen.For(lv, &s.Profile, _form.Sync) }><input name="age" value={ s.Profile.Text("age") }/></form>
     }
   sugar2: |-
-
+    yes
   want2: |-
 
 - name: |-

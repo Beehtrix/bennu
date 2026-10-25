@@ -38,3 +38,10 @@ func generateFormForField(lv, field string) string {
 		//`~{templsrc.LivegenPkgName}.For(~lv, &~field, ~{formPkgName}.Sync)\
 	})
 }
+
+// generateInputText writes a call to the form's Text method with the input name, such as s.Profile.Text("age").
+func generateInputText(field, name string) string {
+	return qudyCapture(func() {
+		//`~{field}.Text(~"name)\
+	})
+}

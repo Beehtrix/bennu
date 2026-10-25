@@ -150,7 +150,7 @@
   expectedError: |-
     has no form tag
   sugar2: |-
-
+    yes
   expectedError2: |-
 
 - name: |-

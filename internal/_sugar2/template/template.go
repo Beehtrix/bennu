@@ -77,6 +77,35 @@ func (t Template) Forms() []Form {
 	return forms
 }
 
+// Input holds a template's text input inside a form, along with its scope and the form's original for expression.
+type Input struct {
+	form.Input
+	FormFor string
+	Scope   *scope.Scope
+}
+
+// Inputs returns value expressions for text inputs inside forms, keeping their order in the template.
+func (t Template) Inputs() []Input {
+	var inputs []Input
+	var forms []form.Form // forms enclosing the current element, with the innermost at the end
+	v := visitor.New()
+	walkElement := v.Element
+	v.Element = func(e *parser.Element) error {
+		if f, ok := form.Parse(e); ok {
+			forms = append(forms, f)
+			defer func() { forms = forms[:len(forms)-1] }()
+		}
+		if len(forms) > 0 {
+			for _, in := range form.ParseInputs(e) {
+				inputs = append(inputs, Input{Input: in, FormFor: forms[len(forms)-1].Field(), Scope: t.scope})
+			}
+		}
+		return walkElement(e)
+	}
+	_ = t.src.Node.Visit(v)
+	return inputs
+}
+
 // Handlers collects event handlers in template order.
 func (t Template) Handlers() []Handler {
 	var handlers []Handler
