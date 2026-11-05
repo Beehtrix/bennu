@@ -75,7 +75,7 @@
   want: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(&b.Left)</div> }
   sugar2: |-
-
+    yes
   want2: |-
 
 - name: |-
@@ -87,7 +87,7 @@
   want: |-
     templ child(lv bennu.Ctx) { <b>x</b> } templ p(lv bennu.Ctx) { <div>@child()</div> }
   sugar2: |-
-
+    yes
   want2: |-
 
 - name: |-
@@ -184,7 +184,7 @@
   want: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b)</div> }
   sugar2: |-
-
+    yes
   want2: |-
 
 - name: |-
@@ -293,7 +293,7 @@
   want: |-
     templ plain(n int) { <b>x</b> } templ p(lv bennu.Ctx) { <div>@plain(1)</div> }
   sugar2: |-
-
+    yes
   want2: |-
 
 - name: |-
