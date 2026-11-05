@@ -4,6 +4,7 @@ package component
 import (
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/bennu/internal/_sugar2/scope"
+	"github.com/bilus/bennu/internal/gosrc"
 )
 
 // Component holds a live component call and the scope around it.
@@ -12,11 +13,41 @@ type Component struct {
 	Scope *scope.Scope
 }
 
-// Parse is a placeholder: it returns false for every call.
+// Parse returns the call as a component when it has two or more arguments, the first lv or lv.WithID(x).
 func Parse(n *parser.TemplElementExpression, sc *scope.Scope) (Component, bool, error) {
-	return Component{}, false, nil
+	call, err := gosrc.ParseCall(n.Expression.Value)
+	if err != nil || len(call.Args) < 2 {
+		return Component{}, false, nil
+	}
+	lv, _ := sc.Find(scope.Context(nil))
+	if !liveCtx(call.Args[0], lv.Name) {
+		return Component{}, false, nil
+	}
+	return Component{node: n, Scope: sc}, true, nil
 }
 
-// Desugar is a placeholder: it leaves the call as written.
+// liveCtx reports whether an argument is lv, or lv.WithID with one argument.
+func liveCtx(arg, lv string) bool {
+	if arg == lv {
+		return true
+	}
+	call, err := gosrc.ParseCall(arg)
+	return err == nil && call.Fun == lv+".WithID" && len(call.Args) == 1
+}
+
+// Expr returns the call as written, such as child(lv, &b.Left).
+func (c Component) Expr() string {
+	return c.node.Expression.Value
+}
+
+// update replaces the call with expr.
+func (c Component) update(expr string) {
+	c.node.Expression.Value = expr
+}
+
+// Desugar is a placeholder: it rewrites the first argument to itself.
 func (c Component) Desugar() {
+	c.update(gosrc.EditCallArg(c.Expr(), 0, func(_ gosrc.Call, first string) string {
+		return first
+	}))
 }
