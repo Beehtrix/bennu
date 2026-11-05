@@ -3,14 +3,17 @@ package component
 
 import (
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/bennu/internal/_sugar2/gocode"
+	"github.com/bilus/bennu/internal/_sugar2/path"
 	"github.com/bilus/bennu/internal/_sugar2/scope"
 	"github.com/bilus/bennu/internal/gosrc"
 )
 
-// Component holds a live component call and the scope around it.
+// Component holds a live component call and its state argument's path.
 type Component struct {
 	node  *parser.TemplElementExpression
 	Scope *scope.Scope
+	Path  path.Path // the state argument's fields, none for the state itself
 }
 
 // Parse returns the call as a component when it has two or more arguments, the first lv or lv.WithID(x).
@@ -23,7 +26,11 @@ func Parse(n *parser.TemplElementExpression, sc *scope.Scope) (Component, bool, 
 	if !liveCtx(call.Args[0], lv.Name) {
 		return Component{}, false, nil
 	}
-	return Component{node: n, Scope: sc}, true, nil
+	c := Component{node: n, Scope: sc}
+	if root, fields, ok := gocode.FieldPath(call.Args[1], sc); ok && root.Kind == scope.State {
+		c.Path = fields
+	}
+	return c, true, nil
 }
 
 // liveCtx reports whether an argument is lv, or lv.WithID with one argument.
