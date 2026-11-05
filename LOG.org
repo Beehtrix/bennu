@@ -464,3 +464,8 @@
 - Gave the sketch a symbol table with the template's parameters, and the receivers on state fields.
 * 2026-10-25 -- 2026-10-31
 - Sugar refactoring
+* 2026-11-05
+- Decided to deliver the sketch's remaining sites in stages of commits under 100 lines, planned per requirement.
+- Added component calls to the sugar sketch: a call's lv gets its state argument's path, with a written id after it.
+- Rejected a component's state argument without a field path from the state.
+- Sketch coverage of 39 of 58 sugar rows and 19 of 31 rejections.
