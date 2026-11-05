@@ -7,6 +7,7 @@ import (
 	"github.com/bilus/bennu/internal/_sugar2/path"
 	"github.com/bilus/bennu/internal/_sugar2/scope"
 	"github.com/bilus/bennu/internal/gosrc"
+	"strings"
 )
 
 // Component holds a live component call and its state argument's path.
@@ -52,9 +53,10 @@ func (c Component) update(expr string) {
 	c.node.Expression.Value = expr
 }
 
-// Desugar is a placeholder: it rewrites the first argument to itself.
+// Desugar writes the state's path on lv, keeping a written WithID after it.
 func (c Component) Desugar() {
+	lv, _ := c.Scope.Find(scope.Context(nil))
 	c.update(gosrc.EditCallArg(c.Expr(), 0, func(_ gosrc.Call, first string) string {
-		return first
+		return path.Generate(lv.Name, c.Path) + strings.TrimPrefix(first, lv.Name)
 	}))
 }
