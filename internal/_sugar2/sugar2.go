@@ -35,6 +35,9 @@ func Sugar(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Struct
 		for _, f := range t.Forms() {
 			f.Desugar()
 		}
+		for _, c := range t.Components() {
+			c.Desugar()
+		}
 		if err := declareUndeclaredSymbols(t); err != nil {
 			errs = append(errs, err)
 		}

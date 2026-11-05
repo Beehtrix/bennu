@@ -6,6 +6,7 @@ import (
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
+	"github.com/bilus/bennu/internal/_sugar2/component"
 	"github.com/bilus/bennu/internal/_sugar2/form"
 	"github.com/bilus/bennu/internal/_sugar2/gocode"
 	"github.com/bilus/bennu/internal/_sugar2/handler"
@@ -16,12 +17,13 @@ import (
 // Template holds a live template, its parameter scope and the sites that passed validation.
 // It also holds any errors found while reading the template.
 type Template struct {
-	src      templsrc.Template
-	scope    *scope.Scope
-	forms    []form.Form
-	handlers []handler.Handler
-	inputs   []form.Input
-	errs     []error
+	src        templsrc.Template
+	scope      *scope.Scope
+	forms      []form.Form
+	handlers   []handler.Handler
+	inputs     []form.Input
+	components []component.Component
+	errs       []error
 }
 
 // Parse gathers the live templates in a file, validating each template's sites and recording its errors.
@@ -77,6 +79,16 @@ func (t *Template) collect(info gocode.TypeInfo) {
 		}
 		return walkElement(e)
 	}
+	walkCall := v.TemplElementExpression
+	v.TemplElementExpression = func(n *parser.TemplElementExpression) error {
+		c, ok, err := component.Parse(n, cur)
+		if err != nil {
+			t.errs = append(t.errs, err)
+		} else if ok {
+			t.components = append(t.components, c)
+		}
+		return walkCall(n)
+	}
 	_ = t.src.Node.Visit(v)
 }
 
@@ -88,6 +100,9 @@ func (t *Template) Handlers() []handler.Handler { return t.handlers }
 
 // Inputs returns text inputs inside forms with tagged fields as their values, preserving their order in the template.
 func (t *Template) Inputs() []form.Input { return t.inputs }
+
+// Components returns the live component calls, in template order.
+func (t *Template) Components() []component.Component { return t.components }
 
 // Errors returns errors encountered while reading the template, ordered by where their sites appear.
 func (t *Template) Errors() []error { return t.errs }
