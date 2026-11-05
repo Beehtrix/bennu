@@ -105,7 +105,7 @@
     	<div>@child(lv.WithField("Left"), &b.Left)</div>
     }
   sugar2: |-
-
+    yes
   want2: |-
 
 - name: |-
@@ -123,7 +123,7 @@
     	<div>@child(lv.WithField("Left").WithField("Inner"), &b.Left.Inner)</div>
     }
   sugar2: |-
-
+    yes
   want2: |-
 
 - name: |-
@@ -141,7 +141,7 @@
     	<div>@child(lv.WithField("Base").WithField("Inner"), &b.Base.Inner)</div>
     }
   sugar2: |-
-
+    yes
   want2: |-
 
 - name: |-
@@ -153,7 +153,7 @@
   want: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left"), &(b.Left))</div> }
   sugar2: |-
-
+    yes
   want2: |-
 
 - name: |-
@@ -172,7 +172,7 @@
     	<div>@child(lv.WithField("Right").WithField("Inner"), &b.Right.Inner)</div>
     }
   sugar2: |-
-
+    yes
   want2: |-
 
 - name: |-
@@ -196,7 +196,7 @@
   want: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Items"), b.Items[1:])</div> }
   sugar2: |-
-
+    yes
   want2: |-
 
 - name: |-
@@ -208,7 +208,7 @@
   want: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left"), &b.Left)</div><div>@child(lv.WithField("Left"), &b.Left)</div> }
   sugar2: |-
-
+    yes
   want2: |-
 
 - name: |-
@@ -226,7 +226,7 @@
     	<div>@child(lv.WithField("Left").WithID("Left"), &b.Left)</div>
     }
   sugar2: |-
-
+    yes
   want2: |-
 
 - name: |-
@@ -238,7 +238,7 @@
   want: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left").WithID(""), &b.Left)</div> }
   sugar2: |-
-
+    yes
   want2: |-
 
 - name: |-
@@ -250,7 +250,7 @@
   want: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Left").WithID(b.Key), &b.Left)</div> }
   sugar2: |-
-
+    yes
   want2: |-
 
 - name: |-
@@ -269,7 +269,7 @@
     	<div>@child(lv.WithField("Left"), &b.Left)</div>
     }
   sugar2: |-
-
+    yes
   want2: |-
 
 - name: |-
@@ -281,7 +281,7 @@
   want: |-
     templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithField("Right").WithID("Left.Inner"), &b.Right)</div><div>@child(lv.WithField("Left").WithField("Inner"), &b.Left.Inner)</div> }
   sugar2: |-
-
+    yes
   want2: |-
 
 - name: |-
@@ -305,7 +305,7 @@
   want: |-
     templ p(lv bennu.Ctx, b *B) { <div>@other(lv.WithField("Left"), &b.Left)</div> }
   sugar2: |-
-
+    yes
   want2: |-
 
 - name: |-
