@@ -198,7 +198,7 @@
   expectedError: |-
     b.Cell() is not a field path from b
   sugar2: |-
-
+    yes
   expectedError2: |-
 
 - name: |-
@@ -210,7 +210,7 @@
   expectedError: |-
     &b.Box().Inner is not a field path from b
   sugar2: |-
-
+    yes
   expectedError2: |-
 
 - name: |-
@@ -222,7 +222,7 @@
   expectedError: |-
     &b.Items[0] is not a field path from b
   sugar2: |-
-
+    yes
   expectedError2: |-
 
 - name: |-
@@ -234,7 +234,7 @@
   expectedError: |-
     b.M["k"] is not a field path from b
   sugar2: |-
-
+    yes
   expectedError2: |-
 
 - name: |-
@@ -246,7 +246,7 @@
   expectedError: |-
     pick(b) is not a field path from b
   sugar2: |-
-
+    yes
   expectedError2: |-
 
 - name: |-
@@ -258,7 +258,7 @@
   expectedError: |-
     &C{} is not a field path from b
   sugar2: |-
-
+    yes
   expectedError2: |-
 
 - name: |-
@@ -270,7 +270,7 @@
   expectedError: |-
     extra is not a field path from b
   sugar2: |-
-
+    yes
   expectedError2: |-
 
 - name: |-
@@ -282,7 +282,7 @@
   expectedError: |-
     l is not a field path from b
   sugar2: |-
-
+    yes
   expectedError2: |-
 
 - name: |-
@@ -435,6 +435,6 @@
   expectedError: |-
     pick(b) is not a field path from b
   sugar2: |-
-
+    yes
   expectedError2: |-
 

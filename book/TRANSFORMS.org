@@ -2412,14 +2412,14 @@ error message.
 | a hand-written bennu.For names the field to write | ~type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Profile) } phx-submit={ s.Save }><input name="age"/></form> }~ | reference an object with embedded form.Form, for={ s.Profile } | yes | reference a field whose type is a struct with embedded form.Form |
 | a hand-written bennu.On names the attribute to write |  | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) }>x</b> }~ | On belongs to generated code, so write phx-click={ c.Inc } | yes | bennu is not a parameter of the template |
 | a hand-written livegen.On names the attribute to write |  | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Inc) }>x</b> }~ | On belongs to generated code, so write phx-click={ c.Inc } | yes | livegen is not a parameter of the template |
-| a method's result as a component's state |  | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~ | b.Cell() is not a field path from b |  |  |
-| a field of a method's result as a component's state |  | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Box().Inner)</div> }~ | &b.Box().Inner is not a field path from b |  |  |
-| a slice element as a component's state |  | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Items[0])</div> }~ | &b.Items[0] is not a field path from b |  |  |
-| a map element as a component's state |  | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.M["k"])</div> }~ | b.M["k"] is not a field path from b |  |  |
-| a function's result as a component's state |  | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv, pick(b))</div> }~ | pick(b) is not a field path from b |  |  |
-| a composite literal as a component's state |  | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &C{})</div> }~ | &C{} is not a field path from b |  |  |
-| another parameter as a component's state |  | ~templ p(lv bennu.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }~ | extra is not a field path from b |  |  |
-| a code block's variable as a component's state |  | ~templ p(lv bennu.Ctx, b *B) { {{ l := &b.Left }} <div>@child(lv, l)</div> }~ | l is not a field path from b |  |  |
+| a method's result as a component's state |  | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~ | b.Cell() is not a field path from b | yes |  |
+| a field of a method's result as a component's state |  | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Box().Inner)</div> }~ | &b.Box().Inner is not a field path from b | yes |  |
+| a slice element as a component's state |  | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Items[0])</div> }~ | &b.Items[0] is not a field path from b | yes |  |
+| a map element as a component's state |  | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv, b.M["k"])</div> }~ | b.M["k"] is not a field path from b | yes |  |
+| a function's result as a component's state |  | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv, pick(b))</div> }~ | pick(b) is not a field path from b | yes |  |
+| a composite literal as a component's state |  | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &C{})</div> }~ | &C{} is not a field path from b | yes |  |
+| another parameter as a component's state |  | ~templ p(lv bennu.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }~ | extra is not a field path from b | yes |  |
+| a code block's variable as a component's state |  | ~templ p(lv bennu.Ctx, b *B) { {{ l := &b.Left }} <div>@child(lv, l)</div> }~ | l is not a field path from b | yes |  |
 | a code block's variable as a row component's state |  | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ c := it }}\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li>@child(lv, c)</li>\n\t}\n}~ | c is not a field path from b or from a loop's element |  |  |
 | a method's result on a row's element |  | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li>@child(lv, it.Cell())</li>\n\t}\n}~ | it.Cell() is not a field path from b or from a loop's element |  |  |
 | a position in a row's element |  | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li>@child(lv, &it.Tags[0])</li>\n\t}\n}~ | &it.Tags[0] is not a field path from b or from a loop's element |  |  |
@@ -2428,7 +2428,7 @@ error message.
 | a component in the rows of a function's result |  | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range pick(b) {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li>@child(lv, it)</li>\n\t}\n}~ | pick(b) is not a field path from b |  |  |
 | two loops over one collection with two keys |  | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k1 := it.ID }}\n\t\t<li>@cell(lv, it)</li>\n\t}\n\tfor _, it := range b.Items {\n\t\t{{ /* key */ k2 := it.Name }}\n\t\t<li>@cell(lv, it)</li>\n\t}\n}~ | the key it.Name differs from it.ID |  |  |
 | an index key over a sliced range |  | ~templ p(lv bennu.Ctx, b *B) {\n\tfor i, it := range b.Items[1:] {\n\t\t{{ /* key */ k1 := i }}\n\t\t<li>@cell(lv, it)</li>\n\t}\n}~ | counts positions in b.Items[1:] |  |  |
-| a written id on a state without a path |  | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("x"), pick(b))</div> }~ | pick(b) is not a field path from b |  |  |
+| a written id on a state without a path |  | ~templ p(lv bennu.Ctx, b *B) { <div>@child(lv.WithID("x"), pick(b))</div> }~ | pick(b) is not a field path from b | yes |  |
 
 #+name: TestSugarRejects
 #+begin_src go :tangle internal/transform/sugar_test.go :exports none
