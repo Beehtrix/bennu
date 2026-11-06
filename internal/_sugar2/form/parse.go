@@ -25,10 +25,10 @@ func Parse(e *parser.Element, sc *scope.Scope, info gocode.TypeInfo) (Form, bool
 	if !ok {
 		return Form{}, false, nil
 	}
-	if _, ok := formStruct(f.Field(), sc, info); !ok {
-		return Form{}, false, fmt.Errorf("for={ %s }: reference a field whose type is a struct with embedded form.Form", f.Field())
+	if _, ok := formStruct(f.ForField(), sc, info); !ok {
+		return Form{}, false, fmt.Errorf("for={ %s }: reference a field whose type is a struct with embedded form.Form", f.ForField())
 	}
-	f.Scope = scope.NewForm(sc, f.Field())
+	f.Scope = scope.NewForm(sc, f.ForField())
 	return f, true, nil
 }
 

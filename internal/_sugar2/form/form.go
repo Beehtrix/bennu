@@ -27,8 +27,8 @@ func find(e *parser.Element) (Form, bool) {
 	return Form{}, false
 }
 
-// Field returns the original text of the for expression, such as s.Profile.
-func (f Form) Field() string {
+// ForField returns the original text of the for expression, such as s.Profile.
+func (f Form) ForField() string {
 	return f.attr.Expression.Value
 }
 

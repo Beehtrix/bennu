@@ -24,6 +24,7 @@ type Template struct {
 	inputs     []form.Input
 	components []component.Component
 	errs       []error
+	info       gocode.TypeInfo
 }
 
 // Parse gathers the live templates in a file, validating each template's sites and recording its errors.
@@ -45,7 +46,7 @@ func Parse(tf *parser.TemplateFile, info gocode.TypeInfo) ([]*Template, error) {
 		if _, ok := src.Lv(); !ok {
 			continue
 		}
-		t := &Template{src: src, scope: scope.NewTemplate(src.Params)}
+		t := &Template{src: src, scope: scope.NewTemplate(src.Params), info: info}
 		t.collect(info)
 		templates = append(templates, t)
 	}
@@ -58,25 +59,20 @@ func (t *Template) collect(info gocode.TypeInfo) {
 	v := visitor.New()
 	walkElement := v.Element
 	v.Element = func(e *parser.Element) error {
-		own := "" // this element's for expression, if the element is a valid form
 		f, ok, err := form.Parse(e, cur, info)
 		if err != nil {
 			t.errs = append(t.errs, err)
 		} else if ok {
-			own = f.Field()
 			t.forms = append(t.forms, f)
+			cur = f.Scope // the form's own handlers and its children resolve in its scope
+			defer func() { cur = cur.Up() }()
 		}
-		handlers, errs := handler.Parse(e, cur, info, own)
+		handlers, errs := handler.Parse(e, cur, info)
 		t.handlers = append(t.handlers, handlers...)
 		t.errs = append(t.errs, errs...)
 		inputs, errs := form.ParseInputs(e, cur, info)
 		t.inputs = append(t.inputs, inputs...)
 		t.errs = append(t.errs, errs...)
-		if own != "" {
-			outer := cur
-			cur = f.Scope
-			defer func() { cur = outer }()
-		}
 		return walkElement(e)
 	}
 	walkCall := v.TemplElementExpression

@@ -132,3 +132,11 @@ func (s *Scope) Root() *Scope {
 	}
 	return s
 }
+
+// Up returns outer scope.
+func (s *Scope) Up() *Scope {
+	if s.up == nil {
+		return s
+	}
+	return s.up
+}

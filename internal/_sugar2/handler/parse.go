@@ -11,13 +11,13 @@ import (
 	"github.com/bilus/bennu/livegen"
 )
 
-// Parse returns the successfully parsed handlers of an element, with an error for each failed handler.
-// formFor is the for expression from the element's own form, unchanged, or an empty string.
-func Parse(e *parser.Element, sc *scope.Scope, info gocode.TypeInfo, formFor string) ([]Handler, []error) {
+// Parse returns an element's successfully parsed handlers and an error for each handler that failed.
+// For a form element, pass its form scope as sc: the form's own handlers use it to find their field.
+func Parse(e *parser.Element, sc *scope.Scope, info gocode.TypeInfo) ([]Handler, []error) {
 	var handlers []Handler
 	var errs []error
 	for _, h := range find(e.Name, &e.Attributes) {
-		site, err := h.parse(sc, info, formFor)
+		site, err := h.parse(sc, info)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -27,13 +27,14 @@ func Parse(e *parser.Element, sc *scope.Scope, info gocode.TypeInfo, formFor str
 	return handlers, errs
 }
 
-// parse sets the handler's scope, parsed call and key. formFor contains the handler's own form's
-// for expression exactly as written, or an empty string.
-func (h Handler) parse(sc *scope.Scope, info gocode.TypeInfo, formFor string) (Handler, error) {
+// parse sets the handler's scope, parsed call and key. The key's form field uses the innermost
+// enclosing form's for expression exactly as written, or an empty string if there is none.
+func (h Handler) parse(sc *scope.Scope, info gocode.TypeInfo) (Handler, error) {
 	call, err := info.ParseCall(h.Expr(), sc)
 	if err != nil {
 		return Handler{}, err
 	}
+	formFor, _ := sc.Form()
 	key, err := handlerKey(h.element, h.Event(), call.Method, formFor)
 	if err != nil {
 		return Handler{}, err

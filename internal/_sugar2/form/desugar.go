@@ -9,7 +9,7 @@ const formPkgName = "_form"
 // for example, livegen.For(lv, &s.Profile, _form.Sync).
 func (f Form) Desugar() {
 	lv, _ := f.Scope.Find(scope.Context(nil))
-	f.update(generateFormForField(lv.Name, f.Field()))
+	f.update(generateFormForField(lv.Name, f.ForField()))
 }
 
 // Desugar replaces the value with a call to the form's Text method, passing the input name, for example s.Profile.Text("age").
