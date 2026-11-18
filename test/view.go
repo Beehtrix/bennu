@@ -18,9 +18,10 @@ import (
 
 // View is a joined page: its state, a connected lv and the last render.
 type View struct {
-	lv   bennu.Ctx
-	page func(lv bennu.Ctx) (*livegen.Tree, error)
-	last *livegen.Tree
+	lv    bennu.Ctx
+	page  func(lv bennu.Ctx) (*livegen.Tree, error)
+	state any // the page's state, for an event sent by its name
+	last  *livegen.Tree
 }
 
 // NewView joins page for state, encoding a full render as a join's reply.
@@ -34,6 +35,7 @@ func NewView[T any](tb testing.TB, lv bennu.Ctx, page func(lv bennu.Ctx, state *
 		tb.Fatal("test: NewView has no page")
 	}
 	v := newView(livectx.Connect(lv), func(lv bennu.Ctx) (*livegen.Tree, error) { return page(lv, state) })
+	v.state = state
 	v.Join(tb)
 	return v
 }
@@ -45,16 +47,24 @@ func newView(lv bennu.Ctx, page func(lv bennu.Ctx) (*livegen.Tree, error)) *View
 
 // Join renders the state in full, encodes it as a join's reply, and keeps the tree.
 func (v *View) Join(tb testing.TB) {
+	if err := v.join(); err != nil {
+		tb.Helper()
+		tb.Fatal(err)
+	}
+}
+
+// join renders the state in full, encodes it as a join's reply, and keeps the tree.
+func (v *View) join() error {
 	t, err := v.render()
 	if err == nil {
 		_, err = wire.Rendered(t)
 	}
 	livectx.ResetWarnings(v.lv)
 	if err != nil {
-		tb.Helper()
-		tb.Fatal(err)
+		return err
 	}
 	v.last = t
+	return nil
 }
 
 // Event runs handler, renders, encodes the change, and reports whether the tree differs from the last.
@@ -64,6 +74,16 @@ func (v *View) Event(tb testing.TB, handler func(lv bennu.Ctx)) bool {
 		tb.Fatal("test: Event has no handler")
 	}
 	handler(v.lv)
+	changed, err := v.rerender()
+	if err != nil {
+		tb.Helper()
+		tb.Fatal(err)
+	}
+	return changed
+}
+
+// rerender renders after an event, encodes the change, keeps the tree, and reports whether it differs from the last.
+func (v *View) rerender() (bool, error) {
 	t, err := v.render()
 	changed := false
 	if err == nil {
@@ -73,11 +93,10 @@ func (v *View) Event(tb testing.TB, handler func(lv bennu.Ctx)) bool {
 	}
 	livectx.ResetWarnings(v.lv)
 	if err != nil {
-		tb.Helper()
-		tb.Fatal(err)
+		return false, err
 	}
 	v.last = t
-	return changed
+	return changed, nil
 }
 
 // render renders the page over a fresh templ context, after clearing recorded components.

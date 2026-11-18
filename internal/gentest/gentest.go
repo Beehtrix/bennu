@@ -1,0 +1,222 @@
+// Package gentest tests a generator by its behavior. A case holds a
+// template in the syntax of a templ file and its state. The package
+// generates the case's module, and either compares the generator's error or
+// builds the module and runs steps on the page: it reads an element's HTML
+// and sends an element's click event through the runtime. It reads no
+// generated Go text, so one table of cases serves any generator.
+package gentest
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/bilus/bennu/test"
+)
+
+// Generator generates the files of the templ files under a path, as the
+// bennu command does.
+type Generator func(path string) error
+
+// Case is one behavior of a generator.
+//
+//	gentest.Case{
+//		Name:  "a method value increments the count",
+//		State: `type Counter struct{ Count int } ...`,
+//		Templ: `templ page(lv bennu.Ctx, c *Counter) { ... }`,
+//		New:   "&Counter{}",
+//		Steps: []gentest.Step{gentest.Want("#n", "0"), gentest.Click("#inc"), gentest.Want("#n", "1")},
+//	}
+type Case struct {
+	Name string
+	// State is the text of state.go after its package clause.
+	State string
+	// Templ is the text of page.templ after its package clause.
+	Templ string
+	// Files are more files of the module, by path, each with its whole text.
+	Files map[string]string
+	// Page names the live template of the steps. Empty means "page".
+	Page string
+	// New is the Go expression of the page's state, a pointer.
+	New string
+	// Steps run in order on the joined page.
+	Steps []Step
+	// Error is the generator's whole error, with each path relative to the
+	// module. A case with an Error runs no step.
+	Error string
+}
+
+// Step is one step of a case: a click, or a check of an element's inner HTML.
+type Step struct {
+	step test.Step
+	want string
+}
+
+// Want checks the inner HTML of the element with the selector.
+func Want(selector, innerHTML string) Step {
+	return Step{step: test.Step{Op: "want", Sel: selector}, want: innerHTML}
+}
+
+// Click sends the click event of the element with the selector.
+func Click(selector string) Step {
+	return Step{step: test.Step{Op: "click", Sel: selector}}
+}
+
+// Run runs each case as a subtest against the generator.
+func Run(t *testing.T, generate Generator, cases []Case) {
+	t.Helper()
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go command on the path")
+	}
+	for _, c := range cases {
+		t.Run(c.Name, func(t *testing.T) { run(t, generate, c) })
+	}
+}
+
+func run(t *testing.T, generate Generator, c Case) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"go.mod":     goMod(t),
+		"state.go":   "package main\n\n" + c.State + "\n",
+		"page.templ": "package main\n\n" + c.Templ + "\n",
+	}
+	for name, text := range c.Files {
+		files[name] = text
+	}
+	if c.Error == "" {
+		files["main.go"] = driver(c)
+	}
+	for name, text := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err = generate(dir)
+	if c.Error != "" {
+		got := "no error"
+		if err != nil {
+			got = strings.ReplaceAll(err.Error(), dir+string(filepath.Separator), "")
+		}
+		if got != c.Error {
+			t.Errorf("the generator reports\n%s\nwant\n%s", got, c.Error)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatalf("the generator reports\n%v", err)
+	}
+	goCommand(t, dir, nil, "mod", "tidy")
+	steps := make([]test.Step, len(c.Steps))
+	for i, s := range c.Steps {
+		steps[i] = s.step
+	}
+	encoded, err := json.Marshal(steps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := goCommand(t, dir, []string{"GENTEST_STEPS=" + string(encoded)}, "run", ".")
+	var results []test.Result
+	if err := json.Unmarshal(out, &results); err != nil || len(results) != len(steps) {
+		t.Fatalf("the driver printed\n%s", out)
+	}
+	for i, r := range results {
+		s := c.Steps[i]
+		switch {
+		case r.Err != "":
+			t.Fatalf("step %d, %s %s: %s", i+1, s.step.Op, s.step.Sel, r.Err)
+		case s.step.Op == "want" && r.Got != s.want:
+			t.Errorf("step %d: the element %s holds %q, want %q", i+1, s.step.Sel, r.Got, s.want)
+		}
+	}
+}
+
+// driver returns the main file of a case's module: it runs the steps of the
+// environment variable GENTEST_STEPS on the case's page and prints the
+// results as JSON.
+func driver(c Case) string {
+	page := c.Page
+	if page == "" {
+		page = "page"
+	}
+	return fmt.Sprintf(`package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"os"
+
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/test"
+)
+
+func main() {
+	var steps []test.Step
+	if err := json.Unmarshal([]byte(os.Getenv("GENTEST_STEPS")), &steps); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	lv := bennu.NewCtx(context.Background(), "/", &url.URL{Path: "/"}, nil, false)
+	if err := json.NewEncoder(os.Stdout).Encode(test.RunSteps(lv, %sTree, %s, steps)); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+`, page, c.New)
+}
+
+// root returns the directory of the bennu module, two levels above this file.
+func root(t *testing.T) string {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("gentest: no path of its own source file")
+	}
+	return filepath.Dir(filepath.Dir(filepath.Dir(file)))
+}
+
+var goLine = regexp.MustCompile(`(?m)^go \S+$`)
+
+// goMod returns the go.mod of a case's module: bennu's own go line, and
+// bennu replaced by this checkout.
+func goMod(t *testing.T) string {
+	r := root(t)
+	mod, err := os.ReadFile(filepath.Join(r, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := goLine.Find(mod)
+	if line == nil {
+		t.Fatal("gentest: bennu's go.mod has no go line")
+	}
+	return fmt.Sprintf("module gentest.case\n\n%s\n\nrequire github.com/bilus/bennu v0.0.0\n\nreplace github.com/bilus/bennu => %s\n", line, r)
+}
+
+// goCommand runs the go command in the directory and returns its standard
+// output, or fails the test with both outputs.
+func goCommand(t *testing.T, dir string, env []string, args ...string) []byte {
+	t.Helper()
+	cmd := exec.Command("go", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("go %s: %v\n%s%s", strings.Join(args, " "), err, stdout.Bytes(), stderr.Bytes())
+	}
+	return stdout.Bytes()
+}
