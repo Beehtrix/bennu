@@ -1,0 +1,53 @@
+# A compile error inside the user's own Go code of a template stands at its
+# place in the templ file, not in a generated file.
+
+- name: an undefined field in a text expression
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p>{ c.Missing }</p>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() {}
+  build_error: "page.templ:6:10: c.Missing undefined"
+
+- name: an undefined field on a later line
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p>{ c.Count }</p>
+      <div>
+        <span>{ c.Missing }</span>
+      </div>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() {}
+  build_error: "page.templ:8:15: c.Missing undefined"
+
+- name: the second of two expressions on one line
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p>{ c.Count }{ c.Missing }</p>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() {}
+  build_error: "page.templ:6:21: c.Missing undefined"

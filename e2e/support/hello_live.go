@@ -8,5 +8,8 @@ import (
 )
 
 func helloPageTree(lv bennu.Ctx) (*livegen.Tree, error) {
-	return livegen.New([]string{"<h1>Hello, world!</h1>"}), nil
+	t := livegen.New(helloPageStatics)
+	return t, nil
 }
+
+var helloPageStatics = []string{"<h1>Hello, world!</h1>"}

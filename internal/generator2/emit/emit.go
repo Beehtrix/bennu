@@ -16,6 +16,7 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 
 	"github.com/bilus/bennu/internal/generator2/info"
+	"github.com/bilus/bennu/internal/gosrc"
 )
 
 // Output is one generated file.
@@ -35,7 +36,7 @@ func Emit(p *info.Package, f info.File) ([]Output, error) {
 		return nil, fmt.Errorf("%s: %w", f.Path(), err)
 	}
 	outs := []Output{{path: base + "_templ.go", text: templGo}}
-	component, err := componentCode(p, f)
+	component, err := componentCode(p, f, base+"_live.go")
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", f.Path(), err)
 	}
@@ -70,7 +71,7 @@ func templCode(f info.File) ([]byte, error) {
 
 // componentCode returns the Go source with a tree function for each live
 // template of a templ file, or nil for a file without one.
-func componentCode(p *info.Package, f info.File) ([]byte, error) {
+func componentCode(p *info.Package, f info.File, path string) ([]byte, error) {
 	w := &codeEmitter{}
 	live := false
 	var handlers []info.Handler
@@ -91,7 +92,11 @@ func componentCode(p *info.Package, f info.File) ([]byte, error) {
 		if len(statics) != len(slots)+1 {
 			return nil, fmt.Errorf("internal error: the template %s has %d static parts for %d slots", t.Signature().Name(), len(statics), len(slots))
 		}
-		w.emitTreeFunc(t, statics, slots)
+		code, err := slotCode(slots, f.Path())
+		if err != nil {
+			return nil, err
+		}
+		w.emitTreeFunc(t, statics, code)
 		handlers = append(handlers, p.Handlers(node)...)
 		live = true
 	}
@@ -101,7 +106,11 @@ func componentCode(p *info.Package, f info.File) ([]byte, error) {
 	for _, table := range dispatchTables(handlers) {
 		w.emitDispatchTable(table)
 	}
-	return format.Source(w.source(f.Tree().Package.Expression.Value))
+	formatted, err := format.Source(w.source(f.Tree().Package.Expression.Value))
+	if err != nil {
+		return nil, err
+	}
+	return gosrc.PlaceDirectives(formatted, path), nil
 }
 
 // useImport records imports that the emitted code names.

@@ -7,27 +7,17 @@ import (
 	"github.com/bilus/bennu/livegen"
 )
 
-// bennu_counter is in counter_templ.go as bennu wrote it. A stock templ generate
-// drops it, so run bennu instead.
-var _ = bennu_counter
-
 func counterPageTree(lv bennu.Ctx, c *counter) (*livegen.Tree, error) {
-	lv.Target(c)
-	t_qd1 := livegen.New(counterPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line counter.templ:11:25*/c.Count/*line counter_live.go:17:93*/))
-	t_qd1.Set(1, livegen.Text(livegen.On(lv, "Dec", livegen.Method[func(bennu.Ctx)](/*line counter.templ:12:23*/c.Dec/*line counter_live.go:18:146*/))))
-	t_qd1.Set(2, livegen.Text(livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](/*line counter.templ:13:23*/c.Inc/*line counter_live.go:19:146*/))))
-	return t_qd1, nil
+	t := livegen.New(counterPageStatics)
+	t.Set(0, livegen.Text(/*line counter.templ:11:25*/c.Count/*line counter_live.go:12:89*/))
+	t.Set(1, livegen.Text(livegen.On(lv, "Dec", c.Dec)))
+	t.Set(2, livegen.Text(livegen.On(lv, "Inc", c.Inc)))
+	return t, nil
 }
 
-// counterPageTreeStatics holds the statics of the trees that counterPageTree builds. Every render
-// shares them, and none changes them.
-var counterPageTreeStatics = [][]string{
-	{"<div id=\"counter\"><span class=\"count\">", "</span> <button phx-click=\"", "\">-</button> <button phx-click=\"", "\">+</button></div>"},
-}
+var counterPageStatics = []string{"<div id=\"counter\"><span class=\"count\">", "</span> <button phx-click=\"", "\">-</button> <button phx-click=\"", "\">+</button></div>"}
 
-// DispatchTable maps event names of counterPage to the functions that
-// bind their values and call their methods.
+// DispatchTable maps the events of *counter to the calls of its methods.
 func (c *counter) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
 		"Dec": func(lv bennu.Ctx, _ livegen.Event) error {
