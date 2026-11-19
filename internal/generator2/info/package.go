@@ -35,5 +35,5 @@ func (p *Package) Template(n *parser.HTMLTemplate) (Template, bool) {
 	if !ok {
 		return Template{}, false
 	}
-	return newTemplate(n, sig), true
+	return newTemplate(n, sig, p.index.Imports(n)), true
 }

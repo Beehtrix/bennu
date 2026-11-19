@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/types"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -19,11 +20,15 @@ import (
 // Index answers questions about checked templ files.
 type Index struct {
 	signatures map[*parser.HTMLTemplate]*types.Signature
+	imports    map[*parser.HTMLTemplate][]Import
 	errors     []Error
 }
 
 func newIndex() *Index {
-	return &Index{signatures: map[*parser.HTMLTemplate]*types.Signature{}}
+	return &Index{
+		signatures: map[*parser.HTMLTemplate]*types.Signature{},
+		imports:    map[*parser.HTMLTemplate][]Import{},
+	}
 }
 
 // Signature returns a template's checked signature. It reports false for
@@ -31,6 +36,12 @@ func newIndex() *Index {
 func (x *Index) Signature(t *parser.HTMLTemplate) (*types.Signature, bool) {
 	sig, ok := x.signatures[t]
 	return sig, ok
+}
+
+// Imports returns the imports that a template's signature names, sorted
+// by path, then name.
+func (x *Index) Imports(t *parser.HTMLTemplate) []Import {
+	return slices.Clone(x.imports[t])
 }
 
 // Errors returns the compile errors inside the templ files, sorted by
@@ -43,6 +54,13 @@ func (x *Index) Errors() []Error {
 type Source struct {
 	Path string
 	Tree *parser.TemplateFile
+}
+
+// Import is one import of a templ file as its code names it. Name is
+// empty for the package's own name, an alias, or "." for a dot import.
+type Import struct {
+	Name string
+	Path string
 }
 
 // Error is a compile error at a line of a templ file.
@@ -149,8 +167,8 @@ func collectTemplates(sources []Source) map[location]*parser.HTMLTemplate {
 	return templates
 }
 
-// addSignatures records the signature of each function of the package that
-// starts at a template's location. A template with a receiver starts at the
+// addSignatures records the signature, with the imports it names, of each
+// function of the package that starts at a template's location. A template with a receiver starts at the
 // receiver, any other at its name.
 func (x *Index) addSignatures(pkg *packages.Package, templates map[location]*parser.HTMLTemplate) {
 	for _, file := range pkg.Syntax {
@@ -170,9 +188,53 @@ func (x *Index) addSignatures(pkg *packages.Package, templates map[location]*par
 			}
 			if obj, ok := pkg.TypesInfo.Defs[fn.Name].(*types.Func); ok {
 				x.signatures[t] = obj.Signature()
+				x.imports[t] = signatureImports(pkg, fn)
 			}
 		}
 	}
+}
+
+// signatureImports returns the imports named by a function's receiver,
+// type parameters, parameters and results, sorted by path, then name.
+//
+//	func page(lv bennu.Ctx, at Time)
+//	             ^^^^^         ^^^^
+//	             the import of bennu, and the dot import of time
+func signatureImports(pkg *packages.Package, fn *ast.FuncDecl) []Import {
+	seen := map[Import]bool{}
+	var visit func(ast.Node) bool
+	visit = func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			// The selected name belongs to the package before the dot.
+			ast.Inspect(n.X, visit)
+			return false
+		case *ast.Ident:
+			switch obj := pkg.TypesInfo.Uses[n].(type) {
+			case nil:
+			case *types.PkgName:
+				name := obj.Name()
+				if name == obj.Imported().Name() {
+					name = ""
+				}
+				seen[Import{Name: name, Path: obj.Imported().Path()}] = true
+			default:
+				if from := obj.Pkg(); from != nil && from != pkg.Types {
+					seen[Import{Name: ".", Path: from.Path()}] = true
+				}
+			}
+		}
+		return true
+	}
+	if fn.Recv != nil {
+		ast.Inspect(fn.Recv, visit)
+	}
+	ast.Inspect(fn.Type, visit)
+	imports := slices.Collect(maps.Keys(seen))
+	slices.SortFunc(imports, func(a, b Import) int {
+		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Name, b.Name))
+	})
+	return imports
 }
 
 // addErrors records the package's syntax and type errors that stand in a

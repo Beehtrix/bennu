@@ -1,7 +1,10 @@
 package generator2
 
 import (
+	"cmp"
 	"go/format"
+	"maps"
+	"slices"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
@@ -9,11 +12,13 @@ import (
 	"github.com/bilus/bennu/internal/generator2/info"
 )
 
+// livegenImport is the import of the runtime's package for generated code.
+var livegenImport = info.NewImport("", "github.com/bilus/bennu/livegen")
+
 // liveFile returns the Go source with a tree function for each live
 // template of the file, or nil for a file without one.
 func liveFile(p *info.Package, f info.File) ([]byte, error) {
 	w := &codeEmitter{}
-	w.emitHeader(f.Tree().Package.Expression.Value)
 	live := false
 	for _, n := range f.Tree().Nodes {
 		node, ok := n.(*parser.HTMLTemplate)
@@ -29,13 +34,34 @@ func liveFile(p *info.Package, f info.File) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		w.emitTreeFunc(t.Name(), t.Params(), markup)
+		w.emitTreeFunc(t, markup)
 		live = true
 	}
 	if !live {
 		return nil, nil
 	}
-	return format.Source(w.out.Bytes())
+	return format.Source(w.source(f.Tree().Package.Expression.Value))
+}
+
+// useImport records imports that the emitted code names.
+func (w *codeEmitter) useImport(imports ...info.Import) {
+	if w.imports == nil {
+		w.imports = map[info.Import]bool{}
+	}
+	for _, i := range imports {
+		w.imports[i] = true
+	}
+}
+
+// source returns the whole file: the head with the recorded imports,
+// sorted by path and name, then the tree functions.
+func (w *codeEmitter) source(packageClause string) []byte {
+	imports := slices.Collect(maps.Keys(w.imports))
+	slices.SortFunc(imports, func(a, b info.Import) int {
+		return cmp.Or(cmp.Compare(a.Path(), b.Path()), cmp.Compare(a.Name(), b.Name()))
+	})
+	head := qudyCapture(func() { w.emitHeader(packageClause, imports) })
+	return append([]byte(head), w.out.Bytes()...)
 }
 
 // withoutWhitespace drops the whitespace nodes. templ renders none of

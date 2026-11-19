@@ -1,0 +1,166 @@
+# The imports of a live template's generated file.
+
+- name: the runtime under another import name
+  templ: |
+    import b "github.com/bilus/bennu"
+
+    templ page(lv b.Ctx) {
+      <h1>Hi</h1>
+    }
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: a parameter's package under another import name
+  templ: |
+    import (
+    	t "time"
+
+    	"github.com/bilus/bennu"
+    )
+
+    templ wide(lv bennu.Ctx, at t.Time) {
+      <h1>Hi</h1>
+    }
+  files:
+    page.go: |
+      package main
+
+      import (
+      	"time"
+
+      	"github.com/bilus/bennu"
+      	"github.com/bilus/bennu/livegen"
+      )
+
+      func pageTree(lv bennu.Ctx) (*livegen.Tree, error) { return wideTree(lv, time.Time{}) }
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: a parameter's package under a dot import
+  templ: |
+    import (
+    	. "time"
+
+    	"github.com/bilus/bennu"
+    )
+
+    templ wide(lv bennu.Ctx, at Time) {
+      <h1>Hi</h1>
+    }
+  files:
+    page.go: |
+      package main
+
+      import (
+      	"time"
+
+      	"github.com/bilus/bennu"
+      	"github.com/bilus/bennu/livegen"
+      )
+
+      func pageTree(lv bennu.Ctx) (*livegen.Tree, error) { return wideTree(lv, time.Time{}) }
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: an import that a plain template alone uses
+  templ: |
+    import (
+    	"time"
+
+    	"github.com/bilus/bennu"
+    )
+
+    templ hello(at time.Time) {
+      <h1>Hi</h1>
+    }
+
+    templ page(lv bennu.Ctx) {
+      <p>Live</p>
+    }
+  steps:
+    - want: <p>Live</p>
+
+- name: two live templates use one import
+  templ: |
+    import (
+    	"time"
+
+    	"github.com/bilus/bennu"
+    )
+
+    templ wide(lv bennu.Ctx, at time.Time) {
+      <h1>Hi</h1>
+    }
+
+    templ wider(lv bennu.Ctx, at time.Time, d time.Duration) {
+      <h1>Hi</h1>
+    }
+  files:
+    page.go: |
+      package main
+
+      import (
+      	"time"
+
+      	"github.com/bilus/bennu"
+      	"github.com/bilus/bennu/livegen"
+      )
+
+      func pageTree(lv bennu.Ctx) (*livegen.Tree, error) { return widerTree(lv, time.Time{}, 0) }
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: one parameter names two packages
+  templ: |
+    import (
+    	"net/url"
+    	"time"
+
+    	"github.com/bilus/bennu"
+    )
+
+    templ wide(lv bennu.Ctx, f func(url.Values) map[string][]time.Duration) {
+      <h1>Hi</h1>
+    }
+  files:
+    page.go: |
+      package main
+
+      import (
+      	"github.com/bilus/bennu"
+      	"github.com/bilus/bennu/livegen"
+      )
+
+      func pageTree(lv bennu.Ctx) (*livegen.Tree, error) { return wideTree(lv, nil) }
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: a parameter has a type of another package of the module
+  templ: |
+    import (
+    	"github.com/bilus/bennu"
+
+    	"gentest.case/ui"
+    )
+
+    templ wide(lv bennu.Ctx, c ui.Card) {
+      <h1>Hi</h1>
+    }
+  files:
+    ui/card.go: |
+      package ui
+
+      type Card struct{ Title string }
+    page.go: |
+      package main
+
+      import (
+      	"github.com/bilus/bennu"
+      	"github.com/bilus/bennu/livegen"
+
+      	"gentest.case/ui"
+      )
+
+      func pageTree(lv bennu.Ctx) (*livegen.Tree, error) { return wideTree(lv, ui.Card{}) }
+  steps:
+    - want: <h1>Hi</h1>
