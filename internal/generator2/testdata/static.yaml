@@ -1,0 +1,22 @@
+# Templates with static markup alone.
+
+- name: a plain template renders its markup
+  templ: |
+    templ hello() {
+      <h1>Hi</h1>
+    }
+  plain: hello()
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: a plain template has no tree function
+  templ: |
+    templ hello() {
+      <h1>Hi</h1>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() { _ = helloTree }
+  build_error: "undefined: helloTree"

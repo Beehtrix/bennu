@@ -1,9 +1,5 @@
-// Package gentest tests a generator by its behavior. A case holds a
-// template in the syntax of a templ file and its state. The package
-// generates the case's module, and either compares the generator's error or
-// builds the module and runs steps on the page: it reads an element's HTML
-// and sends an element's click event through the runtime. It reads no
-// generated Go text, so one table of cases serves any generator.
+// Package gentest tests a template generator by the behavior of the code it
+// generates, never by that code's text.
 package gentest
 
 import (
@@ -18,42 +14,82 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/bilus/bennu/test"
 )
 
-// Generator generates the files of the templ files under a path, as the
-// bennu command does.
+// Generator writes the Go files of the templ files under a path.
 type Generator func(path string) error
 
-// Case is one behavior of a generator.
-//
-//	gentest.Case{
-//		Name:  "a method value increments the count",
-//		State: `type Counter struct{ Count int } ...`,
-//		Templ: `templ page(lv bennu.Ctx, c *Counter) { ... }`,
-//		New:   "&Counter{}",
-//		Steps: []gentest.Step{gentest.Want("#n", "0"), gentest.Click("#inc"), gentest.Want("#n", "1")},
-//	}
+// Case is a templ file with the error, build failure or page behavior
+// expected from it.
 type Case struct {
-	Name string
+	Name string `yaml:"name"`
 	// State is the text of state.go after its package clause.
-	State string
+	State string `yaml:"state"`
 	// Templ is the text of page.templ after its package clause.
-	Templ string
+	Templ string `yaml:"templ"`
 	// Files are more files of the module, by path, each with its whole text.
-	Files map[string]string
+	Files map[string]string `yaml:"files"`
 	// Page names the live template of the steps. Empty means "page".
-	Page string
+	Page string `yaml:"page"`
 	// New is the Go expression of the page's state, a pointer.
-	New string
+	New string `yaml:"new"`
+	// Plain is the Go expression of a plain template's component, such as
+	// hello(). A case with it renders that component without a Ctx, in place
+	// of a live page, and its steps hold no click.
+	Plain string `yaml:"plain"`
+	// BuildError is a part of go build's output for a module that must not
+	// build. A case with it holds its own main function among Files, and it
+	// runs no step.
+	BuildError string `yaml:"build_error"`
 	// Steps run in order on the joined page.
-	Steps []Step
+	Steps []Step `yaml:"steps"`
 	// Error is the generator's whole error, with each path relative to the
 	// module. A case with an Error runs no step.
-	Error string
+	Error string `yaml:"error"`
 }
 
-// Step is one step of a case: a click, or a check of an element's inner HTML.
+// RunFile runs the cases of a YAML file, a list with Case's fields in lower
+// case. A want step without "in" checks the whole HTML.
+func RunFile(t *testing.T, generate Generator, path string) {
+	t.Helper()
+	text, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []Case
+	dec := yaml.NewDecoder(bytes.NewReader(text))
+	dec.KnownFields(true)
+	if err := dec.Decode(&cases); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	Run(t, generate, cases)
+}
+
+// UnmarshalYAML reads a step: {click: sel}, or {want: html, in: sel}.
+func (s *Step) UnmarshalYAML(n *yaml.Node) error {
+	var fields struct {
+		Want  *string `yaml:"want"`
+		In    string  `yaml:"in"`
+		Click *string `yaml:"click"`
+	}
+	if err := n.Decode(&fields); err != nil {
+		return err
+	}
+	switch {
+	case fields.Want != nil && fields.Click == nil:
+		*s = Want(fields.In, *fields.Want)
+	case fields.Click != nil && fields.Want == nil && fields.In == "":
+		*s = Click(*fields.Click)
+	default:
+		return fmt.Errorf("line %d: a step holds a want, with or without in, or a click", n.Line)
+	}
+	return nil
+}
+
+// Step clicks an element or checks an element's inner HTML.
 type Step struct {
 	step test.Step
 	want string
@@ -63,6 +99,9 @@ type Step struct {
 func Want(selector, innerHTML string) Step {
 	return Step{step: test.Step{Op: "want", Sel: selector}, want: innerHTML}
 }
+
+// WantPage checks the whole rendered HTML.
+func WantPage(html string) Step { return Want("", html) }
 
 // Click sends the click event of the element with the selector.
 func Click(selector string) Step {
@@ -93,7 +132,7 @@ func run(t *testing.T, generate Generator, c Case) {
 	for name, text := range c.Files {
 		files[name] = text
 	}
-	if c.Error == "" {
+	if c.Error == "" && c.BuildError == "" {
 		files["main.go"] = driver(c)
 	}
 	for name, text := range files {
@@ -120,6 +159,15 @@ func run(t *testing.T, generate Generator, c Case) {
 		t.Fatalf("the generator reports\n%v", err)
 	}
 	goCommand(t, dir, nil, "mod", "tidy")
+	if c.BuildError != "" {
+		cmd := exec.Command("go", "build", "./...")
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), c.BuildError) {
+			t.Errorf("go build ends with %v and prints\n%s\nwant a failure with %q", err, out, c.BuildError)
+		}
+		return
+	}
 	steps := make([]test.Step, len(c.Steps))
 	for i, s := range c.Steps {
 		steps[i] = s.step
@@ -148,6 +196,30 @@ func run(t *testing.T, generate Generator, c Case) {
 // environment variable GENTEST_STEPS on the case's page and prints the
 // results as JSON.
 func driver(c Case) string {
+	if c.Plain != "" {
+		return fmt.Sprintf(`package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+
+	"github.com/bilus/bennu/test"
+)
+
+func main() {
+	var steps []test.Step
+	if err := json.Unmarshal([]byte(os.Getenv("GENTEST_STEPS")), &steps); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(test.ComponentSteps(%s, steps)); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+`, c.Plain)
+	}
 	page := c.Page
 	if page == "" {
 		page = "page"

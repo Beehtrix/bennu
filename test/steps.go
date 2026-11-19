@@ -1,6 +1,8 @@
 package test
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"html"
@@ -8,18 +10,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/a-h/templ"
+
 	"github.com/bilus/bennu"
 	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/livegen"
 )
 
-// HTML returns the inner HTML of the element with the selector in the last
-// render. A selector is "#" and an element's id.
-//
-//	<p id="n">0</p>
-//
-//	v.HTML(t, "#n")    "0"
+// HTML returns the inner HTML of the element with the id selector, or the
+// whole page for "".
 func (v *View) HTML(tb testing.TB, selector string) string {
 	inner, err := v.html(selector)
 	if err != nil {
@@ -29,14 +29,8 @@ func (v *View) HTML(tb testing.TB, selector string) string {
 	return inner
 }
 
-// Click sends the click event of the element with the selector, as the
-// client sends it: the event's name is the element's phx-click value in the
-// last render, and each phx-value-K attribute gives the value K. The event
-// runs through the page's dispatch table, and the view renders again.
-//
-//	<button id="warm" phx-click="SetTemperature" phx-value-degrees="72">
-//
-//	v.Click(t, "#warm")    runs the table's entry SetTemperature with degrees=72
+// Click sends the element's phx-click event with its phx-value attributes,
+// then renders again.
 func (v *View) Click(tb testing.TB, selector string) {
 	if err := v.click(selector); err != nil {
 		tb.Helper()
@@ -44,26 +38,20 @@ func (v *View) Click(tb testing.TB, selector string) {
 	}
 }
 
-// Step is one step of a scenario on a joined page.
-//
-//	{Op: "want", Sel: "#n"}       reads the element's inner HTML
-//	{Op: "click", Sel: "#inc"}    sends the element's click event
+// Step reads an element's HTML (Op "want") or clicks it (Op "click").
 type Step struct {
 	Op  string `json:"op"`
 	Sel string `json:"sel"`
 }
 
-// Result is the outcome of a step: the inner HTML that a "want" step read,
-// or the step's error.
+// Result holds the HTML a "want" step read, or the step's error.
 type Result struct {
 	Got string `json:"got,omitempty"`
 	Err string `json:"err,omitempty"`
 }
 
-// RunSteps joins the page for the state and runs the steps in order, with
-// one result per step. It stops at the first error: that step and every
-// later one get the error's text. A program outside a Go test runs a page
-// this way, such as the driver of a generated module.
+// RunSteps joins the page and runs the steps. After a failed step, every
+// later result repeats its error.
 func RunSteps[T any](lv bennu.Ctx, page func(lv bennu.Ctx, state *T) (*livegen.Tree, error), state *T, steps []Step) []Result {
 	results := make([]Result, len(steps))
 	fail := func(from int, err error) []Result {
@@ -96,6 +84,36 @@ func RunSteps[T any](lv bennu.Ctx, page func(lv bennu.Ctx, state *T) (*livegen.T
 		if err != nil {
 			return fail(i, err)
 		}
+	}
+	return results
+}
+
+// ComponentSteps renders a component without a Ctx and runs the steps. A
+// "click" step fails.
+func ComponentSteps(c templ.Component, steps []Step) []Result {
+	results := make([]Result, len(steps))
+	fail := func(from int, err error) []Result {
+		for i := from; i < len(results); i++ {
+			results[i] = Result{Err: err.Error()}
+		}
+		return results
+	}
+	if c == nil {
+		return fail(0, errors.New("test: ComponentSteps has no component"))
+	}
+	var page bytes.Buffer
+	if err := c.Render(templ.InitializeContext(context.Background()), &page); err != nil {
+		return fail(0, fmt.Errorf("render: %w", err))
+	}
+	for i, s := range steps {
+		if s.Op != "want" {
+			return fail(i, fmt.Errorf("test: a plain component takes no %q step", s.Op))
+		}
+		el, err := findIn(page.String(), s.Sel)
+		if err != nil {
+			return fail(i, err)
+		}
+		results[i].Got = el.inner
 	}
 	return results
 }
@@ -148,18 +166,26 @@ var (
 // voidElements have no end tag.
 var voidElements = map[string]bool{"area": true, "base": true, "br": true, "col": true, "embed": true, "hr": true, "img": true, "input": true, "link": true, "meta": true, "source": true, "track": true, "wbr": true}
 
-// find returns the one element of the last render with the selector's id.
-// It reads the HTML that the runtime writes: attribute values in double
-// quotes, with < and > escaped inside them.
+// find returns the selector's element of the last render.
 func (v *View) find(selector string) (element, error) {
+	if v.last == nil {
+		return element{}, errors.New("test: the view has no render")
+	}
+	return findIn(string(v.last.MarshalHTML()), selector)
+}
+
+// findIn returns the one element of the page with the selector's id, or the
+// whole page as an element without attributes for the selector "". It reads
+// the HTML that the runtime and templ write: attribute values in double
+// quotes, with < and > escaped inside them.
+func findIn(page, selector string) (element, error) {
+	if selector == "" {
+		return element{inner: page}, nil
+	}
 	id, ok := strings.CutPrefix(selector, "#")
 	if !ok || id == "" {
 		return element{}, fmt.Errorf("test: the selector %q is no # with an id", selector)
 	}
-	if v.last == nil {
-		return element{}, errors.New("test: the view has no render")
-	}
-	page := string(v.last.MarshalHTML())
 	var found []element
 	for _, m := range startTag.FindAllStringSubmatchIndex(page, -1) {
 		name, attrText := page[m[2]:m[3]], page[m[4]:m[5]]
