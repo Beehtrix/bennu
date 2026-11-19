@@ -1,0 +1,74 @@
+# Which first parameter makes a template live.
+
+- name: an alias of the Ctx in the package
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Ctx = bennu.Ctx
+  templ: |
+    templ page(lv Ctx) {
+      <h1>Hi</h1>
+    }
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: an alias of an alias of the Ctx
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Ctx = bennu.Ctx
+
+    type View = Ctx
+  templ: |
+    templ page(lv View) {
+      <h1>Hi</h1>
+    }
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: an alias of the Ctx in another package
+  templ: |
+    import "gentest.case/ui"
+
+    templ page(lv ui.Ctx) {
+      <h1>Hi</h1>
+    }
+  files:
+    ui/ctx.go: |
+      package ui
+
+      import "github.com/bilus/bennu"
+
+      type Ctx = bennu.Ctx
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: the Ctx under a dot import of the runtime
+  templ: |
+    import . "github.com/bilus/bennu"
+
+    templ page(lv Ctx) {
+      <h1>Hi</h1>
+    }
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: a template with an alias of the Ctx has a tree function
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Ctx = bennu.Ctx
+  templ: |
+    templ page(lv Ctx) {
+      <h1>Hi</h1>
+    }
+
+    templ hello() {
+      <h1>Hi</h1>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() { _ = pageTree; _ = helloTree }
+  build_error: "undefined: helloTree"
