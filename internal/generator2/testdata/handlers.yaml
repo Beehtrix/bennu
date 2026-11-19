@@ -72,3 +72,77 @@
   new: "&Counter{}"
   steps:
     - want: <div id="counter"><span class="count">0</span> <button phx-click="Dec">-</button> <button phx-click="Inc">+</button></div>
+
+- name: a click calls the method and the page shows the new value
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Counter struct{ Count int }
+
+    func (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }
+
+    func (c *Counter) Dec(lv bennu.Ctx) { c.Count-- }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <div id="counter">
+        <span id="count">{ c.Count }</span>
+        <button id="dec" phx-click={ c.Dec }>-</button>
+        <button id="inc" phx-click={ c.Inc }>+</button>
+      </div>
+    }
+  new: "&Counter{}"
+  steps:
+    - want: "0"
+      in: "#count"
+    - click: "#inc"
+    - want: "1"
+      in: "#count"
+    - click: "#inc"
+    - want: "2"
+      in: "#count"
+    - click: "#dec"
+    - want: "1"
+      in: "#count"
+
+- name: a click starts from the state's own value
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Counter struct{ Count int }
+
+    func (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p id="count">{ c.Count }</p>
+      <button id="inc" phx-click={ c.Inc }>+</button>
+    }
+  new: "&Counter{Count: 41}"
+  steps:
+    - click: "#inc"
+    - want: <p id="count">42</p><button id="inc" phx-click="Inc">+</button>
+
+- name: two buttons with one method
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Counter struct{ Count int }
+
+    func (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p id="count">{ c.Count }</p>
+      <button id="a" phx-click={ c.Inc }>+</button>
+      <button id="b" phx-click={ c.Inc }>+</button>
+    }
+  new: "&Counter{}"
+  steps:
+    - click: "#a"
+    - click: "#b"
+    - want: "2"
+      in: "#count"

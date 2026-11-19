@@ -109,3 +109,42 @@ var %v = []string{`, /*line component_qudy.go:74*/ staticsVar)
 `)
 //line component_qudy.go:75
 }
+
+// emitDispatchTable writes a state type's dispatch table, which the runtime
+// reads to call the method of an event.
+//
+//	func (c *Counter) DispatchTable() livegen.DispatchTable {
+//		return livegen.DispatchTable{
+//			"Inc": func(lv bennu.Ctx, _ livegen.Event) error {
+//				c.Inc(lv)
+//				return nil
+//			},
+//		}
+//	}
+func (w *codeEmitter) emitDispatchTable(table dispatchTable) {
+	qudyOut := qudyDispatch(func(format string, args ...any) { w.emit(format, args...) })
+//line component_qudy.go:89
+	w.useImport(livegenImport)
+	ctx, state := table.ctx.Name(), table.receiver.Name()
+//line component_qudy.go:91
+	qudyOut(`
+// DispatchTable maps the events of %v to the calls of its methods.
+func (%v) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+`, /*line component_qudy.go:92*/ table.receiver.Type() /*line component_qudy.go:93*/, table.receiver.String())
+//line component_qudy.go:95
+	for _, method := range table.methods {
+//line component_qudy.go:96
+		qudyOut(`		%q: func(%v, _ livegen.Event) error {
+			%v.%v(%v)
+			return nil
+		},
+`, /*line component_qudy.go:96*/ fmt.Sprint(method), table.ctx.String() /*line component_qudy.go:97*/, state, method, ctx)
+//line component_qudy.go:100
+	}
+//line component_qudy.go:101
+	qudyOut(`	}
+}
+`)
+//line component_qudy.go:103
+}

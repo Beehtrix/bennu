@@ -73,6 +73,7 @@ func templCode(f info.File) ([]byte, error) {
 func componentCode(p *info.Package, f info.File) ([]byte, error) {
 	w := &codeEmitter{}
 	live := false
+	var handlers []info.Handler
 	for _, n := range f.Tree().Nodes {
 		node, ok := n.(*parser.HTMLTemplate)
 		if !ok {
@@ -91,10 +92,14 @@ func componentCode(p *info.Package, f info.File) ([]byte, error) {
 			return nil, fmt.Errorf("internal error: the template %s has %d static parts for %d slots", t.Signature().Name(), len(statics), len(slots))
 		}
 		w.emitTreeFunc(t, statics, slots)
+		handlers = append(handlers, p.Handlers(node)...)
 		live = true
 	}
 	if !live {
 		return nil, nil
+	}
+	for _, table := range dispatchTables(handlers) {
+		w.emitDispatchTable(table)
 	}
 	return format.Source(w.source(f.Tree().Package.Expression.Value))
 }

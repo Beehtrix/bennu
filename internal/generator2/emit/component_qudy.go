@@ -73,3 +73,31 @@ func (w *codeEmitter) emitTreeFunc(t info.Template, statics, slots []string) {
 	//`
 	//`var ~staticsVar = []string{~@"statics}
 }
+
+// emitDispatchTable writes a state type's dispatch table, which the runtime
+// reads to call the method of an event.
+//
+//	func (c *Counter) DispatchTable() livegen.DispatchTable {
+//		return livegen.DispatchTable{
+//			"Inc": func(lv bennu.Ctx, _ livegen.Event) error {
+//				c.Inc(lv)
+//				return nil
+//			},
+//		}
+//	}
+func (w *codeEmitter) emitDispatchTable(table dispatchTable) {
+	w.useImport(livegenImport)
+	ctx, state := table.ctx.Name(), table.receiver.Name()
+	//`
+	//`// DispatchTable maps the events of ~{table.receiver.Type()} to the calls of its methods.
+	//`func (~{table.receiver.String()}) DispatchTable() livegen.DispatchTable {
+	//`	return livegen.DispatchTable{
+	for _, method := range table.methods {
+		//`		~"method: func(~{table.ctx.String()}, _ livegen.Event) error {
+		//`			~state.~method(~ctx)
+		//`			return nil
+		//`		},
+	}
+	//`	}
+	//`}
+}

@@ -13,6 +13,10 @@ type Package struct {
 	dir   string
 	files []File
 	index *typecheck.Index // of the whole module; nil in a zero Package
+	// handlers holds the module's handler attributes as the templ files
+	// wrote them. A rewrite changes an attribute's text afterwards, so
+	// this fact cannot be read from the node again.
+	handlers handlers
 }
 
 // Dir returns the package's directory.
@@ -36,4 +40,17 @@ func (p *Package) Template(n *parser.HTMLTemplate) (Template, bool) {
 		return Template{}, false
 	}
 	return newTemplate(sig), true
+}
+
+// Handler describes a handler attribute of the loaded module. It reports
+// false for any other attribute.
+func (p *Package) Handler(a *parser.ExpressionAttribute) (Handler, bool) {
+	h, ok := p.handlers.byAttribute[a]
+	return h, ok
+}
+
+// Handlers returns the handlers of a template's handler attributes, in the
+// order of the markup.
+func (p *Package) Handlers(t *parser.HTMLTemplate) []Handler {
+	return slices.Clone(p.handlers.byTemplate[t])
 }
