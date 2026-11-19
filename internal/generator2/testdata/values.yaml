@@ -1,0 +1,69 @@
+# A value of the state as text.
+
+- name: a live template shows a number of its state
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p id="count">{ c.Count }</p>
+    }
+  new: "&Counter{Count: 3}"
+  steps:
+    - want: "3"
+      in: "#count"
+    - want: <p id="count">3</p>
+
+- name: a plain template shows the same number
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    templ view(c *Counter) {
+      <p id="count">{ c.Count }</p>
+    }
+  plain: "view(&Counter{Count: 3})"
+  steps:
+    - want: <p id="count">3</p>
+
+- name: a live template shows a string of its state
+  state: |
+    type Counter struct{ Label string }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p id="label">{ c.Label }</p>
+    }
+  new: '&Counter{Label: "clicks"}'
+  steps:
+    - want: clicks
+      in: "#label"
+
+- name: a zero number shows as 0
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p id="count">{ c.Count }</p>
+    }
+  new: "&Counter{}"
+  steps:
+    - want: <p id="count">0</p>
+
+- name: a value inside nested elements
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <div id="counter">
+        <span class="count">{ c.Count }</span>
+      </div>
+    }
+  new: "&Counter{Count: 7}"
+  steps:
+    - want: <div id="counter"><span class="count">7</span></div>
