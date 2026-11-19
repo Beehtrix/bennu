@@ -29,7 +29,8 @@ func check(t *testing.T, files map[string]string) (*typecheck.Index, string, map
 			t.Fatal(err)
 		}
 		trees[name] = tree
-		sources = append(sources, typecheck.Source{Path: path, Tree: tree})
+		base := strings.TrimSuffix(path, ".templ")
+		sources = append(sources, typecheck.Source{Path: path, Tree: tree, TemplGoPath: base + "_templ.go", ComponentPath: base + "_live.go"})
 	}
 	index, err := typecheck.BuildIndex(sources)
 	if err != nil {

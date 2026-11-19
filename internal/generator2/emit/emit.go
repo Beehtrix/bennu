@@ -9,7 +9,6 @@ import (
 	"go/format"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/a-h/templ"
 	templgen "github.com/a-h/templ/generator"
@@ -30,18 +29,17 @@ var livegenImport = info.NewImport("", "github.com/bilus/bennu/livegen")
 
 // Emit returns the Go files generated based on a .templ file.
 func Emit(p *info.Package, f info.File) ([]Output, error) {
-	base := strings.TrimSuffix(f.Path(), ".templ")
 	templGo, err := templCode(f)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", f.Path(), err)
 	}
-	outs := []Output{{path: base + "_templ.go", text: templGo}}
-	component, err := componentCode(p, f, base+"_live.go")
+	outs := []Output{{path: f.TemplGoPath(), text: templGo}}
+	component, err := componentCode(p, f)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", f.Path(), err)
 	}
 	if component != nil {
-		outs = append(outs, Output{path: base + "_live.go", text: component})
+		outs = append(outs, Output{path: f.ComponentPath(), text: component})
 	}
 	return outs, nil
 }
@@ -71,7 +69,7 @@ func templCode(f info.File) ([]byte, error) {
 
 // componentCode returns the Go source with a tree function for each live
 // template of a templ file, or nil for a file without one.
-func componentCode(p *info.Package, f info.File, path string) ([]byte, error) {
+func componentCode(p *info.Package, f info.File) ([]byte, error) {
 	w := &codeEmitter{}
 	live := false
 	var handlers []info.Handler
@@ -110,7 +108,7 @@ func componentCode(p *info.Package, f info.File, path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return gosrc.PlaceDirectives(formatted, path), nil
+	return gosrc.PlaceDirectives(formatted, f.ComponentPath()), nil
 }
 
 // useImport records imports that the emitted code names.

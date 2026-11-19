@@ -54,7 +54,7 @@ func (m *Module) Packages() []*Package {
 func parseFiles(dir string) ([]File, error) {
 	var files []File
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".templ") {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, templSuffix) {
 			return err
 		}
 		tree, err := parser.Parse(path)
@@ -84,7 +84,7 @@ func parseError(path string, err error) error {
 func buildIndex(files []File) (*typecheck.Index, error) {
 	sources := make([]typecheck.Source, len(files))
 	for i, f := range files {
-		sources[i] = typecheck.Source{Path: f.path, Tree: f.tree}
+		sources[i] = typecheck.Source{Path: f.path, Tree: f.tree, TemplGoPath: f.TemplGoPath(), ComponentPath: f.ComponentPath()}
 	}
 	index, err := typecheck.BuildIndex(sources)
 	if err != nil {

@@ -46,6 +46,12 @@ func (x *Index) Err() error {
 type Source struct {
 	Path string
 	Tree *parser.TemplateFile
+	// TemplGoPath is the Go file that templ generates for the templ file.
+	// During the check, the type check file stands in for it.
+	TemplGoPath string
+	// ComponentPath is the templ file's component file. During the check,
+	// an empty file stands in for it.
+	ComponentPath string
 }
 
 // Signature is a template's function as written and as checked.
@@ -88,14 +94,13 @@ func BuildIndex(sources []Source) (*Index, error) {
 	overlay := map[string][]byte{}
 	var dirs []string
 	for _, s := range sources {
-		abs, err := filepath.Abs(s.Path)
+		abs, err := absolute(s.Path, s.TemplGoPath, s.ComponentPath)
 		if err != nil {
 			return nil, err
 		}
-		base := strings.TrimSuffix(abs, ".templ")
-		overlay[base+"_templ.go"] = checkFile(s)
-		overlay[base+"_live.go"] = []byte(s.Tree.Package.Expression.Value + "\n")
-		if dir := filepath.Dir(abs); !slices.Contains(dirs, dir) {
+		overlay[abs[1]] = checkFile(s)
+		overlay[abs[2]] = []byte(s.Tree.Package.Expression.Value + "\n")
+		if dir := filepath.Dir(abs[0]); !slices.Contains(dirs, dir) {
 			dirs = append(dirs, dir)
 		}
 	}
@@ -130,6 +135,19 @@ func BuildIndex(sources []Source) (*Index, error) {
 		}
 	}
 	return x, nil
+}
+
+// absolute returns the absolute form of each path.
+func absolute(paths ...string) ([]string, error) {
+	abs := make([]string, len(paths))
+	for i, path := range paths {
+		a, err := filepath.Abs(path)
+		if err != nil {
+			return nil, err
+		}
+		abs[i] = a
+	}
+	return abs, nil
 }
 
 // location is a position in a templ file, with the line and the column
