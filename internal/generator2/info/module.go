@@ -23,8 +23,14 @@ type Module struct {
 
 // Load parses and type checks the templ files of dir and of every directory
 // below it. Each directory with a templ file gives one package. The directory
-// must stand in a Go module.
+// must stand in a Go module. Every path of the module is absolute.
 func Load(dir string) (*Module, error) {
+	// The type check places each error by the templ file's path, and the
+	// compiler resolves a relative path against another directory.
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
 	files, err := parseFiles(dir)
 	if err != nil {
 		return nil, err

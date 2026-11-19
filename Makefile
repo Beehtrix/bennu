@@ -26,6 +26,7 @@ after_tangle::
 .PHONY: generate test
 generate:
 	GOFLAGS='$(GOFLAGS) -mod=mod' go run ./cmd/bennu .
+	GOFLAGS='$(GOFLAGS) -mod=mod' go run ./internal/generator2/cmd/generator2 $$(grep -v '^#' internal/generator2/files.txt)
 
 # test runs the examples' tests too: each example is a module of its own,
 # which go test ./... leaves out. A directory that starts with _ holds a

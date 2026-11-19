@@ -1,0 +1,3 @@
+# The templ files that generator2 generates in place of the old generator,
+# one path per line, relative to the repository's root.
+e2e/support/hello.templ
