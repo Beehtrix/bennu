@@ -72,3 +72,176 @@
 
       func main() { _ = pageTree; _ = helloTree }
   build_error: "undefined: helloTree"
+
+# A first parameter that makes no live template: the template renders as a
+# plain one and has no tree function.
+
+- name: a Ctx type of the package itself renders as a plain template
+  state: |
+    type Ctx struct{}
+
+    var zero Ctx
+  templ: |
+    templ page(lv Ctx) {
+      <h1>Hi</h1>
+    }
+  plain: page(zero)
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: a Ctx type of the package itself gives no tree function
+  state: |
+    type Ctx struct{}
+
+    var zero Ctx
+  templ: |
+    templ page(lv Ctx) {
+      <h1>Hi</h1>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() { _ = pageTree }
+  build_error: "undefined: pageTree"
+
+- name: another type of the runtime renders as a plain template
+  state: |
+    import "github.com/bilus/bennu"
+
+    var zero bennu.Attr
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(a bennu.Attr) {
+      <h1>Hi</h1>
+    }
+  plain: page(zero)
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: another type of the runtime gives no tree function
+  state: |
+    import "github.com/bilus/bennu"
+
+    var zero bennu.Attr
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(a bennu.Attr) {
+      <h1>Hi</h1>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() { _ = pageTree }
+  build_error: "undefined: pageTree"
+
+- name: a defined type over the Ctx renders as a plain template
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Ctx bennu.Ctx
+
+    var zero Ctx
+  templ: |
+    templ page(lv Ctx) {
+      <h1>Hi</h1>
+    }
+  plain: page(zero)
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: a defined type over the Ctx gives no tree function
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Ctx bennu.Ctx
+
+    var zero Ctx
+  templ: |
+    templ page(lv Ctx) {
+      <h1>Hi</h1>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() { _ = pageTree }
+  build_error: "undefined: pageTree"
+
+- name: a Ctx of another package named bennu renders as a plain template
+  state: |
+    import "gentest.case/bennu"
+
+    var zero bennu.Ctx
+  templ: |
+    import "gentest.case/bennu"
+
+    templ page(lv bennu.Ctx) {
+      <h1>Hi</h1>
+    }
+  files:
+    bennu/ctx.go: |
+      package bennu
+
+      type Ctx struct{}
+  plain: page(zero)
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: a Ctx of another package named bennu gives no tree function
+  state: |
+    import "gentest.case/bennu"
+
+    var zero bennu.Ctx
+  templ: |
+    import "gentest.case/bennu"
+
+    templ page(lv bennu.Ctx) {
+      <h1>Hi</h1>
+    }
+  files:
+    bennu/ctx.go: |
+      package bennu
+
+      type Ctx struct{}
+    main.go: |
+      package main
+
+      func main() { _ = pageTree }
+  build_error: "undefined: pageTree"
+
+- name: the Ctx as the second parameter renders as a plain template
+  state: |
+    import "github.com/bilus/bennu"
+
+    var zero bennu.Ctx
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(n int, lv bennu.Ctx) {
+      <h1>Hi</h1>
+    }
+  plain: page(1, zero)
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: the Ctx as the second parameter gives no tree function
+  state: |
+    import "github.com/bilus/bennu"
+
+    var zero bennu.Ctx
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(n int, lv bennu.Ctx) {
+      <h1>Hi</h1>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() { _ = pageTree }
+  build_error: "undefined: pageTree"
