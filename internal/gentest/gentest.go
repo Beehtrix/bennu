@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -70,6 +69,42 @@ func RunFile(t *testing.T, generate Generator, path string) {
 		t.Fatalf("%s: %v", path, err)
 	}
 	Run(t, generate, cases)
+}
+
+// WriteModule writes the files into a new Go module of the name, which
+// depends on this checkout of bennu, and returns the module's directory.
+// Each file stands under its slash-separated path.
+func WriteModule(t *testing.T, module string, files map[string]string) string {
+	t.Helper()
+	r := root(t)
+	mod, err := os.ReadFile(filepath.Join(r, "examples/signup/go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum, err := os.ReadFile(filepath.Join(r, "examples/signup/go.sum"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gomod := strings.Replace(string(mod), "module signup", "module "+module, 1)
+	gomod = strings.Replace(gomod, "=> ../..", "=> "+r, 1)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := map[string]string{"go.mod": gomod, "go.sum": string(sum)}
+	for name, text := range files {
+		all[name] = text
+	}
+	for name, text := range all {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
 }
 
 // UnmarshalYAML reads a step: {click: sel}, or {want: html, in: sel}.
@@ -143,12 +178,7 @@ func (c Case) plainAndLive() map[string]Case {
 }
 
 func run(t *testing.T, generate Generator, c Case) {
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
 	files := map[string]string{
-		"go.mod":     goMod(t),
 		"state.go":   "package main\n\n" + c.State + "\n",
 		"page.templ": "package main\n\n" + c.Templ + "\n",
 	}
@@ -158,16 +188,8 @@ func run(t *testing.T, generate Generator, c Case) {
 	if c.Error == "" && c.BuildError == "" {
 		files["main.go"] = driver(c)
 	}
-	for name, text := range files {
-		path := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	err = generate(dir)
+	dir := WriteModule(t, "gentest.case", files)
+	err := generate(dir)
 	if c.Error != "" {
 		got := "no error"
 		if err != nil {
@@ -290,23 +312,6 @@ func root(t *testing.T) string {
 		t.Fatal("gentest: no path of its own source file")
 	}
 	return filepath.Dir(filepath.Dir(filepath.Dir(file)))
-}
-
-var goLine = regexp.MustCompile(`(?m)^go \S+$`)
-
-// goMod returns the go.mod of a case's module: bennu's own go line, and
-// bennu replaced by this checkout.
-func goMod(t *testing.T) string {
-	r := root(t)
-	mod, err := os.ReadFile(filepath.Join(r, "go.mod"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	line := goLine.Find(mod)
-	if line == nil {
-		t.Fatal("gentest: bennu's go.mod has no go line")
-	}
-	return fmt.Sprintf("module gentest.case\n\n%s\n\nrequire github.com/bilus/bennu v0.0.0\n\nreplace github.com/bilus/bennu => %s\n", line, r)
 }
 
 // goCommand runs the go command in the directory and returns its standard

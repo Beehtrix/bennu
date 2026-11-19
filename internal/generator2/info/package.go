@@ -29,13 +29,3 @@ func (p *Package) Template(n *parser.HTMLTemplate) (Template, bool) {
 	t, ok := p.templates[n]
 	return t, ok
 }
-
-// add records a file and the templates of its tree.
-func (p *Package) add(f File) {
-	p.files = append(p.files, f)
-	for _, n := range f.tree.Nodes {
-		if t, ok := n.(*parser.HTMLTemplate); ok {
-			p.templates[t] = newTemplate(t)
-		}
-	}
-}

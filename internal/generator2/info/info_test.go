@@ -1,24 +1,22 @@
 package info_test
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	parser "github.com/a-h/templ/parser/v2"
 
 	"github.com/bilus/bennu/internal/generator2/info"
+	"github.com/bilus/bennu/internal/gentest"
 )
 
-// firstPackage writes the templ source as page.templ in a new directory and
+// hello is a module with one plain template, in page.templ.
+var hello = map[string]string{"page.templ": "package page\n\ntempl hello() {\n\t<h1>Hi</h1>\n}\n"}
+
+// firstPackage writes the files into a new module named info.test and
 // returns the first loaded package.
-func firstPackage(t *testing.T, source string) *info.Package {
+func firstPackage(t *testing.T, files map[string]string) *info.Package {
 	t.Helper()
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "page.templ"), []byte(source), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	m, err := info.Load(dir)
+	m, err := info.Load(gentest.WriteModule(t, "info.test", files))
 	if err != nil {
 		t.Fatal(err)
 	}

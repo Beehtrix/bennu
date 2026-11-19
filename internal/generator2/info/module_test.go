@@ -1,21 +1,17 @@
 package info_test
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/bilus/bennu/internal/generator2/info"
+	"github.com/bilus/bennu/internal/gentest"
 )
 
 func TestModule_Packages(t *testing.T) {
-	source := "package page\n\ntempl hello() {\n\t<h1>Hi</h1>\n}\n"
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "page.templ"), []byte(source), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	m, err := info.Load(dir)
+	m, err := info.Load(gentest.WriteModule(t, "info.test", hello))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,17 +22,14 @@ func TestModule_Packages(t *testing.T) {
 }
 
 func TestLoad(t *testing.T) {
-	dir := t.TempDir()
-	source := "package page\n\ntempl hello() {\n\t<h1>Hi</h1>\n}\n"
-	for _, name := range []string{"page.templ", "sub/a.templ", "sub/b.templ", "sub/deep/c.templ", "plain/main.go"} {
-		path := filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	templ := func(pkg string) string { return "package " + pkg + "\n\ntempl hello() {\n\t<h1>Hi</h1>\n}\n" }
+	dir := gentest.WriteModule(t, "info.test", map[string]string{
+		"page.templ":       templ("page"),
+		"sub/a.templ":      templ("sub"),
+		"sub/b.templ":      "package sub\n\ntempl other() {\n\t<h1>Hi</h1>\n}\n",
+		"sub/deep/c.templ": templ("deep"),
+		"plain/main.go":    "package plain\n",
+	})
 	m, err := info.Load(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -60,5 +53,23 @@ func TestLoad(t *testing.T) {
 	}
 	if n := len(m.Packages()); n != 3 {
 		t.Errorf("got %d packages, want 3", n)
+	}
+}
+
+func TestLoad_CompileError(t *testing.T) {
+	dir := gentest.WriteModule(t, "info.test", map[string]string{
+		"page.templ": "package page\n\nimport \"github.com/bilus/bennu\"\n\ntempl page(lv bennu.Ctx, c *Missing) {\n\t<h1>Hi</h1>\n}\n",
+	})
+	m, err := info.Load(dir)
+	if err == nil {
+		t.Fatal("got no error for an undefined type")
+	}
+	if m != nil {
+		t.Error("got a module beside the error")
+	}
+	for _, part := range []string{filepath.Join(dir, "page.templ") + ":5", "undefined: Missing"} {
+		if !strings.Contains(err.Error(), part) {
+			t.Errorf("the error %q lacks %q", err, part)
+		}
 	}
 }

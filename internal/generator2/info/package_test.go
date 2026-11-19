@@ -7,42 +7,105 @@ import (
 )
 
 func TestPackage_Template(t *testing.T) {
+	const (
+		head      = "package page\n\n"
+		bennu     = "import \"github.com/bilus/bennu\"\n\n"
+		body      = " {\n\t<h1>Hi</h1>\n}\n"
+		stateHead = "package page\n\n"
+	)
 	cases := []struct {
 		name   string
-		source string
+		templ  string // page.templ after its package clause
+		state  string // state.go after its package clause, when not empty
+		files  map[string]string
 		tmpl   string
 		params string
 		live   bool
 	}{
 		{
-			name:   "a plain template",
-			source: "package page\n\ntempl hello() {\n\t<h1>Hi</h1>\n}\n",
-			tmpl:   "hello",
+			name:  "a plain template",
+			templ: "templ hello()" + body,
+			tmpl:  "hello",
 		},
 		{
 			name:   "a plain template with a parameter",
-			source: "package page\n\ntempl hello(name string) {\n\t<h1>Hi</h1>\n}\n",
+			templ:  "templ hello(name string)" + body,
 			tmpl:   "hello",
 			params: "name string",
 		},
 		{
 			name:   "a live template",
-			source: "package page\n\nimport \"github.com/bilus/bennu\"\n\ntempl page(lv bennu.Ctx) {\n\t<h1>Hi</h1>\n}\n",
+			templ:  bennu + "templ page(lv bennu.Ctx)" + body,
 			tmpl:   "page",
 			params: "lv bennu.Ctx",
 			live:   true,
 		},
 		{
 			name:   "a live template with a second parameter",
-			source: "package page\n\nimport \"github.com/bilus/bennu\"\n\ntempl page(lv bennu.Ctx, c *Counter) {\n\t<h1>Hi</h1>\n}\n",
+			templ:  bennu + "templ page(lv bennu.Ctx, c *Counter)" + body,
+			state:  "type Counter struct{ N int }\n",
 			tmpl:   "page",
 			params: "lv bennu.Ctx, c *Counter",
 			live:   true,
 		},
+		{
+			name:   "an alias of the Ctx",
+			templ:  "templ page(lv Ctx)" + body,
+			state:  bennu + "type Ctx = bennu.Ctx\n",
+			tmpl:   "page",
+			params: "lv Ctx",
+			live:   true,
+		},
+		{
+			name:   "the runtime under another import name",
+			templ:  "import b \"github.com/bilus/bennu\"\n\ntempl page(lv b.Ctx)" + body,
+			tmpl:   "page",
+			params: "lv b.Ctx",
+			live:   true,
+		},
+		{
+			name:   "a pointer to the Ctx",
+			templ:  bennu + "templ page(lv *bennu.Ctx)" + body,
+			tmpl:   "page",
+			params: "lv *bennu.Ctx",
+		},
+		{
+			name:   "a Ctx type of the package itself",
+			templ:  "templ page(lv Ctx)" + body,
+			state:  "type Ctx struct{}\n",
+			tmpl:   "page",
+			params: "lv Ctx",
+		},
+		{
+			name:   "another type of the runtime",
+			templ:  bennu + "templ page(a bennu.Attr)" + body,
+			tmpl:   "page",
+			params: "a bennu.Attr",
+		},
+		{
+			name:   "a Ctx of another package named bennu",
+			templ:  "import \"info.test/bennu\"\n\ntempl page(lv bennu.Ctx)" + body,
+			files:  map[string]string{"bennu/ctx.go": "package bennu\n\ntype Ctx struct{}\n"},
+			tmpl:   "page",
+			params: "lv bennu.Ctx",
+		},
+		{
+			name:   "the Ctx as the second parameter",
+			templ:  bennu + "templ page(n int, lv bennu.Ctx)" + body,
+			tmpl:   "page",
+			params: "n int, lv bennu.Ctx",
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			p := firstPackage(t, c.source)
+			files := map[string]string{"page.templ": head + c.templ}
+			if c.state != "" {
+				files["state.go"] = stateHead + c.state
+			}
+			for name, text := range c.files {
+				files[name] = text
+			}
+			p := firstPackage(t, files)
 			got, ok := p.Template(firstTemplate(t, p))
 			if !ok {
 				t.Fatal("the package has no entry for its own template")
@@ -56,7 +119,7 @@ func TestPackage_Template(t *testing.T) {
 }
 
 func TestPackage_Files(t *testing.T) {
-	p := firstPackage(t, "package page\n\ntempl hello() {\n\t<h1>Hi</h1>\n}\n")
+	p := firstPackage(t, hello)
 	p.Files()[0] = info.File{}
 	if p.Files()[0].Path() == "" {
 		t.Error("a change of the returned files reached the package")
