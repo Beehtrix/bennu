@@ -32,7 +32,7 @@ func TestGenerate(t *testing.T) {
 var selective = map[string]string{
 	"state.go":      "package main\n\ntype Counter struct{ N int }\n",
 	"hello.templ":   "package main\n\nimport \"github.com/bilus/bennu\"\n\ntempl hello(lv bennu.Ctx) {\n\t<h1>Hi</h1>\n}\n",
-	"counter.templ": "package main\n\nimport (\n\t\"strconv\"\n\n\t\"github.com/bilus/bennu\"\n)\n\ntempl counter(lv bennu.Ctx, c *Counter) {\n\t<p>{ strconv.Itoa(c.N) }</p>\n}\n",
+	"counter.templ": "package main\n\nimport \"github.com/bilus/bennu\"\n\ntempl counter(lv bennu.Ctx, c *Counter) {\n\tif c.N > 0 {\n\t\t<p>positive</p>\n\t}\n}\n",
 }
 
 func TestGenerateFiles(t *testing.T) {

@@ -1,0 +1,118 @@
+// Package emit writes the contents of the Go files that belong to a .templ
+// file.
+package emit
+
+import (
+	"bytes"
+	"cmp"
+	"fmt"
+	"go/format"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/a-h/templ"
+	templgen "github.com/a-h/templ/generator"
+	parser "github.com/a-h/templ/parser/v2"
+
+	"github.com/bilus/bennu/internal/generator2/info"
+)
+
+// Output is one generated file.
+type Output struct {
+	path string
+	text []byte
+}
+
+// livegenImport is the import of the runtime's package for generated code.
+var livegenImport = info.NewImport("", "github.com/bilus/bennu/livegen")
+
+// Emit returns the Go files generated based on a .templ file.
+func Emit(p *info.Package, f info.File) ([]Output, error) {
+	base := strings.TrimSuffix(f.Path(), ".templ")
+	templGo, err := templCode(f)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", f.Path(), err)
+	}
+	outs := []Output{{path: base + "_templ.go", text: templGo}}
+	component, err := componentCode(p, f)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", f.Path(), err)
+	}
+	if component != nil {
+		outs = append(outs, Output{path: base + "_live.go", text: component})
+	}
+	return outs, nil
+}
+
+// Path returns where the file belongs.
+func (o Output) Path() string {
+	return o.path
+}
+
+// Text returns the file's content.
+func (o Output) Text() []byte {
+	return bytes.Clone(o.text)
+}
+
+// templCode returns the Go source that templ generates for a templ file.
+func templCode(f info.File) ([]byte, error) {
+	var b bytes.Buffer
+	if _, err := templgen.Generate(f.Tree(), &b, templgen.WithVersion(templ.Version()), templgen.WithFileName(f.Path())); err != nil {
+		return nil, fmt.Errorf("templ generator: %w", err)
+	}
+	src, err := format.Source(b.Bytes())
+	if err != nil {
+		return nil, fmt.Errorf("format templ's Go file: %w", err)
+	}
+	return src, nil
+}
+
+// componentCode returns the Go source with a tree function for each live
+// template of a templ file, or nil for a file without one.
+func componentCode(p *info.Package, f info.File) ([]byte, error) {
+	w := &codeEmitter{}
+	live := false
+	for _, n := range f.Tree().Nodes {
+		node, ok := n.(*parser.HTMLTemplate)
+		if !ok {
+			continue
+		}
+		t, ok := p.Template(node)
+		if !ok || !t.IsLive() {
+			continue
+		}
+		tree := &treeBuilder{}
+		restore := qudyPush(tree.static)
+		err := w.emitMarkup(tree, node.Children)
+		restore()
+		if err != nil {
+			return nil, err
+		}
+		w.emitTreeFunc(t, tree.statics(), tree.statements())
+		live = true
+	}
+	if !live {
+		return nil, nil
+	}
+	return format.Source(w.source(f.Tree().Package.Expression.Value))
+}
+
+// useImport records imports that the emitted code names.
+func (w *codeEmitter) useImport(imports ...info.Import) {
+	if w.imports == nil {
+		w.imports = map[info.Import]bool{}
+	}
+	for _, i := range imports {
+		w.imports[i] = true
+	}
+}
+
+func (w *codeEmitter) source(packageClause string) []byte {
+	imports := slices.Collect(maps.Keys(w.imports))
+	slices.SortFunc(imports, func(a, b info.Import) int {
+		return cmp.Or(cmp.Compare(a.Path(), b.Path()), cmp.Compare(a.Name(), b.Name()))
+	})
+	head := qudyCapture(func() { w.emitHeader(packageClause, imports) })
+	return append([]byte(head), w.out.Bytes()...)
+}

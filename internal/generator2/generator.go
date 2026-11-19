@@ -1,19 +1,14 @@
-// Package generator2 generates the component files (i.e. generated Go code) of
-// templ files.
+// Package generator2 generates the Go files of templ files: it loads the
+// files, chooses the ones to generate, and writes what package emit returns.
 package generator2
 
 import (
-	"bytes"
 	"fmt"
-	"go/format"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
-	"github.com/a-h/templ"
-	templgen "github.com/a-h/templ/generator"
-
+	"github.com/bilus/bennu/internal/generator2/emit"
 	"github.com/bilus/bennu/internal/generator2/info"
 )
 
@@ -50,12 +45,6 @@ type source struct {
 	file info.File
 }
 
-// output is a file to write.
-type output struct {
-	path string
-	text []byte
-}
-
 // allFiles returns every templ file of the module with its package.
 func allFiles(m *info.Module) []source {
 	var all []source
@@ -88,42 +77,18 @@ func chooseFiles(dir string, all []source, paths []string) ([]source, error) {
 // write generates the Go files of the sources, and writes them once all
 // of them exist.
 func write(sources []source) error {
-	var outs []output
+	var outs []emit.Output
 	for _, s := range sources {
-		generated, err := generateFile(s.pkg, s.file)
+		generated, err := emit.Emit(s.pkg, s.file)
 		if err != nil {
 			return err
 		}
 		outs = append(outs, generated...)
 	}
 	for _, o := range outs {
-		if err := os.WriteFile(o.path, o.text, 0o644); err != nil {
+		if err := os.WriteFile(o.Path(), o.Text(), 0o644); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// generateFile returns the component file of one templ file, and its live
-// file when the templ file holds a live template.
-func generateFile(p *info.Package, f info.File) ([]output, error) {
-	path := f.Path()
-	base := strings.TrimSuffix(path, ".templ")
-	var b bytes.Buffer
-	if _, err := templgen.Generate(f.Tree(), &b, templgen.WithVersion(templ.Version()), templgen.WithFileName(path)); err != nil {
-		return nil, fmt.Errorf("%s: templ generator: %w", path, err)
-	}
-	component, err := format.Source(b.Bytes())
-	if err != nil {
-		return nil, fmt.Errorf("%s: format the component file: %w", path, err)
-	}
-	outs := []output{{path: base + "_templ.go", text: component}}
-	live, err := liveFile(p, f)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	if live != nil {
-		outs = append(outs, output{path: base + "_live.go", text: live})
-	}
-	return outs, nil
 }
