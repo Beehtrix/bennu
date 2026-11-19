@@ -46,5 +46,15 @@ func generateFile(path string) error {
 	if err != nil {
 		return fmt.Errorf("%s: format the component file: %w", path, err)
 	}
-	return os.WriteFile(strings.TrimSuffix(path, ".templ")+"_templ.go", src, 0o644)
+	if err := os.WriteFile(strings.TrimSuffix(path, ".templ")+"_templ.go", src, 0o644); err != nil {
+		return err
+	}
+	live, err := liveFile(tf)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if live == nil {
+		return nil
+	}
+	return os.WriteFile(strings.TrimSuffix(path, ".templ")+"_live.go", live, 0o644)
 }

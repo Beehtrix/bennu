@@ -34,7 +34,8 @@ type Case struct {
 	Files map[string]string `yaml:"files"`
 	// Page names the live template of the steps. Empty means "page".
 	Page string `yaml:"page"`
-	// New is the Go expression of the page's state, a pointer.
+	// New is the Go expression of the page's state, a pointer. Empty means
+	// the live template takes the Ctx alone.
 	New string `yaml:"new"`
 	// Plain is the Go expression of a plain template's component, such as
 	// hello(). A case with it renders that component without a Ctx, in place
@@ -224,6 +225,11 @@ func main() {
 	if page == "" {
 		page = "page"
 	}
+	tree, state := page+"Tree", c.New
+	if state == "" {
+		tree = "func(lv bennu.Ctx, _ *struct{}) (*livegen.Tree, error) { return " + page + "Tree(lv) }"
+		state = "&struct{}{}"
+	}
 	return fmt.Sprintf(`package main
 
 import (
@@ -234,8 +240,11 @@ import (
 	"os"
 
 	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/livegen"
 	"github.com/bilus/bennu/test"
 )
+
+var _ *livegen.Tree
 
 func main() {
 	var steps []test.Step
@@ -244,12 +253,12 @@ func main() {
 		os.Exit(1)
 	}
 	lv := bennu.NewCtx(context.Background(), "/", &url.URL{Path: "/"}, nil, false)
-	if err := json.NewEncoder(os.Stdout).Encode(test.RunSteps(lv, %sTree, %s, steps)); err != nil {
+	if err := json.NewEncoder(os.Stdout).Encode(test.RunSteps(lv, %s, %s, steps)); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
-`, page, c.New)
+`, tree, state)
 }
 
 // root returns the directory of the bennu module, two levels above this file.

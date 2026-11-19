@@ -20,3 +20,13 @@
 
       func main() { _ = helloTree }
   build_error: "undefined: helloTree"
+
+- name: a live template renders its markup
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx) {
+      <h1>Hi</h1>
+    }
+  steps:
+    - want: <h1>Hi</h1>
