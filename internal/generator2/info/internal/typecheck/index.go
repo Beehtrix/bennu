@@ -77,10 +77,12 @@ type Import struct {
 	Path string
 }
 
-// Error is a compile error at a line of a templ file.
+// Error is a compile error at a place of a templ file. Line and Col count
+// from 1; Col is 0 when the compiler gives none.
 type Error struct {
 	Path string
 	Line int
+	Col  int
 	Msg  string
 }
 
@@ -301,45 +303,46 @@ func signatureImports(pkg *packages.Package, fn *ast.FuncDecl) []Import {
 // templ file. It leaves out an unused import: the type check file holds
 // less code than the templ file, and go build reports a truly unused one.
 func (x *Index) addErrors(pkg *packages.Package, sources []Source) {
-	add := func(path string, line int, msg string) {
+	add := func(path string, line, col int, msg string) {
 		inSource := slices.ContainsFunc(sources, func(s Source) bool { return s.Path == path })
 		if inSource && !strings.Contains(msg, "imported and not used") {
-			x.errors = append(x.errors, Error{Path: path, Line: line, Msg: msg})
+			x.errors = append(x.errors, Error{Path: path, Line: line, Col: col, Msg: msg})
 		}
 	}
 	for _, e := range pkg.Errors {
 		if e.Kind != packages.ParseError {
 			continue
 		}
-		if path, line, ok := splitPosition(e.Pos); ok {
-			add(path, line, e.Msg)
+		if path, line, col, ok := splitPosition(e.Pos); ok {
+			add(path, line, col, e.Msg)
 		}
 	}
 	for _, e := range pkg.TypeErrors {
 		pos := e.Fset.Position(e.Pos)
-		add(pos.Filename, pos.Line, e.Msg)
+		add(pos.Filename, pos.Line, pos.Column, e.Msg)
 	}
 }
 
-// splitPosition splits the position of a loader's error into its path and
-// its line. It reports false for a position without a line.
+// splitPosition splits the position of a loader's error into its path,
+// its line and its column. The column is 0 for a position without one,
+// and ok is false for a position without a line.
 //
-//	/app/page.templ:3:19    /app/page.templ, 3
-//	/app/page.templ:3       /app/page.templ, 3
-func splitPosition(pos string) (path string, line int, ok bool) {
+//	/app/page.templ:3:19    /app/page.templ, 3, 19
+//	/app/page.templ:3       /app/page.templ, 3, 0
+func splitPosition(pos string) (path string, line, col int, ok bool) {
 	i := strings.LastIndexByte(pos, ':')
 	if i < 0 {
-		return "", 0, false
+		return "", 0, 0, false
 	}
 	last, err := strconv.Atoi(pos[i+1:])
 	if err != nil {
-		return "", 0, false
+		return "", 0, 0, false
 	}
 	rest := pos[:i]
 	if j := strings.LastIndexByte(rest, ':'); j >= 0 {
 		if line, err := strconv.Atoi(rest[j+1:]); err == nil {
-			return rest[:j], line, true
+			return rest[:j], line, last, true
 		}
 	}
-	return rest, last, true
+	return rest, last, 0, true
 }

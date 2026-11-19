@@ -52,6 +52,9 @@ type Case struct {
 	// Error is the generator's whole error, with each path relative to the
 	// module. A case with an Error runs no step.
 	Error string `yaml:"error"`
+	// Absent names files, relative to the module, that a case with an
+	// Error must not find after the generator's run.
+	Absent []string `yaml:"absent"`
 }
 
 // RunFile runs the cases of a YAML file, a list with Case's fields in lower
@@ -197,6 +200,11 @@ func run(t *testing.T, generate Generator, c Case) {
 		}
 		if got != c.Error {
 			t.Errorf("the generator reports\n%s\nwant\n%s", got, c.Error)
+		}
+		for _, name := range c.Absent {
+			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name))); err == nil {
+				t.Errorf("the failed run left the file %s", name)
+			}
 		}
 		return
 	}

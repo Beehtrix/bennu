@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/a-h/parse"
 	parser "github.com/a-h/templ/parser/v2"
 
 	"github.com/bilus/bennu/internal/generator2/info/internal/typecheck"
@@ -52,12 +53,24 @@ func parseFiles(dir string) ([]File, error) {
 		}
 		tree, err := parser.Parse(path)
 		if err != nil {
-			return fmt.Errorf("%s: %w", path, err)
+			return parseError(path, err)
 		}
 		files = append(files, File{path: path, tree: tree})
 		return nil
 	})
 	return files, err
+}
+
+// parseError puts the path, and the place when templ's parser gives one,
+// before a templ file's parse error.
+//
+//	page.templ:5:1: <div>: close tag not found
+func parseError(path string, err error) error {
+	var at parse.ParseError
+	if errors.As(err, &at) {
+		return fmt.Errorf("%s:%d:%d: %s", path, at.Pos.Line+1, at.Pos.Col+1, at.Msg)
+	}
+	return fmt.Errorf("%s: %w", path, err)
 }
 
 // buildIndex type checks the templ files and returns their index, or the files'
@@ -78,7 +91,7 @@ func buildIndex(files []File) (*typecheck.Index, error) {
 }
 
 // validateSignatures returns the error of each template's signature that
-// bennu rejects, at the template's line.
+// bennu rejects, at the place of the template's signature.
 func validateSignatures(files []File, index *typecheck.Index) error {
 	var errs []error
 	for _, f := range files {
@@ -92,7 +105,8 @@ func validateSignatures(files []File, index *typecheck.Index) error {
 				continue
 			}
 			if err := validateSignature(sig); err != nil {
-				errs = append(errs, fmt.Errorf("%s:%d: %w", f.path, t.Expression.Range.From.Line+1, err))
+				at := t.Expression.Range.From
+				errs = append(errs, fmt.Errorf("%s:%d:%d: %w", f.path, at.Line+1, at.Col+1, err))
 			}
 		}
 	}
@@ -138,12 +152,12 @@ func newPackages(files []File, index *typecheck.Index) []*Package {
 
 // joinCompileErrors joins the compile errors, adding location info, example:
 //
-//	page.templ:5: undefined: Missing
+//	page.templ:5:40: undefined: Missing
 //	page.templ:10: other declaration of a
 func joinCompileErrors(errs []typecheck.Error) error {
 	joined := make([]error, len(errs))
 	for i, e := range errs {
-		joined[i] = fmt.Errorf("%s:%d: %s", e.Path, e.Line, e.Msg)
+		joined[i] = fmt.Errorf("%s:%d:%d: %s", e.Path, e.Line, e.Col, e.Msg)
 	}
 	return errors.Join(joined...)
 }
