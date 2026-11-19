@@ -5,9 +5,6 @@ package emit
 import (
 	"bytes"
 	"fmt"
-	"strings"
-
-	parser "github.com/a-h/templ/parser/v2"
 
 	"github.com/bilus/bennu/internal/generator2/info"
 )
@@ -45,8 +42,9 @@ func (w *codeEmitter) emitHeader(packageClause string, imports []info.Import) {
 }
 
 // emitTreeFunc writes the tree function of a live template, and after it
-// the variable with the static parts of the template's markup. A template
-// with a receiver gets a tree function with the same receiver.
+// the variable with the static parts of the template's markup. Each slot
+// is the escaped text of its expression. A template with a receiver gets
+// a tree function with the same receiver.
 //
 //	func pageTree(lv bennu.Ctx, c *Counter) (*livegen.Tree, error) {
 //		t := livegen.New(pageStatics)
@@ -55,7 +53,7 @@ func (w *codeEmitter) emitHeader(packageClause string, imports []info.Import) {
 //	}
 //
 //	var pageStatics = []string{"<p>", "</p>"}
-func (w *codeEmitter) emitTreeFunc(t info.Template, statics []string, statements string) {
+func (w *codeEmitter) emitTreeFunc(t info.Template, statics, slots []string) {
 	sig := t.Signature()
 	w.useImport(livegenImport)
 	w.useImport(sig.Imports()...)
@@ -67,88 +65,11 @@ func (w *codeEmitter) emitTreeFunc(t info.Template, statics []string, statements
 	//`
 	//`func ~{receiver}~{sig.Name()}Tree(~{sig.ParamList()}) (*livegen.Tree, error) {
 	//`	t := livegen.New(~staticsVar)
-	//`~{statements}\
+	for i, expr := range slots {
+		//`	t.Set(~i, livegen.Text(~expr))
+	}
 	//`	return t, nil
 	//`}
 	//`
 	//`var ~staticsVar = []string{~@"statics}
-}
-
-// emitTextSlot writes the statement that fills a slot with an expression's
-// value as escaped text.
-func (w *codeEmitter) emitTextSlot(slot int, expr string) {
-	//`	t.Set(~slot, livegen.Text(~expr))
-}
-
-// emitMarkup writes the HTML of the nodes as templ renders them: static
-// markup into the tree's static parts, on one line, and each expression
-// as a slot. It returns an error for a node of any other kind.
-//
-//	<h1>Hi</h1>
-func (w *codeEmitter) emitMarkup(tree *treeBuilder, nodes []parser.Node) error {
-	nodes = withoutWhitespace(nodes)
-	for i, n := range nodes {
-		switch n := n.(type) {
-		case *parser.Text:
-			//`~{n.Value}\
-		case *parser.DocType:
-			//`<!doctype ~{n.Value}>\
-		case *parser.HTMLComment:
-			//`<!--~{n.Contents}-->\
-		case *parser.Element:
-			if err := w.emitElement(tree, n); err != nil {
-				return err
-			}
-		case *parser.StringExpression:
-			tree.closePart()
-			tree.statement(qudyCapture(func() { w.emitTextSlot(tree.lastSlot(), n.Expression.Value) }))
-		default:
-			return fmt.Errorf("a node of the kind %T is not supported yet", n)
-		}
-		if i+1 < len(nodes) && needsSpaceBetween(n, nodes[i+1]) {
-			space := " "
-			//`~{space}\
-		}
-	}
-	return nil
-}
-
-// emitElement writes an element: its tag with its attributes, its
-// children, and its closing tag unless it is void and empty. A handler
-// attribute's value is a slot.
-//
-//	<img src="/a.png" alt="A">
-func (w *codeEmitter) emitElement(tree *treeBuilder, n *parser.Element) error {
-	//`<~{n.Name}\
-	for _, a := range n.Attributes {
-		switch a := a.(type) {
-		case *parser.BoolConstantAttribute:
-			//` ~{a.Key.String()}\
-		case *parser.ConstantAttribute:
-			quote := `"`
-			if a.SingleQuote {
-				quote = "'"
-			}
-			//` ~{a.Key.String()}=~{quote}~{constantValue(a)}~{quote}\
-		case *parser.ExpressionAttribute:
-			if !strings.HasPrefix(a.Key.String(), "phx-") {
-				return fmt.Errorf("line %d: the attribute %s with an expression is not supported", n.Range.From.Line+1, a.Key.String())
-			}
-			//` ~{a.Key.String()}="\
-			tree.closePart()
-			tree.statement(qudyCapture(func() { w.emitTextSlot(tree.lastSlot(), a.Expression.Value) }))
-			//`"\
-		default:
-			return fmt.Errorf("line %d: an attribute of the kind %T is not supported yet", n.Range.From.Line+1, a)
-		}
-	}
-	//`>\
-	if n.IsVoidElement() && len(n.Children) == 0 {
-		return nil
-	}
-	if err := w.emitMarkup(tree, n.Children); err != nil {
-		return err
-	}
-	//`</~{n.Name}>\
-	return nil
 }

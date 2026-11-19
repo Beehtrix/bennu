@@ -82,14 +82,15 @@ func componentCode(p *info.Package, f info.File) ([]byte, error) {
 		if !ok || !t.IsLive() {
 			continue
 		}
-		tree := &treeBuilder{}
-		restore := qudyPush(tree.static)
-		err := w.emitMarkup(tree, node.Children)
-		restore()
+		statics, err := collectStatics(node.Children)
 		if err != nil {
 			return nil, err
 		}
-		w.emitTreeFunc(t, tree.statics(), tree.statements())
+		slots := collectSlots(node.Children)
+		if len(statics) != len(slots)+1 {
+			return nil, fmt.Errorf("internal error: the template %s has %d static parts for %d slots", t.Signature().Name(), len(statics), len(slots))
+		}
+		w.emitTreeFunc(t, statics, slots)
 		live = true
 	}
 	if !live {

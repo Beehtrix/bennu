@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{if .Spec}}{{.Spec.File}}{{else}}specs{{end}}</title>
+<style>
+:root { --bg: #fff; --fg: #222; --muted: #777; --line: #ddd; --code: #f5f5f5; --del: #fde8e8; --delfg: #a00; --add: #e4f5e4; --addfg: #060; }
+@media (prefers-color-scheme: dark) { :root { --bg: #1b1b1b; --fg: #ddd; --muted: #999; --line: #333; --code: #262626; --del: #4a1f1f; --delfg: #f99; --add: #1f3f1f; --addfg: #9f9; } }
+body { margin: 0 auto; max-width: 72rem; padding: 0 1rem 4rem; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, sans-serif; }
+a { color: inherit; }
+header { position: sticky; top: 0; display: flex; gap: 1rem; align-items: baseline; flex-wrap: wrap; padding: .6rem 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+header h1 { margin: 0; font-size: 1.1rem; }
+header input[type=search] { flex: 1; min-width: 12rem; font: inherit; padding: .2rem .4rem; }
+.counts { color: var(--muted); }
+pre, code { font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+pre { margin: 0; padding: .4rem .6rem; background: var(--code); border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+section.row { margin: 1.2rem 0; padding-top: .5rem; border-top: 1px solid var(--line); }
+section.row h2 { margin: .2rem 0 .5rem; font-size: 1rem; }
+section.row h2 small { margin-left: .5rem; color: var(--muted); font-weight: normal; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: .3rem .8rem; margin: 0; }
+dt { padding-top: .4rem; color: var(--muted); text-align: right; }
+dd { margin: 0; min-width: 0; }
+span.ctx, span.del, span.add { display: block; }
+.del { background: var(--del); color: var(--delfg); text-decoration: line-through; }
+.add { background: var(--add); color: var(--addfg); }
+body.plain pre.diff, body:not(.plain) pre.plain { display: none; }
+h2.pkg { margin: 1.2rem 0 .3rem; font-size: 1rem; }
+ul.index { padding: 0; list-style: none; }
+ul.index li { padding: .15rem 0; }
+</style>
+</head>
+<body>
+{{if .Spec}}
+<header>
+<h1><a href="/">specs</a> / {{.Spec.Path}}</h1>
+<span class="counts">{{rows (len .Spec.Rows)}}{{range .Spec.Counts}}, {{.Column}} {{.Filled}}/{{.Total}}{{end}}</span>
+<input id="q" type="search" placeholder="filter rows, or column:value" autofocus>
+<label><input id="plain" type="checkbox"> full expected</label>
+</header>
+{{range .Spec.Rows}}
+<section class="row" id="row-{{.N}}">
+<h2><a href="#row-{{.N}}">#{{.N}}</a> {{.Title}}<small>{{$.Spec.File}}:{{.Line}}</small></h2>
+<dl>
+{{range .Cells}}
+<dt>{{.Column}}</dt>
+<dd>{{if .Diff}}<pre class="diff">{{range .Diff}}<span class="{{.Kind}}">{{.Text}}</span>{{end}}</pre><pre class="plain">{{.Text}}</pre>{{else if .Short}}<code>{{.Text}}</code>{{else}}<pre>{{.Text}}</pre>{{end}}</dd>
+{{end}}
+</dl>
+</section>
+{{end}}
+<script>
+const q = document.getElementById('q');
+const rows = [...document.querySelectorAll('section.row')];
+function cellText(row, column) {
+  for (const dt of row.querySelectorAll('dt')) {
+    if (dt.textContent.toLowerCase() === column) return dt.nextElementSibling.textContent.trim().toLowerCase();
+  }
+  return ''; // an empty cell is left out of the page
+}
+function matches(row, term) {
+  const i = term.indexOf(':');
+  if (i > 0) return cellText(row, term.slice(0, i)) === term.slice(i + 1);
+  return row.textContent.toLowerCase().includes(term);
+}
+q.addEventListener('input', () => {
+  const terms = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+  for (const row of rows) row.hidden = !terms.every(term => matches(row, term));
+});
+document.getElementById('plain').addEventListener('change', e => document.body.classList.toggle('plain', e.target.checked));
+</script>
+{{else}}
+<header><h1>specs</h1><span class="counts">{{.Files}} files, {{.Rows}} rows</span></header>
+{{range .Groups}}
+<h2 class="pkg">{{.Package}}</h2>
+<ul class="index">
+{{range .Specs}}<li><a href="/spec/{{.Path}}">{{.File}}</a> <span class="counts">{{rows (len .Rows)}}{{range .Counts}}, {{.Column}} {{.Filled}}/{{.Total}}{{end}}</span></li>
+{{end}}</ul>
+{{end}}
+{{end}}
+</body>
+</html>
