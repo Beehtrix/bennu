@@ -84,8 +84,8 @@ func buildIndex(files []File) (*typecheck.Index, error) {
 	if err != nil {
 		return nil, err
 	}
-	if errs := index.Errors(); len(errs) > 0 {
-		return nil, joinCompileErrors(errs)
+	if err := index.Err(); err != nil {
+		return nil, err
 	}
 	return index, nil
 }
@@ -148,16 +148,4 @@ func newPackages(files []File, index *typecheck.Index) []*Package {
 		pkgs = append(pkgs, &Package{dir: dir, files: inDir, index: index})
 	}
 	return pkgs
-}
-
-// joinCompileErrors joins the compile errors, adding location info, example:
-//
-//	page.templ:5:40: undefined: Missing
-//	page.templ:10: other declaration of a
-func joinCompileErrors(errs []typecheck.Error) error {
-	joined := make([]error, len(errs))
-	for i, e := range errs {
-		joined[i] = fmt.Errorf("%s:%d:%d: %s", e.Path, e.Line, e.Col, e.Msg)
-	}
-	return errors.Join(joined...)
 }

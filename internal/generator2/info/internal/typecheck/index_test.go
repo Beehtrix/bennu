@@ -87,8 +87,8 @@ func TestIndex_Signature(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			index, _, trees := check(t, c.files)
-			if errs := index.Errors(); len(errs) > 0 {
-				t.Fatalf("the check reports %v", errs)
+			if err := index.Err(); err != nil {
+				t.Fatalf("the check reports %v", err)
 			}
 			sig, ok := index.Signature(template(t, trees[c.file], c.tmpl))
 			if !ok {
@@ -114,54 +114,73 @@ func TestIndex_Signature_TemplateOfAnotherIndex(t *testing.T) {
 	}
 }
 
-func TestIndex_Errors(t *testing.T) {
+func TestIndex_Err(t *testing.T) {
+	const (
+		head = "package main\n\n"
+		body = " {\n\t<h1>Hi</h1>\n}\n"
+	)
 	cases := []struct {
 		name  string
-		templ string // page.templ after its package clause, which ends on line 2
-		lines []int  // the line of each error
-		msg   string // a part of the first error's message
+		files map[string]string
+		want  string // the error with each path relative to the module, or "" for none
 	}{
 		{
 			name:  "an undefined type in a signature",
-			templ: "import \"github.com/bilus/bennu\"\n\ntempl page(lv bennu.Ctx, c *Missing) {\n\t<h1>Hi</h1>\n}\n",
-			lines: []int{5},
-			msg:   "undefined: Missing",
+			files: map[string]string{"page.templ": head + "import \"github.com/bilus/bennu\"\n\ntempl page(lv bennu.Ctx, c *Missing)" + body},
+			want:  "page.templ:5:29: undefined: Missing",
 		},
 		{
-			name:  "a template declared twice",
-			templ: "templ a() {\n\t<h1>Hi</h1>\n}\n\ntempl a() {\n\t<h1>Hi</h1>\n}\n",
-			lines: []int{3, 7},
-			msg:   "other declaration of a",
+			name:  "a template declared twice keeps the compiler's order",
+			files: map[string]string{"page.templ": head + "templ a()" + body + "\ntempl a()" + body},
+			want:  "page.templ:7:7: a redeclared in this block\npage.templ:3:7: \tother declaration of a",
+		},
+		{
+			name: "a redeclaration of a Go file's function",
+			files: map[string]string{
+				"page.templ": head + "templ page()" + body,
+				"page.go":    head + "func page() {}\n",
+			},
+			want: "page.templ:3:7: page redeclared in this block\npage.go:3:6: \tother declaration of page",
+		},
+		{
+			name: "a Go file's redeclaration of a template",
+			files: map[string]string{
+				"a.templ": head + "templ first()" + body,
+				"z.go":    head + "func first() {}\n",
+			},
+			want: "z.go:3:6: first redeclared in this block\na.templ:3:7: \tother declaration of first",
 		},
 		{
 			name:  "a syntax error in a signature",
-			templ: "templ hello(a int,, b) {\n\t<h1>Hi</h1>\n}\n",
-			lines: []int{3, 3},
-			msg:   "expected ')', found ','",
+			files: map[string]string{"page.templ": head + "templ hello(a int,, b)" + body},
+			want:  "page.templ:3:19: expected ')', found ','\npage.templ:3:22: missing parameter type",
 		},
 		{
 			name:  "a syntax error in the file's Go code",
-			templ: "func broken( {\n\ntempl hello() {\n\t<h1>Hi</h1>\n}\n",
-			lines: []int{3},
-			msg:   "expected ')', found '{'",
+			files: map[string]string{"page.templ": head + "func broken( {\n\ntempl hello()" + body},
+			want:  "page.templ:3:14: expected ')', found '{'",
+		},
+		{
+			name: "an error of a Go file alone",
+			files: map[string]string{
+				"page.templ": head + "templ page()" + body,
+				"main.go":    head + "func main() { _ = pageTree }\n",
+			},
+		},
+		{
+			name:  "an import that the signatures leave out",
+			files: map[string]string{"page.templ": head + "import \"time\"\n\ntempl page()" + body},
 		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			index, dir, _ := check(t, map[string]string{"page.templ": "package main\n\n" + c.templ})
-			errs := index.Errors()
-			var lines []int
-			for _, e := range errs {
-				if e.Path != filepath.Join(dir, "page.templ") || e.Msg == "" {
-					t.Errorf("got the error %+v, want a message at page.templ", e)
-				}
-				lines = append(lines, e.Line)
+			index, dir, _ := check(t, c.files)
+			got := ""
+			if err := index.Err(); err != nil {
+				got = strings.ReplaceAll(err.Error(), dir+string(filepath.Separator), "")
 			}
-			if !slices.Equal(lines, c.lines) {
-				t.Fatalf("got the errors %v, want one at each of the lines %v", errs, c.lines)
-			}
-			if c.msg == "" || !strings.Contains(errs[0].Msg, c.msg) {
-				t.Errorf("got the message %q, want %q in it", errs[0].Msg, c.msg)
+			if got != c.want {
+				t.Errorf("got the error\n%s\nwant\n%s", got, c.want)
 			}
 		})
 	}
@@ -172,7 +191,7 @@ func TestBuildIndex_NoSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if errs := index.Errors(); len(errs) != 0 {
-		t.Errorf("got the errors %v, want none", errs)
+	if err := index.Err(); err != nil {
+		t.Errorf("got the error %v, want none", err)
 	}
 }
