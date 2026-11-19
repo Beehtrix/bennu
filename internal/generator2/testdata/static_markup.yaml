@@ -89,3 +89,31 @@
     <p>b</p>
   steps:
     - want: <p>a</p><p>b</p>
+
+- name: a class attribute with extra spaces
+  body: <p class="  a   b  ">x</p>
+  steps:
+    - want: <p class="a b">x</p>
+
+- name: an attribute in single quotes
+  body: <p title='a "b"'>x</p>
+  steps:
+    - want: <p title='a "b"'>x</p>
+
+- name: text across lines
+  body: |-
+    <p>
+      a
+      b   c
+    </p>
+  steps:
+    - want: <p>a b   c</p>
+
+- name: text beside an inline element
+  body: |-
+    <p>
+      a <b>b</b>
+      c
+    </p>
+  steps:
+    - want: <p>a <b>b</b> c</p>

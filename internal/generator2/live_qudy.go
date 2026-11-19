@@ -53,27 +53,61 @@ func (w *codeEmitter) emitTreeFunc(name, params, markup string) {
 }
 
 // emitMarkup writes the HTML of nodes that hold static markup alone, on one
-// line, and returns an error for any other node.
+// line, as templ renders them, and returns an error for any other node.
 //
 //	<h1>Hi</h1>
 func (w *codeEmitter) emitMarkup(nodes []parser.Node) error {
-	for _, n := range nodes {
+	nodes = withoutWhitespace(nodes)
+	for i, n := range nodes {
 		switch n := n.(type) {
-		case *parser.Whitespace:
 		case *parser.Text:
-			//`~n.Value\
+			//`~{n.Value}\
+		case *parser.DocType:
+			//`<!doctype ~{n.Value}>\
+		case *parser.HTMLComment:
+			//`<!--~{n.Contents}-->\
 		case *parser.Element:
-			if len(n.Attributes) > 0 {
-				return fmt.Errorf("line %d: an attribute is not supported yet", n.Range.From.Line+1)
-			}
-			//`<~n.Name>\
-			if err := w.emitMarkup(n.Children); err != nil {
+			if err := w.emitElement(n); err != nil {
 				return err
 			}
-			//`</~n.Name>\
 		default:
 			return fmt.Errorf("a node of the kind %T is not supported yet", n)
 		}
+		if i+1 < len(nodes) && needsSpaceBetween(n, nodes[i+1]) {
+			space := " "
+			//`~{space}\
+		}
 	}
+	return nil
+}
+
+// emitElement writes an element with constant attributes: its tag, its
+// children, and its closing tag unless it is void and empty.
+//
+//	<img src="/a.png" alt="A">
+func (w *codeEmitter) emitElement(n *parser.Element) error {
+	//`<~{n.Name}\
+	for _, a := range n.Attributes {
+		switch a := a.(type) {
+		case *parser.BoolConstantAttribute:
+			//` ~{a.Key.String()}\
+		case *parser.ConstantAttribute:
+			quote := `"`
+			if a.SingleQuote {
+				quote = "'"
+			}
+			//` ~{a.Key.String()}=~{quote}~{constantValue(a)}~{quote}\
+		default:
+			return fmt.Errorf("line %d: an attribute of the kind %T is not supported yet", n.Range.From.Line+1, a)
+		}
+	}
+	//`>\
+	if n.IsVoidElement() && len(n.Children) == 0 {
+		return nil
+	}
+	if err := w.emitMarkup(n.Children); err != nil {
+		return err
+	}
+	//`</~{n.Name}>\
 	return nil
 }

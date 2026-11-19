@@ -64,35 +64,82 @@ func %vTree(%v) (*livegen.Tree, error) {
 }
 
 // emitMarkup writes the HTML of nodes that hold static markup alone, on one
-// line, and returns an error for any other node.
+// line, as templ renders them, and returns an error for any other node.
 //
 //	<h1>Hi</h1>
 func (w *codeEmitter) emitMarkup(nodes []parser.Node) error {
 	qudyOut := qudyDispatch(func(format string, args ...any) { w.emit(format, args...) })
 //line live_qudy.go:60
-	for _, n := range nodes {
+	nodes = withoutWhitespace(nodes)
+	for i, n := range nodes {
 		switch n := n.(type) {
-		case *parser.Whitespace:
 		case *parser.Text:
 //line live_qudy.go:64
 			qudyOut(`%v`, n.Value)
 //line live_qudy.go:65
-		case *parser.Element:
-			if len(n.Attributes) > 0 {
-				return fmt.Errorf("line %d: an attribute is not supported yet", n.Range.From.Line+1)
-			}
+		case *parser.DocType:
+//line live_qudy.go:66
+			qudyOut(`<!doctype %v>`, n.Value)
+//line live_qudy.go:67
+		case *parser.HTMLComment:
+//line live_qudy.go:68
+			qudyOut(`<!--%v-->`, n.Contents)
 //line live_qudy.go:69
-			qudyOut(`<%v>`, n.Name)
-//line live_qudy.go:70
-			if err := w.emitMarkup(n.Children); err != nil {
+		case *parser.Element:
+			if err := w.emitElement(n); err != nil {
 				return err
 			}
-//line live_qudy.go:73
-			qudyOut(`</%v>`, n.Name)
-//line live_qudy.go:74
 		default:
 			return fmt.Errorf("a node of the kind %T is not supported yet", n)
 		}
+		if i+1 < len(nodes) && needsSpaceBetween(n, nodes[i+1]) {
+			space := " "
+//line live_qudy.go:78
+			qudyOut(`%v`, space)
+//line live_qudy.go:79
+		}
 	}
+	return nil
+}
+
+// emitElement writes an element with constant attributes: its tag, its
+// children, and its closing tag unless it is void and empty.
+//
+//	<img src="/a.png" alt="A">
+func (w *codeEmitter) emitElement(n *parser.Element) error {
+	qudyOut := qudyDispatch(func(format string, args ...any) { w.emit(format, args...) })
+//line live_qudy.go:89
+	qudyOut(`<%v`, n.Name)
+//line live_qudy.go:90
+	for _, a := range n.Attributes {
+		switch a := a.(type) {
+		case *parser.BoolConstantAttribute:
+//line live_qudy.go:93
+			qudyOut(` %v`, a.Key.String())
+//line live_qudy.go:94
+		case *parser.ConstantAttribute:
+			quote := `"`
+			if a.SingleQuote {
+				quote = "'"
+			}
+//line live_qudy.go:99
+			qudyOut(` %v=%v%v%v`, a.Key.String(), quote, constantValue(a), quote)
+//line live_qudy.go:100
+		default:
+			return fmt.Errorf("line %d: an attribute of the kind %T is not supported yet", n.Range.From.Line+1, a)
+		}
+	}
+//line live_qudy.go:104
+	qudyOut(`>`)
+//line live_qudy.go:105
+	if n.IsVoidElement() && len(n.Children) == 0 {
+		return nil
+	}
+	if err := w.emitMarkup(n.Children); err != nil {
+		return err
+	}
+//line live_qudy.go:111
+	qudyOut(`</%v>`, n.Name)
+//line live_qudy.go:112
 	return nil
 }
