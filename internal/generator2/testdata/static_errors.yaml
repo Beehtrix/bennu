@@ -1,0 +1,21 @@
+# Errors of static templates.
+
+- name: a live template with type parameters
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ list[T any](lv bennu.Ctx, xs []T) {
+      <h1>Hi</h1>
+    }
+  error: "page.templ:5: the live template list has type parameters, which bennu does not support; use concrete types"
+
+- name: a live template whose receiver has type parameters
+  state: |
+    type Box[T any] struct{ V T }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ (b Box[T]) view(lv bennu.Ctx) {
+      <h1>Hi</h1>
+    }
+  error: "page.templ:5: the live template view has type parameters, which bennu does not support; use concrete types"

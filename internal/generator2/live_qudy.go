@@ -44,20 +44,26 @@ func (w *codeEmitter) emitHeader(packageClause string, imports []info.Import) {
 }
 
 // emitTreeFunc writes the tree function of a live template whose markup is
-// static.
+// static. A template with a receiver gets a tree function with the same
+// receiver.
 //
 //	func pageTree(lv bennu.Ctx) (*livegen.Tree, error) {
 //	     ^^^^     ^^^^^^^^^^^^
-//	     name     params
+//	     name     parameters
 //		return livegen.New([]string{"<h1>Hi</h1>"}), nil
 //		                            ^^^^^^^^^^^^^
 //		                            markup
 //	}
 func (w *codeEmitter) emitTreeFunc(t info.Template, markup string) {
+	sig := t.Signature()
 	w.useImport(livegenImport)
-	w.useImport(t.Imports()...)
+	w.useImport(sig.Imports()...)
+	receiver := ""
+	if r, ok := sig.Receiver(); ok {
+		receiver = "(" + r.String() + ") "
+	}
 	//`
-	//`func ~{t.Name()}Tree(~{t.Params()}) (*livegen.Tree, error) {
+	//`func ~{receiver}~{sig.Name()}Tree(~{sig.ParamList()}) (*livegen.Tree, error) {
 	//`	return livegen.New([]string{~"markup}), nil
 	//`}
 }

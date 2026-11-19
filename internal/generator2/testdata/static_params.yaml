@@ -143,3 +143,103 @@
   plain: hello("a", 1)
   steps:
     - want: <h1>Hi</h1>
+
+- name: a parameter of each further form of type
+  state: |
+    const size = 3
+
+    type Box[T any] struct{ V T }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ wide(lv bennu.Ctx, xs [size]int, m map[string][]int, ch <-chan int, s struct{ A int }, i interface{ String() string }, b Box[int], _ bool) {
+      <h1>Hi</h1>
+    }
+  files:
+    page.go: |
+      package main
+
+      import (
+      	"github.com/bilus/bennu"
+      	"github.com/bilus/bennu/livegen"
+      )
+
+      func pageTree(lv bennu.Ctx) (*livegen.Tree, error) {
+      	return wideTree(lv, [size]int{}, nil, nil, struct{ A int }{}, nil, Box[int]{}, true)
+      }
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: a live template with an unnamed Ctx
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(bennu.Ctx) {
+      <h1>Hi</h1>
+    }
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: a live template with a pointer receiver
+  state: |
+    type Counter struct{ N int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ (c *Counter) view(lv bennu.Ctx) {
+      <h1>Hi</h1>
+    }
+  files:
+    page.go: |
+      package main
+
+      import (
+      	"github.com/bilus/bennu"
+      	"github.com/bilus/bennu/livegen"
+      )
+
+      func pageTree(lv bennu.Ctx) (*livegen.Tree, error) { return (&Counter{}).viewTree(lv) }
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: a live template with a value receiver
+  state: |
+    type Card struct{ Title string }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ (c Card) view(lv bennu.Ctx, n int) {
+      <h1>Hi</h1>
+    }
+  files:
+    page.go: |
+      package main
+
+      import (
+      	"github.com/bilus/bennu"
+      	"github.com/bilus/bennu/livegen"
+      )
+
+      func pageTree(lv bennu.Ctx) (*livegen.Tree, error) { return Card{}.viewTree(lv, 1) }
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: a plain template with a receiver
+  state: |
+    type Card struct{ Title string }
+  templ: |
+    templ (c Card) view() {
+      <h1>Hi</h1>
+    }
+  plain: Card{}.view()
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: a plain template with type parameters
+  templ: |
+    templ list[T any](xs []T) {
+      <h1>Hi</h1>
+    }
+  plain: list([]int{1})
+  steps:
+    - want: <h1>Hi</h1>

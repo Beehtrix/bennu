@@ -60,27 +60,33 @@ import (
 }
 
 // emitTreeFunc writes the tree function of a live template whose markup is
-// static.
+// static. A template with a receiver gets a tree function with the same
+// receiver.
 //
 //	func pageTree(lv bennu.Ctx) (*livegen.Tree, error) {
 //	     ^^^^     ^^^^^^^^^^^^
-//	     name     params
+//	     name     parameters
 //		return livegen.New([]string{"<h1>Hi</h1>"}), nil
 //		                            ^^^^^^^^^^^^^
 //		                            markup
 //	}
 func (w *codeEmitter) emitTreeFunc(t info.Template, markup string) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { w.emit(format, args...) })
-//line live_qudy.go:57
+//line live_qudy.go:58
+	sig := t.Signature()
 	w.useImport(livegenImport)
-	w.useImport(t.Imports()...)
-//line live_qudy.go:59
+	w.useImport(sig.Imports()...)
+	receiver := ""
+	if r, ok := sig.Receiver(); ok {
+		receiver = "(" + r.String() + ") "
+	}
+//line live_qudy.go:65
 	qudyOut(`
-func %vTree(%v) (*livegen.Tree, error) {
+func %v%vTree(%v) (*livegen.Tree, error) {
 	return livegen.New([]string{%q}), nil
 }
-`, /*line live_qudy.go:60*/ t.Name(), t.Params() /*line live_qudy.go:61*/, fmt.Sprint(markup))
-//line live_qudy.go:63
+`, /*line live_qudy.go:66*/ receiver, sig.Name(), sig.ParamList() /*line live_qudy.go:67*/, fmt.Sprint(markup))
+//line live_qudy.go:69
 }
 
 // emitMarkup writes the HTML of nodes that hold static markup alone, on one
@@ -89,22 +95,22 @@ func %vTree(%v) (*livegen.Tree, error) {
 //	<h1>Hi</h1>
 func (w *codeEmitter) emitMarkup(nodes []parser.Node) error {
 	qudyOut := qudyDispatch(func(format string, args ...any) { w.emit(format, args...) })
-//line live_qudy.go:70
+//line live_qudy.go:76
 	nodes = withoutWhitespace(nodes)
 	for i, n := range nodes {
 		switch n := n.(type) {
 		case *parser.Text:
-//line live_qudy.go:74
+//line live_qudy.go:80
 			qudyOut(`%v`, n.Value)
-//line live_qudy.go:75
+//line live_qudy.go:81
 		case *parser.DocType:
-//line live_qudy.go:76
+//line live_qudy.go:82
 			qudyOut(`<!doctype %v>`, n.Value)
-//line live_qudy.go:77
+//line live_qudy.go:83
 		case *parser.HTMLComment:
-//line live_qudy.go:78
+//line live_qudy.go:84
 			qudyOut(`<!--%v-->`, n.Contents)
-//line live_qudy.go:79
+//line live_qudy.go:85
 		case *parser.Element:
 			if err := w.emitElement(n); err != nil {
 				return err
@@ -114,9 +120,9 @@ func (w *codeEmitter) emitMarkup(nodes []parser.Node) error {
 		}
 		if i+1 < len(nodes) && needsSpaceBetween(n, nodes[i+1]) {
 			space := " "
-//line live_qudy.go:88
+//line live_qudy.go:94
 			qudyOut(`%v`, space)
-//line live_qudy.go:89
+//line live_qudy.go:95
 		}
 	}
 	return nil
@@ -128,38 +134,38 @@ func (w *codeEmitter) emitMarkup(nodes []parser.Node) error {
 //	<img src="/a.png" alt="A">
 func (w *codeEmitter) emitElement(n *parser.Element) error {
 	qudyOut := qudyDispatch(func(format string, args ...any) { w.emit(format, args...) })
-//line live_qudy.go:99
+//line live_qudy.go:105
 	qudyOut(`<%v`, n.Name)
-//line live_qudy.go:100
+//line live_qudy.go:106
 	for _, a := range n.Attributes {
 		switch a := a.(type) {
 		case *parser.BoolConstantAttribute:
-//line live_qudy.go:103
+//line live_qudy.go:109
 			qudyOut(` %v`, a.Key.String())
-//line live_qudy.go:104
+//line live_qudy.go:110
 		case *parser.ConstantAttribute:
 			quote := `"`
 			if a.SingleQuote {
 				quote = "'"
 			}
-//line live_qudy.go:109
+//line live_qudy.go:115
 			qudyOut(` %v=%v%v%v`, a.Key.String(), quote, constantValue(a), quote)
-//line live_qudy.go:110
+//line live_qudy.go:116
 		default:
 			return fmt.Errorf("line %d: an attribute of the kind %T is not supported yet", n.Range.From.Line+1, a)
 		}
 	}
-//line live_qudy.go:114
+//line live_qudy.go:120
 	qudyOut(`>`)
-//line live_qudy.go:115
+//line live_qudy.go:121
 	if n.IsVoidElement() && len(n.Children) == 0 {
 		return nil
 	}
 	if err := w.emitMarkup(n.Children); err != nil {
 		return err
 	}
-//line live_qudy.go:121
+//line live_qudy.go:127
 	qudyOut(`</%v>`, n.Name)
-//line live_qudy.go:122
+//line live_qudy.go:128
 	return nil
 }

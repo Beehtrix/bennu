@@ -6,6 +6,8 @@ import (
 	"cmp"
 	"fmt"
 	"go/ast"
+	"go/printer"
+	"go/token"
 	"go/types"
 	"maps"
 	"path/filepath"
@@ -19,29 +21,19 @@ import (
 
 // Index answers questions about checked templ files.
 type Index struct {
-	signatures map[*parser.HTMLTemplate]*types.Signature
-	imports    map[*parser.HTMLTemplate][]Import
+	signatures map[*parser.HTMLTemplate]Signature
 	errors     []Error
 }
 
 func newIndex() *Index {
-	return &Index{
-		signatures: map[*parser.HTMLTemplate]*types.Signature{},
-		imports:    map[*parser.HTMLTemplate][]Import{},
-	}
+	return &Index{signatures: map[*parser.HTMLTemplate]Signature{}}
 }
 
 // Signature returns a template's checked signature. It reports false for
 // a template of another index or one that failed to compile.
-func (x *Index) Signature(t *parser.HTMLTemplate) (*types.Signature, bool) {
+func (x *Index) Signature(t *parser.HTMLTemplate) (Signature, bool) {
 	sig, ok := x.signatures[t]
 	return sig, ok
-}
-
-// Imports returns the imports that a template's signature names, sorted
-// by path, then name.
-func (x *Index) Imports(t *parser.HTMLTemplate) []Import {
-	return slices.Clone(x.imports[t])
 }
 
 // Errors returns the compile errors inside the templ files, sorted by
@@ -54,6 +46,28 @@ func (x *Index) Errors() []Error {
 type Source struct {
 	Path string
 	Tree *parser.TemplateFile
+}
+
+// Signature is a template's function as written and as checked.
+type Signature struct {
+	Name string
+	// Receiver is nil for a template without a receiver.
+	Receiver *Param
+	Params   []Param
+	// Generic reports type parameters of the function or of its
+	// receiver's type.
+	Generic bool
+	// Imports are the imports that the signature names, sorted by path,
+	// then name.
+	Imports []Import
+}
+
+// Param is one parameter or receiver. Text is its type as written, and
+// Name is empty for an unnamed one.
+type Param struct {
+	Name string
+	Text string
+	Type types.Type
 }
 
 // Import is one import of a templ file as its code names it. Name is
@@ -187,11 +201,57 @@ func (x *Index) addSignatures(pkg *packages.Package, templates map[location]*par
 				continue
 			}
 			if obj, ok := pkg.TypesInfo.Defs[fn.Name].(*types.Func); ok {
-				x.signatures[t] = obj.Signature()
-				x.imports[t] = signatureImports(pkg, fn)
+				x.signatures[t] = newSignature(pkg, fn, obj.Signature())
 			}
 		}
 	}
+}
+
+// newSignature describes a checked function: each piece's text from its
+// syntax, each type from the checker.
+func newSignature(pkg *packages.Package, fn *ast.FuncDecl, checked *types.Signature) Signature {
+	sig := Signature{
+		Name:    fn.Name.Name,
+		Generic: checked.TypeParams().Len() > 0 || checked.RecvTypeParams().Len() > 0,
+		Imports: signatureImports(pkg, fn),
+	}
+	if fn.Recv != nil && checked.Recv() != nil {
+		receivers := paramsOf(pkg.Fset, fn.Recv, func(int) types.Type { return checked.Recv().Type() })
+		sig.Receiver = &receivers[0]
+	}
+	sig.Params = paramsOf(pkg.Fset, fn.Type.Params, func(i int) types.Type { return checked.Params().At(i).Type() })
+	return sig
+}
+
+// paramsOf returns one Param per name of each field, or one per field
+// without a name. checkedType gives the type of the parameter at an index.
+//
+//	a, b string, c ...int    a string; b string; c ...int
+func paramsOf(fset *token.FileSet, fields *ast.FieldList, checkedType func(i int) types.Type) []Param {
+	var params []Param
+	add := func(name string, field *ast.Field) {
+		params = append(params, Param{Name: name, Text: sourceText(fset, field.Type), Type: checkedType(len(params))})
+	}
+	for _, field := range fields.List {
+		if len(field.Names) == 0 {
+			add("", field)
+		}
+		for _, name := range field.Names {
+			add(name.Name, field)
+		}
+	}
+	return params
+}
+
+// sourceText prints a type expression as Go source.
+func sourceText(fset *token.FileSet, e ast.Expr) string {
+	var b strings.Builder
+	if err := printer.Fprint(&b, fset, e); err != nil {
+		// The expression comes from a parsed file, so the printer has no
+		// reason to fail; types.ExprString is its shortened form.
+		return types.ExprString(e)
+	}
+	return b.String()
 }
 
 // signatureImports returns the imports named by a function's receiver,

@@ -1,5 +1,7 @@
 package info
 
+import "github.com/bilus/bennu/internal/generator2/info/internal/typecheck"
+
 // Import is one import of a Go file.
 type Import struct {
 	name string
@@ -10,6 +12,10 @@ type Import struct {
 // package's own name, an alias, or "." for a dot import.
 func NewImport(name, path string) Import {
 	return Import{name: name, path: path}
+}
+
+func newImport(i typecheck.Import) Import {
+	return NewImport(i.Name, i.Path)
 }
 
 // Name returns the import's alias, "." for a dot import, or "" for none.

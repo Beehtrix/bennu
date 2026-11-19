@@ -95,8 +95,8 @@ func TestIndex_Signature(t *testing.T) {
 				t.Fatal("the index has no signature for a checked template")
 			}
 			var got []string
-			for v := range sig.Params().Variables() {
-				got = append(got, types.Unalias(v.Type()).String())
+			for _, p := range sig.Params {
+				got = append(got, types.Unalias(p.Type).String())
 			}
 			if !slices.Equal(got, c.want) {
 				t.Errorf("got the parameter types %v, want %v", got, c.want)

@@ -31,6 +31,9 @@ func Load(dir string) (*Module, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := unsupportedTemplates(files, index); err != nil {
+		return nil, err
+	}
 	return &Module{pkgs: newPackages(files, index)}, nil
 }
 
@@ -71,6 +74,29 @@ func buildIndex(files []File) (*typecheck.Index, error) {
 		return nil, joinCompileErrors(errs)
 	}
 	return index, nil
+}
+
+// unsupportedTemplates returns one error per live template that bennu
+// generates no code for: one with type parameters, its own or its
+// receiver type's.
+func unsupportedTemplates(files []File, index *typecheck.Index) error {
+	var errs []error
+	for _, f := range files {
+		for _, n := range f.tree.Nodes {
+			t, ok := n.(*parser.HTMLTemplate)
+			if !ok {
+				continue
+			}
+			sig, ok := index.Signature(t)
+			if !ok || !sig.Generic || !newTemplate(sig).IsLive() {
+				continue
+			}
+			// TODO(bilus): Add support for generic state types.
+			line := t.Expression.Range.From.Line + 1
+			errs = append(errs, fmt.Errorf("%s:%d: the live template %s has type parameters, which bennu does not support; use concrete types", f.path, line, sig.Name))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // newPackages returns one package per directory of the files, sorted by
