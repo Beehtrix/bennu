@@ -41,6 +41,9 @@ type Case struct {
 	// hello(). A case with it renders that component without a Ctx, in place
 	// of a live page, and its steps hold no click.
 	Plain string `yaml:"plain"`
+	// Body is a template's body. A case with it runs its steps twice, on
+	// a plain and on a live template with that body, and holds no Templ.
+	Body string `yaml:"body"`
 	// BuildError is a part of go build's output for a module that must not
 	// build. A case with it holds its own main function among Files, and it
 	// runs no step.
@@ -116,8 +119,27 @@ func Run(t *testing.T, generate Generator, cases []Case) {
 		t.Skip("no go command on the path")
 	}
 	for _, c := range cases {
+		if c.Body != "" {
+			t.Run(c.Name, func(t *testing.T) {
+				for kind, c := range c.plainAndLive() {
+					t.Run(kind, func(t *testing.T) { run(t, generate, c) })
+				}
+			})
+			continue
+		}
 		t.Run(c.Name, func(t *testing.T) { run(t, generate, c) })
 	}
+}
+
+// plainAndLive returns the case of a plain and of a live template with the
+// case's body.
+func (c Case) plainAndLive() map[string]Case {
+	plain, live := c, c
+	plain.Body, live.Body = "", ""
+	plain.Templ = "templ view() {\n" + c.Body + "\n}"
+	plain.Plain = "view()"
+	live.Templ = "import \"github.com/bilus/bennu\"\n\ntempl page(lv bennu.Ctx) {\n" + c.Body + "\n}"
+	return map[string]Case{"plain": plain, "live": live}
 }
 
 func run(t *testing.T, generate Generator, c Case) {

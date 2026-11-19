@@ -1,0 +1,91 @@
+# Static markup of every kind. Each case runs on a plain and on a live
+# template, and both give the same HTML.
+
+- name: text
+  body: Hi
+  steps:
+    - want: Hi
+
+- name: nested elements
+  body: <div><p>Hi</p></div>
+  steps:
+    - want: <div><p>Hi</p></div>
+
+- name: an empty element
+  body: <div></div>
+  steps:
+    - want: <div></div>
+
+- name: constant attributes
+  body: <a href="/home" class="link">Home</a>
+  steps:
+    - want: <a href="/home" class="link">Home</a>
+
+- name: an attribute without a value
+  body: <input type="checkbox" checked/>
+  steps:
+    - want: <input type="checkbox" checked>
+
+- name: an entity in an attribute
+  body: <a title="a &amp; b">x</a>
+  steps:
+    - want: <a title="a &amp; b">x</a>
+
+- name: a void element
+  body: <br/>
+  steps:
+    - want: <br>
+
+- name: a void element with attributes
+  body: <img src="/a.png" alt="A"/>
+  steps:
+    - want: <img src="/a.png" alt="A">
+
+- name: an HTML comment
+  body: <!-- note -->
+  steps:
+    - want: <!-- note -->
+
+- name: a doctype
+  body: <!DOCTYPE html>
+  steps:
+    - want: <!doctype html>
+
+- name: text keeps its quotes
+  body: <p>He said "hi" and 'bye'</p>
+  steps:
+    - want: <p>He said "hi" and 'bye'</p>
+
+- name: text keeps its entities
+  body: <p>a &amp; b &lt; c</p>
+  steps:
+    - want: <p>a &amp; b &lt; c</p>
+
+- name: text keeps a backslash
+  body: <p>a\b</p>
+  steps:
+    - want: <p>a\b</p>
+
+- name: text outside ASCII
+  body: <p>zażółć</p>
+  steps:
+    - want: <p>zażółć</p>
+
+- name: a space between inline elements
+  body: <b>a</b> <i>b</i>
+  steps:
+    - want: <b>a</b> <i>b</i>
+
+- name: a newline between inline elements
+  body: |-
+    <b>a</b>
+    <i>b</i>
+  steps:
+    - want: <b>a</b> <i>b</i>
+
+- name: no space beside a block element
+  body: |-
+    <p>a</p>
+    <p>b</p>
+  steps:
+    - want: <p>a</p><p>b</p>
