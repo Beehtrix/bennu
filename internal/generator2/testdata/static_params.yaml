@@ -1,0 +1,145 @@
+# Static templates with parameters that the markup does not use.
+
+- name: a live template takes its state beside the Ctx
+  state: |
+    type Counter struct{ N int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <h1>Hi</h1>
+    }
+  new: "&Counter{}"
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: the Ctx may have any name
+  state: |
+    type Counter struct{ N int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(xxx bennu.Ctx, c *Counter) {
+      <h1>Hi</h1>
+    }
+  new: "&Counter{}"
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: a live template takes several parameters
+  state: |
+    type Counter struct{ N int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ wide(lv bennu.Ctx, c *Counter, title string, n int) {
+      <h1>Hi</h1>
+    }
+  files:
+    page.go: |
+      package main
+
+      import (
+      	"github.com/bilus/bennu"
+      	"github.com/bilus/bennu/livegen"
+      )
+
+      func pageTree(lv bennu.Ctx, c *Counter) (*livegen.Tree, error) { return wideTree(lv, c, "t", 3) }
+  new: "&Counter{}"
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: parameters may share a type
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ wide(lv bennu.Ctx, a, b string) {
+      <h1>Hi</h1>
+    }
+  files:
+    page.go: |
+      package main
+
+      import (
+      	"github.com/bilus/bennu"
+      	"github.com/bilus/bennu/livegen"
+      )
+
+      func pageTree(lv bennu.Ctx) (*livegen.Tree, error) { return wideTree(lv, "a", "b") }
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: a parameter may be variadic
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ wide(lv bennu.Ctx, names ...string) {
+      <h1>Hi</h1>
+    }
+  files:
+    page.go: |
+      package main
+
+      import (
+      	"github.com/bilus/bennu"
+      	"github.com/bilus/bennu/livegen"
+      )
+
+      func pageTree(lv bennu.Ctx) (*livegen.Tree, error) { return wideTree(lv, "a", "b") }
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: a parameter may be a function
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ wide(lv bennu.Ctx, f func(int) (string, error)) {
+      <h1>Hi</h1>
+    }
+  files:
+    page.go: |
+      package main
+
+      import (
+      	"github.com/bilus/bennu"
+      	"github.com/bilus/bennu/livegen"
+      )
+
+      func pageTree(lv bennu.Ctx) (*livegen.Tree, error) { return wideTree(lv, nil) }
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: a parameter may have a type of an imported package
+  templ: |
+    import (
+    	"time"
+
+    	"github.com/bilus/bennu"
+    )
+
+    templ wide(lv bennu.Ctx, at time.Time) {
+      <h1>Hi</h1>
+    }
+  files:
+    page.go: |
+      package main
+
+      import (
+      	"time"
+
+      	"github.com/bilus/bennu"
+      	"github.com/bilus/bennu/livegen"
+      )
+
+      func pageTree(lv bennu.Ctx) (*livegen.Tree, error) { return wideTree(lv, time.Time{}) }
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: a plain template takes parameters
+  templ: |
+    templ hello(name string, n int) {
+      <h1>Hi</h1>
+    }
+  plain: hello("a", 1)
+  steps:
+    - want: <h1>Hi</h1>
