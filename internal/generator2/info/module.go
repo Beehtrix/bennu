@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -19,31 +19,19 @@ type Module struct {
 	pkgs []*Package
 }
 
-// Load parses and type checks the templ files of dir and of every
-// directory below it. Each directory with a templ file gives one package.
-// The directory must stand in a Go module.
+// Load parses and type checks the templ files of dir and of every directory
+// below it. Each directory with a templ file gives one package. The directory
+// must stand in a Go module.
 func Load(dir string) (*Module, error) {
-	m := &Module{}
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || !d.IsDir() {
-			return err
-		}
-		p, err := loadPackage(path)
-		if err != nil {
-			return err
-		}
-		if len(p.files) > 0 {
-			m.pkgs = append(m.pkgs, p)
-		}
-		return nil
-	})
+	files, err := parseFiles(dir)
 	if err != nil {
 		return nil, err
 	}
-	if err := m.describeTemplates(); err != nil {
+	index, err := buildIndex(files)
+	if err != nil {
 		return nil, err
 	}
-	return m, nil
+	return &Module{pkgs: newPackages(files, index)}, nil
 }
 
 // Packages returns the module's packages.
@@ -51,66 +39,62 @@ func (m *Module) Packages() []*Package {
 	return slices.Clone(m.pkgs)
 }
 
-// loadPackage parses the templ files that in a single dir.
-func loadPackage(dir string) (*Package, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	p := &Package{dir: dir, templates: map[*parser.HTMLTemplate]Template{}}
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".templ") {
-			continue
+// parseFiles parses every templ file of dir and of the directories below it.
+func parseFiles(dir string) ([]File, error) {
+	var files []File
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".templ") {
+			return err
 		}
-		path := filepath.Join(dir, e.Name())
 		tree, err := parser.Parse(path)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
+			return fmt.Errorf("%s: %w", path, err)
 		}
-		p.files = append(p.files, File{path: path, tree: tree})
-	}
-	return p, nil
+		files = append(files, File{path: path, tree: tree})
+		return nil
+	})
+	return files, err
 }
 
-// describeTemplates type checks every templ file of the module and records
-// each template under its node. It returns the compile errors of the templ
-// files as one error.
-func (m *Module) describeTemplates() error {
-	var sources []typecheck.Source
-	for _, p := range m.pkgs {
-		for _, f := range p.files {
-			sources = append(sources, typecheck.Source{Path: f.path, Tree: f.tree})
-		}
+// buildIndex type checks the templ files and returns their index, or the files'
+// compile errors as one error.
+func buildIndex(files []File) (*typecheck.Index, error) {
+	sources := make([]typecheck.Source, len(files))
+	for i, f := range files {
+		sources[i] = typecheck.Source{Path: f.path, Tree: f.tree}
 	}
 	index, err := typecheck.BuildIndex(sources)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if errs := index.Errors(); len(errs) > 0 {
-		return compileError(errs)
+		return nil, joinCompileErrors(errs)
 	}
-	for _, p := range m.pkgs {
-		for _, f := range p.files {
-			for _, n := range f.tree.Nodes {
-				t, ok := n.(*parser.HTMLTemplate)
-				if !ok {
-					continue
-				}
-				sig, ok := index.Signature(t)
-				if !ok {
-					return fmt.Errorf("%s: internal error: the type check has no signature for the template %s", f.path, t.Expression.Value)
-				}
-				p.templates[t] = newTemplate(t, sig)
-			}
-		}
-	}
-	return nil
+	return index, nil
 }
 
-// compileError joins the compile errors, one per line, each at its place.
+// newPackages returns one package per directory of the files, sorted by
+// directory, each with its files sorted by path.
+func newPackages(files []File, index *typecheck.Index) []*Package {
+	byDir := map[string][]File{}
+	for _, f := range files {
+		dir := filepath.Dir(f.path)
+		byDir[dir] = append(byDir[dir], f)
+	}
+	var pkgs []*Package
+	for _, dir := range slices.Sorted(maps.Keys(byDir)) {
+		inDir := byDir[dir]
+		slices.SortFunc(inDir, func(a, b File) int { return strings.Compare(a.path, b.path) })
+		pkgs = append(pkgs, &Package{dir: dir, files: inDir, index: index})
+	}
+	return pkgs
+}
+
+// joinCompileErrors joins the compile errors, adding location info, example:
 //
 //	page.templ:5: undefined: Missing
-func compileError(errs []typecheck.Error) error {
+//	page.templ:10: other declaration of a
+func joinCompileErrors(errs []typecheck.Error) error {
 	joined := make([]error, len(errs))
 	for i, e := range errs {
 		joined[i] = fmt.Errorf("%s:%d: %s", e.Path, e.Line, e.Msg)

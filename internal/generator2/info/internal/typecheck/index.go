@@ -9,6 +9,7 @@ import (
 	"go/types"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
@@ -53,7 +54,7 @@ type Error struct {
 
 // BuildIndex type checks the Go code of the templ files. The files must stand
 // in a Go module. Its error is a failed load; the compile errors are in
-// Index.Errors.
+// Index.Errors. Without a compile error, every template has a signature.
 func BuildIndex(sources []Source) (*Index, error) {
 	x := newIndex()
 	if len(sources) == 0 {
@@ -93,9 +94,17 @@ func BuildIndex(sources []Source) (*Index, error) {
 		x.addSignatures(pkg, templates)
 		x.addErrors(pkg, sources)
 	}
-	slices.SortFunc(x.errors, func(a, b Error) int {
+	slices.SortStableFunc(x.errors, func(a, b Error) int {
 		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line))
 	})
+	if len(x.errors) > 0 {
+		return x, nil
+	}
+	for at, t := range templates {
+		if _, ok := x.signatures[t]; !ok {
+			return nil, fmt.Errorf("%s:%d: internal error: the type check gives no signature for the template %s", at.path, at.line, t.Expression.Value)
+		}
+	}
 	return x, nil
 }
 
@@ -166,16 +175,49 @@ func (x *Index) addSignatures(pkg *packages.Package, templates map[location]*par
 	}
 }
 
-// addErrors records the package's compile errors that stand in a templ
-// file. It leaves out an unused import: the type check file holds less
-// code than the templ file, and go build reports a truly unused one.
+// addErrors records the package's syntax and type errors that stand in a
+// templ file. It leaves out an unused import: the type check file holds
+// less code than the templ file, and go build reports a truly unused one.
 func (x *Index) addErrors(pkg *packages.Package, sources []Source) {
-	for _, e := range pkg.TypeErrors {
-		pos := e.Fset.Position(e.Pos)
-		inSource := slices.ContainsFunc(sources, func(s Source) bool { return s.Path == pos.Filename })
-		if !inSource || strings.Contains(e.Msg, "imported and not used") {
+	add := func(path string, line int, msg string) {
+		inSource := slices.ContainsFunc(sources, func(s Source) bool { return s.Path == path })
+		if inSource && !strings.Contains(msg, "imported and not used") {
+			x.errors = append(x.errors, Error{Path: path, Line: line, Msg: msg})
+		}
+	}
+	for _, e := range pkg.Errors {
+		if e.Kind != packages.ParseError {
 			continue
 		}
-		x.errors = append(x.errors, Error{Path: pos.Filename, Line: pos.Line, Msg: e.Msg})
+		if path, line, ok := splitPosition(e.Pos); ok {
+			add(path, line, e.Msg)
+		}
 	}
+	for _, e := range pkg.TypeErrors {
+		pos := e.Fset.Position(e.Pos)
+		add(pos.Filename, pos.Line, e.Msg)
+	}
+}
+
+// splitPosition splits the position of a loader's error into its path and
+// its line. It reports false for a position without a line.
+//
+//	/app/page.templ:3:19    /app/page.templ, 3
+//	/app/page.templ:3       /app/page.templ, 3
+func splitPosition(pos string) (path string, line int, ok bool) {
+	i := strings.LastIndexByte(pos, ':')
+	if i < 0 {
+		return "", 0, false
+	}
+	last, err := strconv.Atoi(pos[i+1:])
+	if err != nil {
+		return "", 0, false
+	}
+	rest := pos[:i]
+	if j := strings.LastIndexByte(rest, ':'); j >= 0 {
+		if line, err := strconv.Atoi(rest[j+1:]); err == nil {
+			return rest[:j], line, true
+		}
+	}
+	return rest, last, true
 }

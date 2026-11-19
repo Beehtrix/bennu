@@ -115,18 +115,55 @@ func TestIndex_Signature_TemplateOfAnotherIndex(t *testing.T) {
 }
 
 func TestIndex_Errors(t *testing.T) {
-	index, dir, trees := check(t, map[string]string{
-		"page.templ": "package main\n\nimport \"github.com/bilus/bennu\"\n\ntempl page(lv bennu.Ctx, c *Missing) {\n\t<h1>Hi</h1>\n}\n",
-	})
-	errs := index.Errors()
-	if len(errs) != 1 {
-		t.Fatalf("got the errors %v, want one", errs)
+	cases := []struct {
+		name  string
+		templ string // page.templ after its package clause, which ends on line 2
+		lines []int  // the line of each error
+		msg   string // a part of the first error's message
+	}{
+		{
+			name:  "an undefined type in a signature",
+			templ: "import \"github.com/bilus/bennu\"\n\ntempl page(lv bennu.Ctx, c *Missing) {\n\t<h1>Hi</h1>\n}\n",
+			lines: []int{5},
+			msg:   "undefined: Missing",
+		},
+		{
+			name:  "a template declared twice",
+			templ: "templ a() {\n\t<h1>Hi</h1>\n}\n\ntempl a() {\n\t<h1>Hi</h1>\n}\n",
+			lines: []int{3, 7},
+			msg:   "other declaration of a",
+		},
+		{
+			name:  "a syntax error in a signature",
+			templ: "templ hello(a int,, b) {\n\t<h1>Hi</h1>\n}\n",
+			lines: []int{3, 3},
+			msg:   "expected ')', found ','",
+		},
+		{
+			name:  "a syntax error in the file's Go code",
+			templ: "func broken( {\n\ntempl hello() {\n\t<h1>Hi</h1>\n}\n",
+			lines: []int{3},
+			msg:   "expected ')', found '{'",
+		},
 	}
-	got := errs[0]
-	tmpl := template(t, trees["page.templ"], "page")
-	wantLine := int(tmpl.Expression.Range.From.Line) + 1
-	if got.Path != filepath.Join(dir, "page.templ") || got.Line != wantLine || !strings.Contains(got.Msg, "undefined: Missing") {
-		t.Errorf("got %s:%d: %s, want page.templ:%d: undefined: Missing", got.Path, got.Line, got.Msg, wantLine)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			index, dir, _ := check(t, map[string]string{"page.templ": "package main\n\n" + c.templ})
+			errs := index.Errors()
+			var lines []int
+			for _, e := range errs {
+				if e.Path != filepath.Join(dir, "page.templ") || e.Msg == "" {
+					t.Errorf("got the error %+v, want a message at page.templ", e)
+				}
+				lines = append(lines, e.Line)
+			}
+			if !slices.Equal(lines, c.lines) {
+				t.Fatalf("got the errors %v, want one at each of the lines %v", errs, c.lines)
+			}
+			if c.msg == "" || !strings.Contains(errs[0].Msg, c.msg) {
+				t.Errorf("got the message %q, want %q in it", errs[0].Msg, c.msg)
+			}
+		})
 	}
 }
 
