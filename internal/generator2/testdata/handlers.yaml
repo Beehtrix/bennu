@@ -1,0 +1,74 @@
+# A button whose click calls a method of the state.
+
+- name: the tree renders a handler as the event's name
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Counter struct{ Count int }
+
+    func (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <button id="inc" phx-click={ c.Inc }>+</button>
+    }
+  new: "&Counter{}"
+  steps:
+    - want: <button id="inc" phx-click="Inc">+</button>
+
+- name: templ's component renders the same attribute
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Counter struct{ Count int }
+
+    func (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <button id="inc" phx-click={ c.Inc }>+</button>
+    }
+  files:
+    view.go: |
+      package main
+
+      import (
+      	"context"
+      	"net/url"
+
+      	"github.com/a-h/templ"
+      	"github.com/bilus/bennu"
+      )
+
+      func view() templ.Component {
+      	lv := bennu.NewCtx(context.Background(), "/", &url.URL{Path: "/"}, nil, false)
+      	return page(lv, &Counter{})
+      }
+  plain: view()
+  steps:
+    - want: <button id="inc" phx-click="Inc">+</button>
+
+- name: two handlers beside a value
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Counter struct{ Count int }
+
+    func (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }
+
+    func (c *Counter) Dec(lv bennu.Ctx) { c.Count-- }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <div id="counter">
+        <span class="count">{ c.Count }</span>
+        <button phx-click={ c.Dec }>-</button>
+        <button phx-click={ c.Inc }>+</button>
+      </div>
+    }
+  new: "&Counter{}"
+  steps:
+    - want: <div id="counter"><span class="count">0</span> <button phx-click="Dec">-</button> <button phx-click="Inc">+</button></div>

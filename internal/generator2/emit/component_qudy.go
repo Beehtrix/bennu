@@ -5,6 +5,7 @@ package emit
 import (
 	"bytes"
 	"fmt"
+	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 
@@ -112,8 +113,9 @@ func (w *codeEmitter) emitMarkup(tree *treeBuilder, nodes []parser.Node) error {
 	return nil
 }
 
-// emitElement writes an element with constant attributes: its tag, its
-// children, and its closing tag unless it is void and empty.
+// emitElement writes an element: its tag with its attributes, its
+// children, and its closing tag unless it is void and empty. A handler
+// attribute's value is a slot.
 //
 //	<img src="/a.png" alt="A">
 func (w *codeEmitter) emitElement(tree *treeBuilder, n *parser.Element) error {
@@ -128,6 +130,14 @@ func (w *codeEmitter) emitElement(tree *treeBuilder, n *parser.Element) error {
 				quote = "'"
 			}
 			//` ~{a.Key.String()}=~{quote}~{constantValue(a)}~{quote}\
+		case *parser.ExpressionAttribute:
+			if !strings.HasPrefix(a.Key.String(), "phx-") {
+				return fmt.Errorf("line %d: the attribute %s with an expression is not supported", n.Range.From.Line+1, a.Key.String())
+			}
+			//` ~{a.Key.String()}="\
+			tree.closePart()
+			tree.statement(qudyCapture(func() { w.emitTextSlot(tree.lastSlot(), a.Expression.Value) }))
+			//`"\
 		default:
 			return fmt.Errorf("line %d: an attribute of the kind %T is not supported yet", n.Range.From.Line+1, a)
 		}

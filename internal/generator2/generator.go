@@ -10,6 +10,7 @@ import (
 
 	"github.com/bilus/bennu/internal/generator2/emit"
 	"github.com/bilus/bennu/internal/generator2/info"
+	"github.com/bilus/bennu/internal/generator2/rewrite"
 )
 
 // Generate generates the Go files of every templ file under dir. It
@@ -79,6 +80,7 @@ func chooseFiles(dir string, all []source, paths []string) ([]source, error) {
 func write(sources []source) error {
 	var outs []emit.Output
 	for _, s := range sources {
+		rewrite.Handlers(s.pkg, s.file)
 		generated, err := emit.Emit(s.pkg, s.file)
 		if err != nil {
 			return err
