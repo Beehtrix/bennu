@@ -30,3 +30,65 @@
     }
   steps:
     - want: <h1>Hi</h1>
+
+- name: a plain template renders beside a live one
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ hello() {
+      <h1>Hi</h1>
+    }
+
+    templ page(lv bennu.Ctx) {
+      <p>Live</p>
+    }
+  plain: hello()
+  steps:
+    - want: <h1>Hi</h1>
+
+- name: a live template renders beside a plain one
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ hello() {
+      <h1>Hi</h1>
+    }
+
+    templ page(lv bennu.Ctx) {
+      <p>Live</p>
+    }
+  steps:
+    - want: <p>Live</p>
+
+- name: a plain template beside a live one has no tree function
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx) {
+      <p>Live</p>
+    }
+
+    templ hello() {
+      <h1>Hi</h1>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() { _ = pageTree; _ = helloTree }
+  build_error: "undefined: helloTree"
+
+- name: each of two live templates renders its own markup
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx) {
+      <p>First</p>
+    }
+
+    templ other(lv bennu.Ctx) {
+      <p>Second</p>
+    }
+  page: other
+  steps:
+    - want: <p>Second</p>
