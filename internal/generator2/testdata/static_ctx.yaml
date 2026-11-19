@@ -245,3 +245,18 @@
 
       func main() { _ = pageTree }
   build_error: "undefined: pageTree"
+
+- name: a pointer to the Ctx as the second parameter renders as a plain template
+  state: |
+    import "github.com/bilus/bennu"
+
+    var zero *bennu.Ctx
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(n int, lv *bennu.Ctx) {
+      <h1>Hi</h1>
+    }
+  plain: page(1, zero)
+  steps:
+    - want: <h1>Hi</h1>

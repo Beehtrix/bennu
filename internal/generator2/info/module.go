@@ -3,6 +3,7 @@ package info
 import (
 	"errors"
 	"fmt"
+	"go/types"
 	"io/fs"
 	"maps"
 	"path/filepath"
@@ -31,7 +32,7 @@ func Load(dir string) (*Module, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := unsupportedTemplates(files, index); err != nil {
+	if err := validateSignatures(files, index); err != nil {
 		return nil, err
 	}
 	return &Module{pkgs: newPackages(files, index)}, nil
@@ -76,10 +77,9 @@ func buildIndex(files []File) (*typecheck.Index, error) {
 	return index, nil
 }
 
-// unsupportedTemplates returns one error per live template that bennu
-// generates no code for: one with type parameters, its own or its
-// receiver type's.
-func unsupportedTemplates(files []File, index *typecheck.Index) error {
+// validateSignatures returns the error of each template's signature that
+// bennu rejects, at the template's line.
+func validateSignatures(files []File, index *typecheck.Index) error {
 	var errs []error
 	for _, f := range files {
 		for _, n := range f.tree.Nodes {
@@ -88,15 +88,35 @@ func unsupportedTemplates(files []File, index *typecheck.Index) error {
 				continue
 			}
 			sig, ok := index.Signature(t)
-			if !ok || !sig.Generic || !newTemplate(sig).IsLive() {
+			if !ok {
 				continue
 			}
-			// TODO(bilus): Add support for generic state types.
-			line := t.Expression.Range.From.Line + 1
-			errs = append(errs, fmt.Errorf("%s:%d: the live template %s has type parameters, which bennu does not support; use concrete types", f.path, line, sig.Name))
+			if err := validateSignature(sig); err != nil {
+				errs = append(errs, fmt.Errorf("%s:%d: %w", f.path, t.Expression.Range.From.Line+1, err))
+			}
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// validateSignature returns an error with a suggestion for a signature
+// that bennu rejects: a first parameter that is a pointer to the runtime's
+// Ctx, or a live template with type parameters, its own or its receiver
+// type's.
+func validateSignature(sig typecheck.Signature) error {
+	if len(sig.Params) == 0 {
+		return nil
+	}
+	first := sig.Params[0]
+	if ptr, ok := first.Type.(*types.Pointer); ok && isRuntimeCtx(ptr.Elem()) {
+		return fmt.Errorf("the first parameter of the template %s is a pointer to the Ctx (%s); use %s",
+			sig.Name, first.Text, strings.TrimPrefix(first.Text, "*"))
+	}
+	if sig.Generic && isRuntimeCtx(first.Type) {
+		// TODO(bilus): Add support for generic state types.
+		return fmt.Errorf("the live template %s has type parameters, which bennu does not support; use concrete types", sig.Name)
+	}
+	return nil
 }
 
 // newPackages returns one package per directory of the files, sorted by

@@ -73,3 +73,42 @@ func TestLoad_CompileError(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_PointerToCtx(t *testing.T) {
+	const bennu = "import \"github.com/bilus/bennu\"\n\n"
+	cases := []struct {
+		name  string
+		templ string // page.templ after its package clause
+		state string // state.go after its package clause, when not empty
+		want  string // the error after the templ file's path
+	}{
+		{
+			name:  "a pointer to the Ctx",
+			templ: bennu + "templ page(lv *bennu.Ctx) {\n\t<h1>Hi</h1>\n}\n",
+			want:  ":5: the first parameter of the template page is a pointer to the Ctx (*bennu.Ctx); use bennu.Ctx",
+		},
+		{
+			name:  "a pointer to an alias of the Ctx",
+			templ: "templ page(lv *Ctx) {\n\t<h1>Hi</h1>\n}\n",
+			state: bennu + "type Ctx = bennu.Ctx\n",
+			want:  ":3: the first parameter of the template page is a pointer to the Ctx (*Ctx); use Ctx",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			files := map[string]string{"page.templ": "package page\n\n" + c.templ}
+			if c.state != "" {
+				files["state.go"] = "package page\n\n" + c.state
+			}
+			dir := gentest.WriteModule(t, "info.test", files)
+			m, err := info.Load(dir)
+			if m != nil {
+				t.Error("got a module beside the error")
+			}
+			want := filepath.Join(dir, "page.templ") + c.want
+			if err == nil || err.Error() != want {
+				t.Errorf("got the error %v, want %s", err, want)
+			}
+		})
+	}
+}

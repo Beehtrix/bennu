@@ -64,10 +64,10 @@ func TestPackage_Template(t *testing.T) {
 			live:   true,
 		},
 		{
-			name:   "a pointer to the Ctx",
-			templ:  bennu + "templ page(lv *bennu.Ctx)" + body,
+			name:   "a pointer to the Ctx as the second parameter",
+			templ:  bennu + "templ page(n int, lv *bennu.Ctx)" + body,
 			tmpl:   "page",
-			params: "lv *bennu.Ctx",
+			params: "n int, lv *bennu.Ctx",
 		},
 		{
 			name:   "a Ctx type of the package itself",
