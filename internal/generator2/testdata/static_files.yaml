@@ -1,0 +1,121 @@
+# Static templates in several files and packages of one module.
+
+- name: a plain template of a second file renders
+  templ: |
+    templ hello() {
+      <h1>Hi</h1>
+    }
+  files:
+    more.templ: |
+      package main
+
+      templ extra() {
+        <p>More</p>
+      }
+  plain: extra()
+  steps:
+    - want: <p>More</p>
+
+- name: a live template of a second file renders
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx) {
+      <h1>Hi</h1>
+    }
+  files:
+    more.templ: |
+      package main
+
+      import "github.com/bilus/bennu"
+
+      templ other(lv bennu.Ctx) {
+        <p>More</p>
+      }
+  page: other
+  steps:
+    - want: <p>More</p>
+
+- name: a plain template of a package below renders
+  templ: |
+    templ hello() {
+      <h1>Hi</h1>
+    }
+  files:
+    ui/card.templ: |
+      package ui
+
+      templ Card() {
+        <div>Card</div>
+      }
+    card.go: |
+      package main
+
+      import (
+      	"github.com/a-h/templ"
+
+      	"gentest.case/ui"
+      )
+
+      func card() templ.Component { return ui.Card() }
+  plain: card()
+  steps:
+    - want: <div>Card</div>
+
+- name: a live template of a package below renders
+  templ: |
+    templ hello() {
+      <h1>Hi</h1>
+    }
+  files:
+    ui/panel.templ: |
+      package ui
+
+      import "github.com/bilus/bennu"
+
+      templ Panel(lv bennu.Ctx) {
+        <p>Panel</p>
+      }
+    panel.go: |
+      package main
+
+      import (
+      	"github.com/bilus/bennu"
+      	"github.com/bilus/bennu/livegen"
+
+      	"gentest.case/ui"
+      )
+
+      func panelTree(lv bennu.Ctx) (*livegen.Tree, error) { return ui.PanelTree(lv) }
+  page: panel
+  steps:
+    - want: <p>Panel</p>
+
+- name: a live template two directories below renders
+  templ: |
+    templ hello() {
+      <h1>Hi</h1>
+    }
+  files:
+    ui/deep/panel.templ: |
+      package deep
+
+      import "github.com/bilus/bennu"
+
+      templ Panel(lv bennu.Ctx) {
+        <p>Deep</p>
+      }
+    panel.go: |
+      package main
+
+      import (
+      	"github.com/bilus/bennu"
+      	"github.com/bilus/bennu/livegen"
+
+      	"gentest.case/ui/deep"
+      )
+
+      func panelTree(lv bennu.Ctx) (*livegen.Tree, error) { return deep.PanelTree(lv) }
+  page: panel
+  steps:
+    - want: <p>Deep</p>
