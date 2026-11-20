@@ -164,3 +164,57 @@
       func pageTree(lv bennu.Ctx) (*livegen.Tree, error) { return wideTree(lv, ui.Card{}) }
   steps:
     - want: <h1>Hi</h1>
+
+# Generated code names the runtime's package livegen. A file whose own code uses
+# that name for something else does not build. That limit is acceptable but if a
+# simple solution is found, it should be used.
+
+- name: a template file that imports another package named livegen
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Counter struct{ Count int }
+
+    func (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }
+  templ: |
+    import (
+    	"gentest.case/livegen"
+
+    	"github.com/bilus/bennu"
+    )
+
+    templ page(lv bennu.Ctx, c *Counter, title livegen.Title) {
+      <p id="count">{ c.Count }</p>
+      <button id="inc" phx-click={ c.Inc }>+</button>
+    }
+  files:
+    livegen/livegen.go: |
+      package livegen
+
+      type Title string
+    main.go: |
+      package main
+
+      func main() {}
+  build_error: "livegen redeclared in this block"
+
+- name: a parameter named livegen
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Counter struct{ Count int }
+
+    func (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, livegen *Counter) {
+      <p id="count">{ livegen.Count }</p>
+      <button id="inc" phx-click={ livegen.Inc }>+</button>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() {}
+  build_error: "livegen.On undefined (type *Counter has no field or method On)"
