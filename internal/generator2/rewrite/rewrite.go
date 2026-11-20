@@ -62,12 +62,10 @@ func expressionAttributes(nodes []parser.Node) []*parser.ExpressionAttribute {
 	return found
 }
 
-// rewrittenHandlerCall returns the runtime's call for a handler's event name.
-//
-//	livegen.On(lv, "Inc", c.Inc)
+// rewrittenHandlerCall returns the runtime's call for a handler's event
+// name.
 func rewrittenHandlerCall(h info.Handler) string {
-	method := h.Receiver().Name() + "." + h.Method()
-	return "livegen.On(" + h.Ctx().Name() + ", " + strconv.Quote(h.Method()) + ", " + method + ")"
+	return qudyCapture(func() { emitHandlerCall(h) })
 }
 
 func addImport(tree *parser.TemplateFile, path string) {

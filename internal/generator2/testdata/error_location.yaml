@@ -1,5 +1,4 @@
-# A compile error inside the user's own Go code of a template points to the
-# .templ file.
+# A compile error inside the user's own Go code points to the .templ file.
 
 - name: an undefined field in a text expression
   state: |
@@ -67,7 +66,7 @@
       package main
 
       func main() {}
-  build_error: "page.templ:6:51: c.Missing undefined"
+  build_error: "page.templ:6:83: c.Missing undefined"
 
 - name: an undefined method in the second of two expressions on one line
   state: |
@@ -88,4 +87,40 @@
       package main
 
       func main() {}
-  build_error: "page.templ:7:89: c.Missing undefined"
+  build_error: "page.templ:7:121: c.Missing undefined"
+
+- name: a field in place of a handler's method
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <button phx-click={ c.Count }>+</button>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() {}
+  build_error: "page.templ:6:79: cannot use c.Count"
+
+- name: a handler with a result that is no error
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Counter struct{ Count int }
+
+    func (c *Counter) Get(lv bennu.Ctx) int { return c.Count }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <button phx-click={ c.Get }>+</button>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() {}
+  build_error: "page.templ:6:77: cannot use c.Get"
