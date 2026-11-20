@@ -1,4 +1,4 @@
-# A button whose click calls a method of the state.
+# A click handler
 
 - name: the tree renders a handler as the event's name
   state: |

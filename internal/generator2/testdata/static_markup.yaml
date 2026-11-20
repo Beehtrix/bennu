@@ -1,5 +1,4 @@
-# Static markup of every kind. Each case runs on a plain and on a live
-# template, and both give the same HTML.
+# Static markup.
 
 - name: text
   body: Hi

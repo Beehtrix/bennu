@@ -1,6 +1,6 @@
-# A value of the state as text.
+# Dynamic values.
 
-- name: a live template shows a number of its state
+- name: a live template shows a number dynamically
   state: |
     type Counter struct{ Count int }
   templ: |
@@ -26,7 +26,7 @@
   steps:
     - want: <p id="count">3</p>
 
-- name: a live template shows a string of its state
+- name: a live template shows a string dynamically
   state: |
     type Counter struct{ Label string }
   templ: |

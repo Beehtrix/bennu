@@ -1,4 +1,4 @@
-# Static templates with parameters that the markup does not use.
+# Static templates with unused parameters.
 
 - name: a live template takes its state beside the Ctx
   state: |

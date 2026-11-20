@@ -1,4 +1,4 @@
-# Which first parameter makes a template live.
+# Ctx as the first parameter makes a template live.
 
 - name: an alias of the Ctx in the package
   state: |
@@ -73,8 +73,7 @@
       func main() { _ = pageTree; _ = helloTree }
   build_error: "undefined: helloTree"
 
-# A first parameter that makes no live template: the template renders as a
-# plain one and has no tree function.
+# Edge cases.
 
 - name: a Ctx type of the package itself renders as a plain template
   state: |

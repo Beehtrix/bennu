@@ -1,4 +1,4 @@
-# Templates with static markup alone.
+# Templates only with static markup.
 
 - name: a plain template renders its markup
   templ: |

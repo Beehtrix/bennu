@@ -1,4 +1,4 @@
-# Errors of static templates.
+# Errors in static templates.
 
 - name: a live template with type parameters
   templ: |

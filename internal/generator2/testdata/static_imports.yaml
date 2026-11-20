@@ -1,4 +1,4 @@
-# The imports of a live template's generated file.
+# Handling import statements.
 
 - name: the runtime under another import name
   templ: |

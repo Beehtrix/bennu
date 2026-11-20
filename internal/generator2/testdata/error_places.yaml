@@ -1,5 +1,5 @@
-# A compile error inside the user's own Go code of a template stands at its
-# place in the templ file, not in a generated file.
+# A compile error inside the user's own Go code of a template points to the
+# .templ file.
 
 - name: an undefined field in a text expression
   state: |
@@ -37,6 +37,7 @@
   build_error: "page.templ:8:15: c.Missing undefined"
 
 - name: the second of two expressions on one line
+
   state: |
     type Counter struct{ Count int }
   templ: |
@@ -51,3 +52,40 @@
 
       func main() {}
   build_error: "page.templ:6:21: c.Missing undefined"
+
+- name: an undefined method in a handler
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <button phx-click={ c.Missing }>+</button>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() {}
+  build_error: "page.templ:6:51: c.Missing undefined"
+
+- name: an undefined method in the second of two expressions on one line
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Counter struct{ Count int }
+
+    func (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p>{ c.Count }</p>
+      <button phx-click={ c.Inc }>+</button><button phx-click={ c.Missing }>-</button>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() {}
+  build_error: "page.templ:7:89: c.Missing undefined"

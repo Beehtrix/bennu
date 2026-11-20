@@ -1,4 +1,4 @@
-# Static templates in several files and packages of one module.
+# Static templates split across several files and packages of one module.
 
 - name: a plain template of a second file renders
   templ: |

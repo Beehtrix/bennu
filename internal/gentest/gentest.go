@@ -4,6 +4,7 @@ package gentest
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -18,6 +19,15 @@ import (
 	"github.com/bilus/bennu/test"
 )
 
+// requires holds the require directives of a case's module: templ, bennu
+// and bennu's own dependencies. sums holds their checksums.
+var (
+	//go:embed testdata/requires.mod
+	requires string
+	//go:embed testdata/go.sum
+	sums string
+)
+
 // Generator writes the Go files of the templ files under a path.
 type Generator func(path string) error
 
@@ -25,40 +35,42 @@ type Generator func(path string) error
 // expected from it.
 type Case struct {
 	Name string `yaml:"name"`
-	// State is the text of state.go after its package clause.
+	// State is the source of state.go, containing the Go code of the state
+	// types (the package clause is automatically added).
 	State string `yaml:"state"`
-	// Templ is the text of page.templ after its package clause.
+	// Templ is the source of page.templ (the package clause is automatically added).
 	Templ string `yaml:"templ"`
-	// Files are more files of the module, by path, each with its whole text.
+	// Files define one or more files of the module, mapping paths to their
+	// contents.
 	Files map[string]string `yaml:"files"`
-	// Page names the live template of the steps. Empty means "page".
+	// Page defines the live template of the steps. Empty means "page".
 	Page string `yaml:"page"`
-	// New is the Go expression of the page's state, a pointer. Empty means
-	// the live template takes the Ctx alone.
+	// New is the Go expression to create the state of the live template. Empty
+	// means &struct{}{}.
 	New string `yaml:"new"`
 	// Plain is the Go expression of a plain template's component, such as
-	// hello(). A case with it renders that component without a Ctx, in place
-	// of a live page, and its steps hold no click.
+	// hello(). A case with it renders that component without a Ctx, instead of
+	// a live page. It only supports "want" steps.
 	Plain string `yaml:"plain"`
-	// Body is a template's body. A case with it runs its steps twice, on
-	// a plain and on a live template with that body, and holds no Templ.
+	// Body is a template's body. A case with it runs its steps twice, on a
+	// plain and on a live template with that body, and must not have Plain,
+	// Templ or Page.
 	Body string `yaml:"body"`
 	// BuildError is a part of go build's output for a module that must not
-	// build. A case with it holds its own main function among Files, and it
-	// runs no step.
+	// build. A case with it does not run any steps.
 	BuildError string `yaml:"build_error"`
-	// Steps run in order on the joined page.
+	// Steps run in order on the page.
 	Steps []Step `yaml:"steps"`
-	// Error is the generator's whole error, with each path relative to the
-	// module. A case with an Error runs no step.
+	// Error is the generator's whole error message, with path relative to the
+	// module. A case with an Error does not run any steps, and must not have
+	// BuildError.
 	Error string `yaml:"error"`
-	// Absent names files, relative to the module, that a case with an
-	// Error must not find after the generator's run.
+	// Names of files that must not exist after the generator's run, such as a
+	// component file of a templ file that fails to generate.
 	Absent []string `yaml:"absent"`
 }
 
-// RunFile runs the cases of a YAML file, a list with Case's fields in lower
-// case. A want step without "in" checks the whole HTML.
+// RunFile runs the cases of a YAML file against the generator.
 func RunFile(t *testing.T, generate Generator, path string) {
 	t.Helper()
 	text, err := os.ReadFile(path)
@@ -76,25 +88,16 @@ func RunFile(t *testing.T, generate Generator, path string) {
 
 // WriteModule writes the files into a new Go module of the name, which
 // depends on this checkout of bennu, and returns the module's directory.
-// Each file stands under its slash-separated path.
+// Files must not include go.mod or go.sum: the kit writes both, with the
+// requirements of its own testdata.
 func WriteModule(t *testing.T, module string, files map[string]string) string {
 	t.Helper()
-	r := root(t)
-	mod, err := os.ReadFile(filepath.Join(r, "examples/signup/go.mod"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	sum, err := os.ReadFile(filepath.Join(r, "examples/signup/go.sum"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	gomod := strings.Replace(string(mod), "module signup", "module "+module, 1)
-	gomod = strings.Replace(gomod, "=> ../..", "=> "+r, 1)
+	gomod := fmt.Sprintf("module %s\n\ngo 1.27\n\nreplace github.com/bilus/bennu => %s\n\n%s", module, root(t), requires)
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	all := map[string]string{"go.mod": gomod, "go.sum": string(sum)}
+	all := map[string]string{"go.mod": gomod, "go.sum": sums}
 	for name, text := range files {
 		all[name] = text
 	}
