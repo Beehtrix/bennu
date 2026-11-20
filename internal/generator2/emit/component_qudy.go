@@ -11,8 +11,7 @@ import (
 
 //go:generate qudy -runtime -emit w.emit -o component_qudy_gen.go component_qudy.go
 
-// codeEmitter collects the tree functions of one component file and the
-// imports that they name. source returns the whole file.
+// codeEmitter is used to generate a live component Go source file.
 type codeEmitter struct {
 	out     bytes.Buffer
 	imports map[info.Import]bool
@@ -41,41 +40,40 @@ func (w *codeEmitter) emitHeader(packageClause string, imports []info.Import) {
 	//`)
 }
 
-// emitTreeFunc writes the tree function of a live template, and after it
-// the variable with the static parts of the template's markup. Each slot
-// is the escaped text of its expression. A template with a receiver gets
-// a tree function with the same receiver.
+// emitTreeFunc writes the tree function of a live template, along with a
+// global var for the static markup, example:
 //
 //	func pageTree(lv bennu.Ctx, c *Counter) (*livegen.Tree, error) {
-//		t := livegen.New(pageStatics)
-//		t.Set(0, livegen.Text(c.Count))
-//		return t, nil
+//		tree_qd1 := livegen.New(pageStatics)
+//		tree_qd1.Set(0, livegen.Text(c.Count))
+//		return tree_qd1, nil
 //	}
 //
 //	var pageStatics = []string{"<p>", "</p>"}
 func (w *codeEmitter) emitTreeFunc(t info.Template, statics, slots []string) {
+	defer qudyScope()()
 	sig := t.Signature()
 	w.useImport(livegenImport)
 	w.useImport(sig.Imports()...)
-	receiver := ""
-	if r, ok := sig.Receiver(); ok {
-		receiver = "(" + r.String() + ") "
-	}
 	staticsVar := sig.Name() + "Statics"
 	//`
-	//`func ~{receiver}~{sig.Name()}Tree(~{sig.ParamList()}) (*livegen.Tree, error) {
-	//`	t := livegen.New(~staticsVar)
-	for i, expr := range slots {
-		//`	t.Set(~i, livegen.Text(~expr))
+	if r, ok := sig.Receiver(); ok {
+		//`func (~{r.String()}) ~{sig.Name()}Tree(~{sig.ParamList()}) (*livegen.Tree, error) {
+	} else {
+		//`func ~{sig.Name()}Tree(~{sig.ParamList()}) (*livegen.Tree, error) {
 	}
-	//`	return t, nil
+	//`	tree# := livegen.New(~staticsVar)
+	for i, expr := range slots {
+		//`	tree#.Set(~i, livegen.Text(~expr))
+	}
+	//`	return tree#, nil
 	//`}
 	//`
 	//`var ~staticsVar = []string{~@"statics}
 }
 
 // emitDispatchTable writes a state type's dispatch table, which the runtime
-// reads to call the method of an event.
+// uses to route events to event handler methods.
 //
 //	func (c *Counter) DispatchTable() livegen.DispatchTable {
 //		return livegen.DispatchTable{
