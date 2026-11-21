@@ -17,6 +17,7 @@ type Package struct {
 	// wrote them. A rewrite changes an attribute's text afterwards, so
 	// this fact cannot be read from the node again.
 	handlers handlers
+	calls    map[*parser.TemplElementExpression]TemplateCall
 }
 
 // Dir returns the package's directory.
@@ -53,4 +54,11 @@ func (p *Package) Handler(a *parser.ExpressionAttribute) (Handler, bool) {
 // order of the markup.
 func (p *Package) Handlers(t *parser.HTMLTemplate) []Handler {
 	return slices.Clone(p.handlers.byTemplate[t])
+}
+
+// TemplateCall describes a call of a template of the caller's package. It
+// reports false for any other call.
+func (p *Package) TemplateCall(n *parser.TemplElementExpression) (TemplateCall, bool) {
+	c, ok := p.calls[n]
+	return c, ok
 }

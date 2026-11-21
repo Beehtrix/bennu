@@ -1,0 +1,84 @@
+# A live template calls a live template
+
+- name: a component's markup is rendered
+  state: |
+    type Cell struct{ Count int }
+
+    type Board struct{ Left Cell }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ cellPanel(lv bennu.Ctx, c *Cell) {
+      <span class="count">{ c.Count }</span>
+    }
+
+    templ page(lv bennu.Ctx, b *Board) {
+      <div id="left">
+        @cellPanel(lv, &b.Left)
+      </div>
+    }
+  new: "&Board{Left: Cell{Count: 3}}"
+  steps:
+    - want: <div id="left"><span class="count">3</span></div>
+
+- name: markup before and after a component
+  state: |
+    type Cell struct{ Count int }
+
+    type Board struct{ Left Cell }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ cellPanel(lv bennu.Ctx, c *Cell) {
+      <span class="count">{ c.Count }</span>
+    }
+
+    templ page(lv bennu.Ctx, b *Board) {
+      <main>
+        <h1>Board</h1>
+        @cellPanel(lv, &b.Left)
+        <p>end</p>
+      </main>
+    }
+  new: "&Board{Left: Cell{Count: 3}}"
+  steps:
+    - want: <main><h1>Board</h1><span class="count">3</span><p>end</p></main>
+
+- name: templ's component renders the same markup
+  state: |
+    type Cell struct{ Count int }
+
+    type Board struct{ Left Cell }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ cellPanel(lv bennu.Ctx, c *Cell) {
+      <span class="count">{ c.Count }</span>
+    }
+
+    templ page(lv bennu.Ctx, b *Board) {
+      <main>
+        <h1>Board</h1>
+        @cellPanel(lv, &b.Left)
+        <p>end</p>
+      </main>
+    }
+  files:
+    view.go: |
+      package main
+
+      import (
+      	"context"
+      	"net/url"
+
+      	"github.com/a-h/templ"
+      	"github.com/bilus/bennu"
+      )
+
+      func view() templ.Component {
+      	lv := bennu.NewCtx(context.Background(), "/", &url.URL{Path: "/"}, nil, false)
+      	return page(lv, &Board{Left: Cell{Count: 3}})
+      }
+  plain: view()
+  steps:
+    - want: <main><h1>Board</h1><span class="count">3</span><p>end</p></main>

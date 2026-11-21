@@ -70,7 +70,7 @@ func templCode(f info.File) ([]byte, error) {
 // componentCode returns the Go source with a tree function for each live
 // template of a templ file, or nil for a file without one.
 func componentCode(p *info.Package, f info.File) ([]byte, error) {
-	w := &codeEmitter{}
+	w := &codeEmitter{templPath: f.Path()}
 	live := false
 	var handlers []info.Handler
 	for _, n := range f.Tree().Nodes {
@@ -86,15 +86,16 @@ func componentCode(p *info.Package, f info.File) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		slots := collectSlots(node.Children)
-		if len(statics) != len(slots)+1 {
-			return nil, fmt.Errorf("internal error: the template %s has %d static parts for %d slots", t.Signature().Name(), len(statics), len(slots))
-		}
-		code, err := slotCode(slots, f.Path())
+		slots, err := collectSlots(p, node.Children)
 		if err != nil {
 			return nil, err
 		}
-		w.emitTreeFunc(t, statics, code)
+		if len(statics) != len(slots)+1 {
+			return nil, fmt.Errorf("internal error: the template %s has %d static parts for %d slots", t.Signature().Name(), len(statics), len(slots))
+		}
+		if err := w.emitTreeFunc(t, statics, slots); err != nil {
+			return nil, err
+		}
 		handlers = append(handlers, p.Handlers(node)...)
 		live = true
 	}

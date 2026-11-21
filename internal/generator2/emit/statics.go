@@ -29,7 +29,8 @@ func collectStatics(nodes []parser.Node) ([]string, error) {
 }
 
 // nodeStatics returns the static parts of one node: one part for static
-// markup, two empty parts for an expression, which is a slot alone.
+// markup, two empty parts for an expression or a call, which is a slot
+// alone.
 func nodeStatics(n parser.Node) ([]string, error) {
 	switch n := n.(type) {
 	case *parser.Text:
@@ -38,12 +39,13 @@ func nodeStatics(n parser.Node) ([]string, error) {
 		return []string{"<!doctype " + n.Value + ">"}, nil
 	case *parser.HTMLComment:
 		return []string{"<!--" + n.Contents + "-->"}, nil
-	case *parser.StringExpression:
+	case *parser.StringExpression, *parser.TemplElementExpression:
 		return []string{"", ""}, nil
 	case *parser.Element:
 		return elementStatics(n)
 	}
-	return nil, fmt.Errorf("a node of the kind %T is not supported yet", n)
+	// TODO(bilus): Add support for branches, loops, Go code and raw elements.
+	return nil, fmt.Errorf("a node of the kind %T is not supported", n)
 }
 
 // elementStatics returns the static parts of an element: its tag with its
@@ -86,12 +88,14 @@ func attributeStatics(n *parser.Element, a parser.Attribute) ([]string, error) {
 		}
 		return []string{" " + a.Key.String() + "=" + quote + constantValue(a) + quote}, nil
 	case *parser.ExpressionAttribute:
+		// TODO(bilus): Add support for an expression as any attribute's value.
 		if !strings.HasPrefix(a.Key.String(), "phx-") {
-			return nil, fmt.Errorf("line %d: the attribute %s with an expression is not supported yet", n.Range.From.Line+1, a.Key.String())
+			return nil, fmt.Errorf("line %d: the attribute %s with an expression is not supported", n.Range.From.Line+1, a.Key.String())
 		}
 		return []string{" " + a.Key.String() + `="`, `"`}, nil
 	}
-	return nil, fmt.Errorf("line %d: an attribute of the kind %T is not supported yet", n.Range.From.Line+1, a)
+	// TODO(bilus): Add support for boolean, conditional and spread attributes.
+	return nil, fmt.Errorf("line %d: an attribute of the kind %T is not supported", n.Range.From.Line+1, a)
 }
 
 // joinStatics returns the static parts of one piece of markup followed by

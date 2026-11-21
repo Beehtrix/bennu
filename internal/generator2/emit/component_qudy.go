@@ -13,8 +13,9 @@ import (
 
 // codeEmitter is used to generate a live component Go source file.
 type codeEmitter struct {
-	out     bytes.Buffer
-	imports map[info.Import]bool
+	templPath string // the templ file, which line markers name
+	out       bytes.Buffer
+	imports   map[info.Import]bool
 }
 
 // emit adds a run of output lines to the file's text.
@@ -50,26 +51,67 @@ func (w *codeEmitter) emitHeader(packageClause string, imports []info.Import) {
 //	}
 //
 //	var pageStatics = []string{"<p>", "</p>"}
-func (w *codeEmitter) emitTreeFunc(t info.Template, statics, slots []string) {
+func (w *codeEmitter) emitTreeFunc(t info.Template, statics []string, slots []slot) error {
 	defer qudyScope()()
+	tree := qudyGensym("tree")
 	sig := t.Signature()
 	w.useImport(livegenImport)
 	w.useImport(sig.Imports()...)
 	staticsVar := sig.Name() + "Statics"
 	//`
 	if r, ok := sig.Receiver(); ok {
-		//`func (~{r.String()}) ~{sig.Name()}Tree(~{sig.ParamList()}) (*livegen.Tree, error) {
+		//`func (~{r.String()}) ~{treeFuncName(sig.Name())}(~{sig.ParamList()}) (*livegen.Tree, error) {
 	} else {
-		//`func ~{sig.Name()}Tree(~{sig.ParamList()}) (*livegen.Tree, error) {
+		//`func ~{treeFuncName(sig.Name())}(~{sig.ParamList()}) (*livegen.Tree, error) {
 	}
-	//`	tree# := livegen.New(~staticsVar)
-	for i, expr := range slots {
-		//`	tree#.Set(~i, livegen.Text(~expr))
+	//`	~tree := livegen.New(~staticsVar)
+	for i, s := range slots {
+		if err := s.emitSet(w, tree, i); err != nil {
+			return err
+		}
 	}
-	//`	return tree#, nil
+	//`	return ~tree, nil
 	//`}
 	//`
 	//`var ~staticsVar = []string{~@"statics}
+	return nil
+}
+
+// emitSet writes the statement that sets the slot to the value's text.
+//
+//	tree_qd1.Set(0, livegen.Text(c.Count))
+func (s valueSlot) emitSet(w *codeEmitter, tree string, i int) error {
+	expr, err := marked(*s.expr, w.templPath)
+	if err != nil {
+		return err
+	}
+	//`	~{tree}.Set(~i, livegen.Text(~expr))
+	return nil
+}
+
+// emitSet writes the call of the component's tree function, and sets the
+// slot to its tree.
+//
+//	child_qd2, err_qd3 := cellPanelTree(lv, &b.Left)
+//	if err_qd3 != nil {
+//		return nil, err_qd3
+//	}
+//	tree_qd1.Set(0, child_qd2)
+func (s liveTemplateCallSlot) emitSet(w *codeEmitter, tree string, i int) error {
+	args, err := s.args()
+	if err != nil {
+		return err
+	}
+	code, err := marked(args, w.templPath)
+	if err != nil {
+		return err
+	}
+	//`	child#, err# := ~{treeFuncName(s.call.Callee().Signature().Name())}(~code)
+	//`	if err# != nil {
+	//`		return nil, err#
+	//`	}
+	//`	~{tree}.Set(~i, child#)
+	return nil
 }
 
 // emitDispatchTable writes a state type's dispatch table, which the runtime

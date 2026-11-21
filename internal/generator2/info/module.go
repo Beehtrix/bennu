@@ -42,7 +42,7 @@ func Load(dir string) (*Module, error) {
 	if err := validateSignatures(files, index); err != nil {
 		return nil, err
 	}
-	return &Module{pkgs: newPackages(files, index, collectHandlers(files, index))}, nil
+	return &Module{pkgs: newPackages(files, index, collectHandlers(files, index), collectTemplateCalls(files, index))}, nil
 }
 
 // Packages returns the module's packages.
@@ -142,7 +142,7 @@ func validateSignature(sig typecheck.Signature) error {
 // newPackages returns one package per directory of the files, sorted by
 // directory, each with its files sorted by path. Every package shares the
 // module's index and handlers.
-func newPackages(files []File, index *typecheck.Index, handlers handlers) []*Package {
+func newPackages(files []File, index *typecheck.Index, handlers handlers, calls map[*parser.TemplElementExpression]TemplateCall) []*Package {
 	byDir := map[string][]File{}
 	for _, f := range files {
 		dir := filepath.Dir(f.path)
@@ -152,7 +152,7 @@ func newPackages(files []File, index *typecheck.Index, handlers handlers) []*Pac
 	for _, dir := range slices.Sorted(maps.Keys(byDir)) {
 		inDir := byDir[dir]
 		slices.SortFunc(inDir, func(a, b File) int { return strings.Compare(a.path, b.path) })
-		pkgs = append(pkgs, &Package{dir: dir, files: inDir, index: index, handlers: handlers})
+		pkgs = append(pkgs, &Package{dir: dir, files: inDir, index: index, handlers: handlers, calls: calls})
 	}
 	return pkgs
 }

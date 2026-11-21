@@ -28,7 +28,7 @@ func TestGenerate(t *testing.T) {
 }
 
 // selective is a module with a static page and a page that generator2
-// cannot generate yet.
+// cannot generate.
 var selective = map[string]string{
 	"state.go":      "package main\n\ntype Counter struct{ N int }\n",
 	"hello.templ":   "package main\n\nimport \"github.com/bilus/bennu\"\n\ntempl hello(lv bennu.Ctx) {\n\t<h1>Hi</h1>\n}\n",
