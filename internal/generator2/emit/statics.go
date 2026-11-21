@@ -126,16 +126,18 @@ func withoutWhitespace(nodes []parser.Node) []parser.Node {
 // first.
 //
 //	<b>a</b> <i>b</i>    a space
+//	{ a } { b }          a space
 //	<p>a</p> <p>b</p>    no space, p is a block element
 func needsSpaceBetween(n, next parser.Node) bool {
 	trailer, ok := n.(parser.WhitespaceTrailer)
 	return ok && trailer.Trailing() != parser.SpaceNone && isInline(n) && isInline(next)
 }
 
-// isInline reports whether the node is text or an inline element.
+// isInline reports whether the node is text, an expression that renders as
+// text, or an inline element.
 func isInline(n parser.Node) bool {
 	switch n := n.(type) {
-	case *parser.Text:
+	case *parser.Text, *parser.StringExpression:
 		return true
 	case *parser.Element:
 		return !n.IsBlockElement()

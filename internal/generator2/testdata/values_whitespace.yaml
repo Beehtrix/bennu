@@ -1,0 +1,53 @@
+# Whitespace handling for dynamic slots.
+
+- name: an expression first in an element
+  state: var a, b = "A", "B"
+  body: <p>{ a } tail</p>
+  steps:
+    - want: <p>A tail</p>
+
+- name: an expression last in an element
+  state: var a, b = "A", "B"
+  body: <p>head { a }</p>
+  steps:
+    - want: <p>head A</p>
+
+- name: two expressions with a space between them
+  state: var a, b = "A", "B"
+  body: <p>{ a } { b }</p>
+  steps:
+    - want: <p>A B</p>
+
+- name: two expressions without a space between them
+  state: var a, b = "A", "B"
+  body: <p>{ a }{ b }</p>
+  steps:
+    - want: <p>AB</p>
+
+- name: expressions on lines of their own
+  state: var a, b = "A", "B"
+  body: |-
+    <p>
+      { a }
+      { b }
+    </p>
+  steps:
+    - want: <p>A B</p>
+
+- name: an expression between inline elements
+  state: var a, b = "A", "B"
+  body: <p><b>x</b> { a } <i>y</i></p>
+  steps:
+    - want: <p><b>x</b> A <i>y</i></p>
+
+- name: an expression between block elements
+  state: var a, b = "A", "B"
+  body: <div><p>x</p> { a } <p>y</p></div>
+  steps:
+    - want: <div><p>x</p>A<p>y</p></div>
+
+- name: an expression alone in a template
+  state: var a, b = "A", "B"
+  body: "{ a }"
+  steps:
+    - want: A
