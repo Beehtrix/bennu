@@ -2,3 +2,4 @@
 # one path per line, relative to the repository's root.
 e2e/support/hello.templ
 e2e/support/counter.templ
+e2e/support/board.templ

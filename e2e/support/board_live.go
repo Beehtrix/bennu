@@ -7,26 +7,35 @@ import (
 	"github.com/bilus/bennu/livegen"
 )
 
-// bennu_board is in board_templ.go as bennu wrote it. A stock templ generate
-// drops it, so run bennu instead.
-var _ = bennu_board
-
 func cellPanelTree(lv bennu.Ctx, c *cell) (*livegen.Tree, error) {
 	lv.Target(c)
-	t_qd1 := livegen.New(cellPanelTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line board.templ:8:24*/c.Count/*line board_live.go:17:88*/))
-	t_qd1.Set(1, livegen.Text(livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](/*line board.templ:9:22*/c.Inc/*line board_live.go:18:141*/))))
-	return t_qd1, nil
+	tree_qd1 := livegen.New(cellPanelStatics)
+	tree_qd1.Set(0, livegen.Text(/*line board.templ:8:24*/c.Count/*line board_live.go:13:91*/))
+	tree_qd1.Set(1, livegen.Text(/*line board.templ:9:22*/livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](c.Inc))/*line board_live.go:14:146*/))
+	return tree_qd1, nil
 }
 
-// cellPanelTreeStatics holds the statics of the trees that cellPanelTree builds. Every render
-// shares them, and none changes them.
-var cellPanelTreeStatics = [][]string{
-	{"<span class=\"count\">", "</span> <button phx-click=\"", "\">+</button>"},
+var cellPanelStatics = []string{"<span class=\"count\">", "</span> <button phx-click=\"", "\">+</button>"}
+
+func boardPageTree(lv bennu.Ctx, b *board) (*livegen.Tree, error) {
+	lv.Target(b)
+	tree_qd1 := livegen.New(boardPageStatics)
+	child_qd2, err_qd3 := cellPanelTree(/*line board.templ:15:15*/lv.WithField("Left"), &b.Left/*line board_live.go:23:122*/)
+	if err_qd3 != nil {
+		return nil, err_qd3
+	}
+	tree_qd1.Set(0, child_qd2)
+	child_qd4, err_qd5 := cellPanelTree(/*line board.templ:18:15*/lv.WithField("Right"), &b.Right/*line board_live.go:28:124*/)
+	if err_qd5 != nil {
+		return nil, err_qd5
+	}
+	tree_qd1.Set(1, child_qd4)
+	return tree_qd1, nil
 }
 
-// DispatchTable maps event names of cellPanel to the functions that
-// bind their values and call their methods.
+var boardPageStatics = []string{"<div id=\"board\"><div id=\"left\">", "</div><div id=\"right\">", "</div></div>"}
+
+// DispatchTable maps the events of *cell to the calls of its methods.
 func (c *cell) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
 		"Inc": func(lv bennu.Ctx, _ livegen.Event) error {
@@ -34,26 +43,4 @@ func (c *cell) DispatchTable() livegen.DispatchTable {
 			return nil
 		},
 	}
-}
-
-func boardPageTree(lv bennu.Ctx, b *board) (*livegen.Tree, error) {
-	lv.Target(b)
-	t_qd1 := livegen.New(boardPageTreeStatics[0])
-	child_qd2, err_qd3 := cellPanelTree(/*line board.templ:15:15*/lv.WithField("Left"), &b.Left/*line board_live.go:42:122*/)
-	if err_qd3 != nil {
-		return nil, err_qd3
-	}
-	t_qd1.Set(0, child_qd2)
-	child_qd4, err_qd5 := cellPanelTree(/*line board.templ:18:15*/lv.WithField("Right"), &b.Right/*line board_live.go:47:124*/)
-	if err_qd5 != nil {
-		return nil, err_qd5
-	}
-	t_qd1.Set(1, child_qd4)
-	return t_qd1, nil
-}
-
-// boardPageTreeStatics holds the statics of the trees that boardPageTree builds. Every render
-// shares them, and none changes them.
-var boardPageTreeStatics = [][]string{
-	{"<div id=\"board\"><div id=\"left\">", "</div><div id=\"right\">", "</div></div>"},
 }

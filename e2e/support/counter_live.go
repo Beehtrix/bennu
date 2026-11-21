@@ -8,11 +8,12 @@ import (
 )
 
 func counterPageTree(lv bennu.Ctx, c *counter) (*livegen.Tree, error) {
-	t := livegen.New(counterPageStatics)
-	t.Set(0, livegen.Text(/*line counter.templ:11:25*/c.Count/*line counter_live.go:12:89*/))
-	t.Set(1, livegen.Text(livegen.On(lv, "Dec", c.Dec)))
-	t.Set(2, livegen.Text(livegen.On(lv, "Inc", c.Inc)))
-	return t, nil
+	lv.Target(c)
+	tree_qd1 := livegen.New(counterPageStatics)
+	tree_qd1.Set(0, livegen.Text(/*line counter.templ:11:25*/c.Count/*line counter_live.go:13:96*/))
+	tree_qd1.Set(1, livegen.Text(/*line counter.templ:12:23*/livegen.On(lv, "Dec", livegen.Method[func(bennu.Ctx)](c.Dec))/*line counter_live.go:14:151*/))
+	tree_qd1.Set(2, livegen.Text(/*line counter.templ:13:23*/livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](c.Inc))/*line counter_live.go:15:151*/))
+	return tree_qd1, nil
 }
 
 var counterPageStatics = []string{"<div id=\"counter\"><span class=\"count\">", "</span> <button phx-click=\"", "\">-</button> <button phx-click=\"", "\">+</button></div>"}
