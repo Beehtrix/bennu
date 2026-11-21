@@ -29,6 +29,16 @@ func emitHandlerCall(h info.Handler) {
 //line call_qudy.go:23
 }
 
+// emitFieldCtx writes the Ctx of the component at a field of the state.
+//
+//	lv.WithField("Left")
+func emitFieldCtx(ctx, field string) {
+	qudyOut := qudyDispatch(func(format string, args ...any) { emitOutsideCapture(format, args...) })
+//line call_qudy.go:29
+	qudyOut(`%v.WithField(%q)`, ctx, fmt.Sprint(field))
+//line call_qudy.go:30
+}
+
 func emitOutsideCapture(format string, args ...any) {
 	panic(fmt.Sprintf("rewrite: output outside qudyCapture: "+format, args...))
 }

@@ -1,6 +1,7 @@
 package info
 
 import (
+	"go/types"
 	"slices"
 	"strings"
 
@@ -63,10 +64,12 @@ type Param struct {
 	name       string
 	typ        string
 	runtimeCtx bool
+	pointer    bool
 }
 
 func newParam(p typecheck.Param) Param {
-	return Param{name: p.Name, typ: p.Text, runtimeCtx: isRuntimeCtx(p.Type)}
+	_, pointer := types.Unalias(p.Type).(*types.Pointer)
+	return Param{name: p.Name, typ: p.Text, runtimeCtx: isRuntimeCtx(p.Type), pointer: pointer}
 }
 
 var newParamPtr = liftPtr(newParam)

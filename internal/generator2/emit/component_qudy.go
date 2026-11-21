@@ -64,6 +64,10 @@ func (w *codeEmitter) emitTreeFunc(t info.Template, statics []string, slots []sl
 	} else {
 		//`func ~{treeFuncName(sig.Name())}(~{sig.ParamList()}) (*livegen.Tree, error) {
 	}
+	if state, ok := t.State(); ok {
+		ctx, _ := t.Ctx()
+		//`	~{ctx.Name()}.Target(~{state.Name()})
+	}
 	//`	~tree := livegen.New(~staticsVar)
 	for i, s := range slots {
 		if err := s.emitSet(w, tree, i); err != nil {

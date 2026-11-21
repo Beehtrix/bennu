@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,8 +19,8 @@ import (
 	"github.com/bilus/bennu/livegen"
 )
 
-// HTML returns the inner HTML of the element with the id selector, or the
-// whole page for "".
+// HTML returns the inner HTML of the selector's element, or the whole page
+// for "". A selector is #id, #id tag or #id .class.
 func (v *View) HTML(tb testing.TB, selector string) string {
 	inner, err := v.html(selector)
 	if err != nil {
@@ -174,18 +175,44 @@ func (v *View) find(selector string) (element, error) {
 	return findIn(string(v.last.MarshalHTML()), selector)
 }
 
-// findIn returns the one element of the page with the selector's id, or the
-// whole page as an element without attributes for the selector "". It reads
-// the HTML that the runtime and templ write: attribute values in double
-// quotes, with < and > escaped inside them.
+// findIn returns the selector's one element of the page, or the whole page
+// as an element without attributes for the selector "". It reads the HTML
+// that the runtime and templ write: attribute values in double quotes, with
+// < and > escaped inside them.
+//
+//	#right            the element with the id right
+//	#right button     the one button inside it
+//	#right .count     the one element with the class count inside it
 func findIn(page, selector string) (element, error) {
 	if selector == "" {
 		return element{inner: page}, nil
 	}
-	id, ok := strings.CutPrefix(selector, "#")
-	if !ok || id == "" {
-		return element{}, fmt.Errorf("test: the selector %q is no # with an id", selector)
+	steps := strings.Fields(selector)
+	if len(steps) == 0 || len(steps) > 2 || len(steps[0]) < 2 || steps[0][0] != '#' {
+		return element{}, fmt.Errorf("test: the selector %q is no # with an id, alone or before one tag or .class", selector)
 	}
+	id := steps[0][1:]
+	el, err := findOne(page, steps[0], func(_ string, attrs map[string]string) bool { return attrs["id"] == id })
+	if err != nil || len(steps) == 1 {
+		return el, err
+	}
+	return findOne(el.inner, selector, matchInside(steps[1]))
+}
+
+// matchInside returns the test of a selector's second step: a tag's name,
+// or a class behind a dot.
+func matchInside(step string) func(name string, attrs map[string]string) bool {
+	if class, ok := strings.CutPrefix(step, "."); ok {
+		return func(_ string, attrs map[string]string) bool {
+			return slices.Contains(strings.Fields(attrs["class"]), class)
+		}
+	}
+	return func(name string, _ map[string]string) bool { return strings.EqualFold(name, step) }
+}
+
+// findOne returns the one element of the HTML that passes the test. The
+// selector names the element in an error.
+func findOne(page, selector string, match func(name string, attrs map[string]string) bool) (element, error) {
 	var found []element
 	for _, m := range startTag.FindAllStringSubmatchIndex(page, -1) {
 		name, attrText := page[m[2]:m[3]], page[m[4]:m[5]]
@@ -193,7 +220,7 @@ func findIn(page, selector string) (element, error) {
 		for _, a := range attribute.FindAllStringSubmatch(attrText, -1) {
 			attrs[a[1]] = html.UnescapeString(a[2])
 		}
-		if attrs["id"] != id {
+		if !match(name, attrs) {
 			continue
 		}
 		el := element{attrs: attrs}

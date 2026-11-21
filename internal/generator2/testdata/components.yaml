@@ -82,3 +82,115 @@
   plain: view()
   steps:
     - want: <main><h1>Board</h1><span class="count">3</span><p>end</p></main>
+
+- name: a click reaches a component's event handler method
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Cell struct{ Count int }
+
+    func (c *Cell) Inc(lv bennu.Ctx) { c.Count++ }
+
+    type Board struct{ Left Cell }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ cellPanel(lv bennu.Ctx, c *Cell) {
+      <span class="count">{ c.Count }</span>
+      <button phx-click={ c.Inc }>+</button>
+    }
+
+    templ page(lv bennu.Ctx, b *Board) {
+      <div id="left">
+        @cellPanel(lv, &b.Left)
+      </div>
+    }
+  new: "&Board{}"
+  steps:
+    - click: "#left button"
+    - want: "1"
+      in: "#left .count"
+    - click: "#left button"
+    - want: "2"
+      in: "#left .count"
+
+- name: a click reaches the right handler of one of two components of the same type
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Cell struct{ Count int }
+
+    func (c *Cell) Inc(lv bennu.Ctx) { c.Count++ }
+
+    type Board struct{ Left, Right Cell }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ cellPanel(lv bennu.Ctx, c *Cell) {
+      <span class="count">{ c.Count }</span>
+      <button phx-click={ c.Inc }>+</button>
+    }
+
+    templ page(lv bennu.Ctx, b *Board) {
+      <div id="left">
+        @cellPanel(lv, &b.Left)
+      </div>
+      <div id="right">
+        @cellPanel(lv, &b.Right)
+      </div>
+    }
+  new: "&Board{}"
+  steps:
+    - click: "#right button"
+    - want: "1"
+      in: "#right .count"
+    - want: "0"
+      in: "#left .count"
+    - click: "#left button"
+    - click: "#left button"
+    - want: "2"
+      in: "#left .count"
+    - want: "1"
+      in: "#right .count"
+
+- name: a click reaches the handler of a field of the component's state
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Cell struct{ Count int }
+
+    func (c *Cell) Inc(lv bennu.Ctx) { c.Count++ }
+
+    type Board struct {
+    	Left  Cell
+    	Total int
+    }
+
+    func (b *Board) Inc(lv bennu.Ctx) { b.Total += 10 }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ cellPanel(lv bennu.Ctx, c *Cell) {
+      <span class="count">{ c.Count }</span>
+      <button phx-click={ c.Inc }>+</button>
+    }
+
+    templ page(lv bennu.Ctx, b *Board) {
+      <p id="total">{ b.Total }</p>
+      <button id="all" phx-click={ b.Inc }>all</button>
+      <div id="left">
+        @cellPanel(lv, &b.Left)
+      </div>
+    }
+  new: "&Board{}"
+  steps:
+    - click: "#left button"
+    - want: "1"
+      in: "#left .count"
+    - want: "0"
+      in: "#total"
+    - click: "#all"
+    - want: "10"
+      in: "#total"
+    - want: "1"
+      in: "#left .count"

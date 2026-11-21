@@ -104,3 +104,70 @@ func TestPackage_TemplateCall(t *testing.T) {
 		})
 	}
 }
+
+func TestTemplateCall_Field(t *testing.T) {
+	const (
+		head  = "package page\n\nimport \"github.com/bilus/bennu\"\n\n"
+		state = "package page\n\ntype Cell struct{ Count int }\n\ntype Board struct {\n\tLeft  Cell\n\tInner struct{ Cell Cell }\n}\n\nvar shared Board\n"
+		cell  = "templ cellPanel(lv bennu.Ctx, c *Cell) {\n\t<span>{ c.Count }</span>\n}\n\n"
+		plain = "templ badge() {\n\t<b>new</b>\n}\n\n"
+	)
+	cases := []struct {
+		name  string
+		templ string // page.templ after its package clause and the import of bennu
+		field string // empty for a call that names no field of the caller's state
+	}{
+		{
+			name:  "the address of a field of the caller's state",
+			templ: cell + "templ page(lv bennu.Ctx, b *Board) {\n\t@cellPanel(lv, &b.Left)\n}\n",
+			field: "Left",
+		},
+		{
+			name:  "other names for the Ctx and the state",
+			templ: cell + "templ page(view bennu.Ctx, board *Board) {\n\t@cellPanel(view, &board.Left)\n}\n",
+			field: "Left",
+		},
+		{
+			name:  "the caller's own state",
+			templ: cell + "templ page(lv bennu.Ctx, c *Cell) {\n\t@cellPanel(lv, c)\n}\n",
+		},
+		{
+			name:  "a field of a field",
+			templ: cell + "templ page(lv bennu.Ctx, b *Board) {\n\t@cellPanel(lv, &b.Inner.Cell)\n}\n",
+		},
+		{
+			name:  "a field of a variable that is not the caller's state",
+			templ: cell + "templ page(lv bennu.Ctx, b *Board) {\n\t@cellPanel(lv, &shared.Left)\n}\n",
+		},
+		{
+			name:  "a Ctx argument that is not the caller's Ctx alone",
+			templ: cell + "templ page(lv bennu.Ctx, b *Board) {\n\t@cellPanel(lv.WithField(\"x\"), &b.Left)\n}\n",
+		},
+		{
+			name:  "a plain template",
+			templ: plain + "templ page(lv bennu.Ctx, b *Board) {\n\t@badge()\n}\n",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := firstPackage(t, map[string]string{"state.go": state, "page.templ": head + c.templ})
+			var node *parser.TemplElementExpression
+			for _, n := range p.Files()[0].Tree().Nodes {
+				if tmpl, ok := n.(*parser.HTMLTemplate); ok && node == nil {
+					node = firstTemplateCall(tmpl.Children)
+				}
+			}
+			if node == nil {
+				t.Fatal("the file has no call")
+			}
+			call, ok := p.TemplateCall(node)
+			if !ok {
+				t.Fatal("the package does not know the call")
+			}
+			field, ok := call.Field()
+			if ok != (c.field != "") || field != c.field {
+				t.Fatalf("got the field %q, %v; want %q", field, ok, c.field)
+			}
+		})
+	}
+}

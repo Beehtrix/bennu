@@ -22,6 +22,13 @@ func emitHandlerCall(h info.Handler) {
 	//`livegen.On(~{ctx.Name()}, ~"method, livegen.Method[func(~{ctx.Type()})](~state.~method))\
 }
 
+// emitFieldCtx writes the Ctx of the component at a field of the state.
+//
+//	lv.WithField("Left")
+func emitFieldCtx(ctx, field string) {
+	//`~{ctx}.WithField(~"field)\
+}
+
 func emitOutsideCapture(format string, args ...any) {
 	panic(fmt.Sprintf("rewrite: output outside qudyCapture: "+format, args...))
 }

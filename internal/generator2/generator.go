@@ -81,6 +81,9 @@ func write(sources []source) error {
 	var outs []emit.Output
 	for _, s := range sources {
 		rewrite.Handlers(s.pkg, s.file)
+		if err := rewrite.TemplateCalls(s.pkg, s.file); err != nil {
+			return err
+		}
 		generated, err := emit.Emit(s.pkg, s.file)
 		if err != nil {
 			return err

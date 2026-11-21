@@ -4,6 +4,9 @@
 package rewrite
 
 import (
+	"fmt"
+	"go/ast"
+	goparser "go/parser"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,6 +44,70 @@ func Handlers(p *info.Package, f info.File) {
 	if rewritten {
 		addImport(tree, livegenPath)
 	}
+}
+
+// TemplateCalls rewrites each call that passes a field of the caller's
+// state, in place: the call's Ctx becomes the Ctx of that field. It changes
+// a call's text and replaces no node.
+//
+//	@cellPanel(lv, &b.Left)
+//	@cellPanel(lv.WithField("Left"), &b.Left)
+func TemplateCalls(p *info.Package, f info.File) error {
+	for _, n := range f.Tree().Nodes {
+		node, ok := n.(*parser.HTMLTemplate)
+		if !ok {
+			continue
+		}
+		for _, c := range templateCalls(node.Children) {
+			call, ok := p.TemplateCall(c)
+			if !ok {
+				continue
+			}
+			field, ok := call.Field()
+			if !ok {
+				continue
+			}
+			rewritten, err := withFieldCtx(c.Expression.Value, field)
+			if err != nil {
+				return fmt.Errorf("%s:%d: %w", f.Path(), c.Expression.Range.From.Line+1, err)
+			}
+			c.Expression.Value = rewritten
+		}
+	}
+	return nil
+}
+
+// templateCalls returns the calls among the nodes and below their
+// elements.
+func templateCalls(nodes []parser.Node) []*parser.TemplElementExpression {
+	var found []*parser.TemplElementExpression
+	for _, n := range nodes {
+		switch n := n.(type) {
+		case *parser.TemplElementExpression:
+			found = append(found, n)
+		case *parser.Element:
+			found = append(found, templateCalls(n.Children)...)
+		}
+	}
+	return found
+}
+
+// withFieldCtx returns a call's text with its first argument, the Ctx,
+// replaced by the Ctx of the field.
+//
+//	cellPanel(lv, &b.Left)    cellPanel(lv.WithField("Left"), &b.Left)
+func withFieldCtx(call, field string) (string, error) {
+	parsed, err := goparser.ParseExpr(call)
+	if err != nil {
+		return "", fmt.Errorf("internal error: the call %s: %w", call, err)
+	}
+	expr, ok := parsed.(*ast.CallExpr)
+	if !ok || len(expr.Args) == 0 {
+		return "", fmt.Errorf("internal error: %s is no call with a Ctx argument", call)
+	}
+	from, to := int(expr.Args[0].Pos())-1, int(expr.Args[0].End())-1
+	ctx := call[from:to]
+	return call[:from] + qudyCapture(func() { emitFieldCtx(ctx, field) }) + call[to:], nil
 }
 
 // expressionAttributes returns the attributes of the nodes, and of the
