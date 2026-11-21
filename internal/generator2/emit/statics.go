@@ -90,12 +90,12 @@ func attributeStatics(n *parser.Element, a parser.Attribute) ([]string, error) {
 	case *parser.ExpressionAttribute:
 		// TODO(bilus): Add support for an expression as any attribute's value.
 		if !strings.HasPrefix(a.Key.String(), "phx-") {
-			return nil, fmt.Errorf("line %d: the attribute %s with an expression is not supported", n.Range.From.Line+1, a.Key.String())
+			return nil, newSyntaxError(a.Expression.Range.From, "the attribute %s with an expression is not supported", a.Key.String())
 		}
 		return []string{" " + a.Key.String() + `="`, `"`}, nil
 	}
 	// TODO(bilus): Add support for boolean, conditional and spread attributes.
-	return nil, fmt.Errorf("line %d: an attribute of the kind %T is not supported", n.Range.From.Line+1, a)
+	return nil, newSyntaxError(n.Range.From, "an attribute of the kind %T is not supported", a)
 }
 
 // joinStatics returns the static parts of one piece of markup followed by

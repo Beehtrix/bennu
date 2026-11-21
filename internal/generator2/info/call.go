@@ -16,7 +16,7 @@ import (
 //	@cellPanel(lv, &b.Left)
 type TemplateCall struct {
 	callee Template
-	field  string // empty for a call that names no field of the caller's state
+	path   *Path // nil for a call that names no part of the caller's state
 }
 
 // Callee returns the called template.
@@ -24,18 +24,22 @@ func (c TemplateCall) Callee() Template {
 	return c.callee
 }
 
-// Field returns the field of the caller's state that the call passes as
-// the callee's state. It reports false for a call of any other form.
+// Path returns the way from the caller's state to the part that the call
+// passes as the callee's state. It reports false for a call of any other
+// form.
 //
-//	@cellPanel(lv, &b.Left)    Left, in a template with lv bennu.Ctx and b *Board
-func (c TemplateCall) Field() (string, bool) {
-	return c.field, c.field != ""
+//	@cellPanel(lv, &b.Left)    the field Left, in a template with lv bennu.Ctx and b *Board
+func (c TemplateCall) Path() (Path, bool) {
+	if c.path == nil {
+		return Path{}, false
+	}
+	return *c.path, true
 }
 
 // collectTemplateCalls returns the calls to templates, example:
 //
 //	@cellPanel(lv, &b.Left)
-func collectTemplateCalls(files []File, index *typecheck.Index) map[*parser.TemplElementExpression]TemplateCall {
+func collectTemplateCalls(files []TemplFile, index *typecheck.Index) map[*parser.TemplElementExpression]TemplateCall {
 	type caller struct {
 		node     *parser.HTMLTemplate
 		template Template // zero for a template without a signature
@@ -73,7 +77,7 @@ func collectTemplateCalls(files []File, index *typecheck.Index) map[*parser.Temp
 					continue
 				}
 				if callee, ok := callees[dir][name]; ok {
-					found[c] = TemplateCall{callee: callee, field: stateField(call, from.template, callee)}
+					found[c] = TemplateCall{callee: callee, path: statePath(call, from.template, callee)}
 				}
 			}
 		}
@@ -115,31 +119,32 @@ func parseTemplateCall(expr string) (string, *ast.CallExpr, bool) {
 	return name.Name, call, true
 }
 
-// stateField returns the field of the caller's state that a call passes
-// as the callee's state, or nothing for a call of any other form: the
-// caller's Ctx by its name, then the address of a field of the caller's
-// state.
+// statePath returns the way from the caller's state to the part that a
+// call passes as the callee's state, or nil for a call of any other form:
+// the caller's Ctx by its name, then the address of a field of the
+// caller's state.
 //
-//	cellPanel(lv, &b.Left)    Left, in a template with lv bennu.Ctx and b *Board
-func stateField(call *ast.CallExpr, caller, callee Template) string {
+//	cellPanel(lv, &b.Left)    the field Left, in a template with lv bennu.Ctx and b *Board
+func statePath(call *ast.CallExpr, caller, callee Template) *Path {
 	ctx, hasCtx := caller.Ctx()
 	state, hasState := caller.State()
 	if _, ok := callee.State(); !ok || !hasCtx || !hasState || len(call.Args) < 2 {
-		return ""
+		return nil
 	}
 	if arg, ok := call.Args[0].(*ast.Ident); !ok || arg.Name != ctx.name {
-		return ""
+		return nil
 	}
 	addr, ok := call.Args[1].(*ast.UnaryExpr)
 	if !ok || addr.Op != token.AND {
-		return ""
+		return nil
 	}
 	sel, ok := addr.X.(*ast.SelectorExpr)
 	if !ok {
-		return ""
+		return nil
 	}
 	if of, ok := sel.X.(*ast.Ident); !ok || of.Name != state.name {
-		return ""
+		return nil
 	}
-	return sel.Sel.Name
+	path := NewPath(NewFieldStep(sel.Sel.Name))
+	return &path
 }

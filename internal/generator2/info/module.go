@@ -51,8 +51,8 @@ func (m *Module) Packages() []*Package {
 }
 
 // parseFiles parses every templ file of dir and of the directories below it.
-func parseFiles(dir string) ([]File, error) {
-	var files []File
+func parseFiles(dir string) ([]TemplFile, error) {
+	var files []TemplFile
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, templSuffix) {
 			return err
@@ -61,7 +61,7 @@ func parseFiles(dir string) ([]File, error) {
 		if err != nil {
 			return parseError(path, err)
 		}
-		files = append(files, File{path: path, tree: tree})
+		files = append(files, TemplFile{path: path, tree: tree})
 		return nil
 	})
 	return files, err
@@ -81,7 +81,7 @@ func parseError(path string, err error) error {
 
 // buildIndex type checks the templ files and returns their index, or the files'
 // compile errors as one error.
-func buildIndex(files []File) (*typecheck.Index, error) {
+func buildIndex(files []TemplFile) (*typecheck.Index, error) {
 	sources := make([]typecheck.Source, len(files))
 	for i, f := range files {
 		sources[i] = typecheck.Source{Path: f.path, Tree: f.tree, TemplGoPath: f.TemplGoPath(), ComponentPath: f.ComponentPath()}
@@ -98,7 +98,7 @@ func buildIndex(files []File) (*typecheck.Index, error) {
 
 // validateSignatures returns the error of each template's signature that
 // bennu rejects, at the place of the template's signature.
-func validateSignatures(files []File, index *typecheck.Index) error {
+func validateSignatures(files []TemplFile, index *typecheck.Index) error {
 	var errs []error
 	for _, f := range files {
 		for _, n := range f.tree.Nodes {
@@ -142,8 +142,8 @@ func validateSignature(sig typecheck.Signature) error {
 // newPackages returns one package per directory of the files, sorted by
 // directory, each with its files sorted by path. Every package shares the
 // module's index and handlers.
-func newPackages(files []File, index *typecheck.Index, handlers handlers, calls map[*parser.TemplElementExpression]TemplateCall) []*Package {
-	byDir := map[string][]File{}
+func newPackages(files []TemplFile, index *typecheck.Index, handlers handlers, calls map[*parser.TemplElementExpression]TemplateCall) []*Package {
+	byDir := map[string][]TemplFile{}
 	for _, f := range files {
 		dir := filepath.Dir(f.path)
 		byDir[dir] = append(byDir[dir], f)
@@ -151,7 +151,7 @@ func newPackages(files []File, index *typecheck.Index, handlers handlers, calls 
 	var pkgs []*Package
 	for _, dir := range slices.Sorted(maps.Keys(byDir)) {
 		inDir := byDir[dir]
-		slices.SortFunc(inDir, func(a, b File) int { return strings.Compare(a.path, b.path) })
+		slices.SortFunc(inDir, func(a, b TemplFile) int { return strings.Compare(a.path, b.path) })
 		pkgs = append(pkgs, &Package{dir: dir, files: inDir, index: index, handlers: handlers, calls: calls})
 	}
 	return pkgs

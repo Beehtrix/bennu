@@ -26,7 +26,7 @@ const livegenPath = "github.com/bilus/bennu/livegen"
 //
 //	<button phx-click={ c.Inc }>+</button>
 //	<button phx-click={ livegen.On(lv, "Inc", c.Inc) }>+</button>
-func Handlers(p *info.Package, f info.File) {
+func Handlers(p *info.Package, f info.TemplFile) {
 	tree := f.Tree()
 	rewritten := false
 	for _, n := range tree.Nodes {
@@ -52,7 +52,7 @@ func Handlers(p *info.Package, f info.File) {
 //
 //	@cellPanel(lv, &b.Left)
 //	@cellPanel(lv.WithField("Left"), &b.Left)
-func TemplateCalls(p *info.Package, f info.File) error {
+func TemplateCalls(p *info.Package, f info.TemplFile) error {
 	for _, n := range f.Tree().Nodes {
 		node, ok := n.(*parser.HTMLTemplate)
 		if !ok {
@@ -63,13 +63,14 @@ func TemplateCalls(p *info.Package, f info.File) error {
 			if !ok {
 				continue
 			}
-			field, ok := call.Field()
+			path, ok := call.Path()
 			if !ok {
 				continue
 			}
-			rewritten, err := withFieldCtx(c.Expression.Value, field)
+			rewritten, err := withPathCtx(c.Expression.Value, path)
 			if err != nil {
-				return fmt.Errorf("%s:%d: %w", f.Path(), c.Expression.Range.From.Line+1, err)
+				at := c.Expression.Range.From
+				return fmt.Errorf("%s:%d:%d: %w", f.Path(), at.Line+1, at.Col+1, err)
 			}
 			c.Expression.Value = rewritten
 		}
@@ -92,11 +93,11 @@ func templateCalls(nodes []parser.Node) []*parser.TemplElementExpression {
 	return found
 }
 
-// withFieldCtx returns a call's text with its first argument, the Ctx,
-// replaced by the Ctx of the field.
+// withPathCtx returns a call's text with its first argument, the Ctx,
+// replaced by the Ctx at the path's end.
 //
 //	cellPanel(lv, &b.Left)    cellPanel(lv.WithField("Left"), &b.Left)
-func withFieldCtx(call, field string) (string, error) {
+func withPathCtx(call string, path info.Path) (string, error) {
 	parsed, err := goparser.ParseExpr(call)
 	if err != nil {
 		return "", fmt.Errorf("internal error: the call %s: %w", call, err)
@@ -106,8 +107,12 @@ func withFieldCtx(call, field string) (string, error) {
 		return "", fmt.Errorf("internal error: %s is no call with a Ctx argument", call)
 	}
 	from, to := int(expr.Args[0].Pos())-1, int(expr.Args[0].End())-1
-	ctx := call[from:to]
-	return call[:from] + qudyCapture(func() { emitFieldCtx(ctx, field) }) + call[to:], nil
+	var emitErr error
+	ctx := qudyCapture(func() { emitErr = emitPathCtx(call[from:to], path) })
+	if emitErr != nil {
+		return "", emitErr
+	}
+	return call[:from] + ctx + call[to:], nil
 }
 
 // expressionAttributes returns the attributes of the nodes, and of the

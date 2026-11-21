@@ -11,7 +11,7 @@ import (
 // Package holds the templ files of one directory.
 type Package struct {
 	dir   string
-	files []File
+	files []TemplFile
 	index *typecheck.Index // of the whole module; nil in a zero Package
 	// handlers holds the module's handler attributes as the templ files
 	// wrote them. A rewrite changes an attribute's text afterwards, so
@@ -26,7 +26,7 @@ func (p *Package) Dir() string {
 }
 
 // Files returns the package's templ files, sorted by name.
-func (p *Package) Files() []File {
+func (p *Package) Files() []TemplFile {
 	return slices.Clone(p.files)
 }
 

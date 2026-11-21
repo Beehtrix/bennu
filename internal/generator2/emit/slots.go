@@ -1,7 +1,6 @@
 package emit
 
 import (
-	"fmt"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
@@ -70,16 +69,16 @@ func collectSlots(p *info.Package, nodes []parser.Node) ([]slot, error) {
 // newLiveTemplateCallSlot returns the slot of a call. It returns an error for a call
 // that the emitter does not support.
 func newLiveTemplateCallSlot(p *info.Package, n *parser.TemplElementExpression) (liveTemplateCallSlot, error) {
-	line := n.Expression.Range.From.Line + 1
+	at := n.Expression.Range.From
 	call, ok := p.TemplateCall(n)
 	// TODO(bilus): Add support for calls of plain templates, of methods and
 	// of templates of other packages.
 	if !ok || !call.Callee().IsLive() {
-		return liveTemplateCallSlot{}, fmt.Errorf("line %d: the call %s is not supported", line, n.Expression.Value)
+		return liveTemplateCallSlot{}, newSyntaxError(at, "the call %s is not supported", n.Expression.Value)
 	}
 	// TODO(bilus): Add support for calls with children.
 	if len(n.Children) > 0 {
-		return liveTemplateCallSlot{}, fmt.Errorf("line %d: a call with children is not supported", line)
+		return liveTemplateCallSlot{}, newSyntaxError(at, "a call with children is not supported")
 	}
 	return liveTemplateCallSlot{node: n, call: call}, nil
 }
@@ -93,7 +92,7 @@ func (s liveTemplateCallSlot) args() (parser.Expression, error) {
 	args, hasOpen := strings.CutPrefix(e.Value, open)
 	args, hasClose := strings.CutSuffix(args, ")")
 	if !hasOpen || !hasClose {
-		return parser.Expression{}, fmt.Errorf("line %d: internal error: the call %s does not start with %s", e.Range.From.Line+1, e.Value, open)
+		return parser.Expression{}, newSyntaxError(e.Range.From, "internal error: the call %s does not start with %s", e.Value, open)
 	}
 	from := e.Range.From
 	from.Col += uint32(len(open))

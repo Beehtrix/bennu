@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestFile_Path(t *testing.T) {
+func TestTemplFile_Path(t *testing.T) {
 	p := firstPackage(t, hello)
 	want := filepath.Join(p.Dir(), "page.templ")
 	if got := p.Files()[0].Path(); got != want {

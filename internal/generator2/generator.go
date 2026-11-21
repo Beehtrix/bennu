@@ -43,7 +43,7 @@ func GenerateFiles(dir string, paths ...string) error {
 // source is a templ file with its package.
 type source struct {
 	pkg  *info.Package
-	file info.File
+	file info.TemplFile
 }
 
 // allFiles returns every templ file of the module with its package.

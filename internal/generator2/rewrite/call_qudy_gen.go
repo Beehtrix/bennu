@@ -29,14 +29,26 @@ func emitHandlerCall(h info.Handler) {
 //line call_qudy.go:23
 }
 
-// emitFieldCtx writes the Ctx of the component at a field of the state.
+// emitPathCtx writes the Ctx of the component at the end of a path that
+// starts at ctx, one call for each step.
 //
 //	lv.WithField("Left")
-func emitFieldCtx(ctx, field string) {
+func emitPathCtx(ctx string, path info.Path) error {
 	qudyOut := qudyDispatch(func(format string, args ...any) { emitOutsideCapture(format, args...) })
-//line call_qudy.go:29
-	qudyOut(`%v.WithField(%q)`, ctx, fmt.Sprint(field))
 //line call_qudy.go:30
+	qudyOut(`%v`, ctx)
+//line call_qudy.go:31
+	for _, s := range path.Steps() {
+		switch s := s.(type) {
+		case info.FieldStep:
+//line call_qudy.go:34
+			qudyOut(`.WithField(%q)`, fmt.Sprint(s.Name()))
+//line call_qudy.go:35
+		default:
+			return fmt.Errorf("internal error: a step of the kind %T has no call of the Ctx", s)
+		}
+	}
+	return nil
 }
 
 func emitOutsideCapture(format string, args ...any) {

@@ -28,15 +28,15 @@ type Output struct {
 var livegenImport = info.NewImport("", "github.com/bilus/bennu/livegen")
 
 // Emit returns the Go files generated based on a .templ file.
-func Emit(p *info.Package, f info.File) ([]Output, error) {
+func Emit(p *info.Package, f info.TemplFile) ([]Output, error) {
 	templGo, err := templCode(f)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", f.Path(), err)
+		return nil, newTemplateError(f, err)
 	}
 	outs := []Output{{path: f.TemplGoPath(), text: templGo}}
 	component, err := componentCode(p, f)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", f.Path(), err)
+		return nil, newTemplateError(f, err)
 	}
 	if component != nil {
 		outs = append(outs, Output{path: f.ComponentPath(), text: component})
@@ -55,7 +55,7 @@ func (o Output) Text() []byte {
 }
 
 // templCode returns the Go source that templ generates for a templ file.
-func templCode(f info.File) ([]byte, error) {
+func templCode(f info.TemplFile) ([]byte, error) {
 	var b bytes.Buffer
 	if _, err := templgen.Generate(f.Tree(), &b, templgen.WithVersion(templ.Version()), templgen.WithFileName(f.Path())); err != nil {
 		return nil, fmt.Errorf("templ generator: %w", err)
@@ -69,7 +69,7 @@ func templCode(f info.File) ([]byte, error) {
 
 // componentCode returns the Go source with a tree function for each live
 // template of a templ file, or nil for a file without one.
-func componentCode(p *info.Package, f info.File) ([]byte, error) {
+func componentCode(p *info.Package, f info.TemplFile) ([]byte, error) {
 	w := &codeEmitter{templPath: f.Path()}
 	live := false
 	var handlers []info.Handler

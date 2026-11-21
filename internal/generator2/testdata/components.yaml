@@ -153,7 +153,7 @@
     - want: "1"
       in: "#right .count"
 
-- name: a click reaches the handler of a field of the component's state
+- name: a click reaches the handler method of a field of the component's state
   state: |
     import "github.com/bilus/bennu"
 
@@ -194,3 +194,236 @@
       in: "#total"
     - want: "1"
       in: "#left .count"
+
+- name: a click reaches a component inside a component
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Cell struct{ Count int }
+
+    func (c *Cell) Inc(lv bennu.Ctx) { c.Count++ }
+
+    type Row struct{ Left, Right Cell }
+
+    type Board struct{ Top, Bottom Row }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ cellPanel(lv bennu.Ctx, c *Cell) {
+      <span class="count">{ c.Count }</span>
+      <button phx-click={ c.Inc }>+</button>
+    }
+
+    templ rowPanel(lv bennu.Ctx, r *Row) {
+      <div class="left">
+        @cellPanel(lv, &r.Left)
+      </div>
+      <div class="right">
+        @cellPanel(lv, &r.Right)
+      </div>
+    }
+
+    templ page(lv bennu.Ctx, b *Board) {
+      <div id="top">
+        @rowPanel(lv, &b.Top)
+      </div>
+      <div id="bottom">
+        @rowPanel(lv, &b.Bottom)
+      </div>
+    }
+  new: "&Board{}"
+  steps:
+    - click: "#bottom .right button"
+    - want: "1"
+      in: "#bottom .right .count"
+    - want: "0"
+      in: "#bottom .left .count"
+    - want: "0"
+      in: "#top .right .count"
+    - click: "#top .left button"
+    - want: "1"
+      in: "#top .left .count"
+    - want: "1"
+      in: "#bottom .right .count"
+
+- name: a click reaches a handler method on the state passed to the component
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Cell struct{ Count int }
+
+    func (c *Cell) Inc(lv bennu.Ctx) { c.Count++ }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ cellPanel(lv bennu.Ctx, c *Cell) {
+      <span id="count">{ c.Count }</span>
+      <button id="inc" phx-click={ c.Inc }>+</button>
+    }
+
+    templ page(lv bennu.Ctx, c *Cell) {
+      @cellPanel(lv, c)
+    }
+  new: "&Cell{}"
+  steps:
+    - click: "#inc"
+    - want: "1"
+      in: "#count"
+
+- name: a click reaches a component in another file of the same package
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Cell struct{ Count int }
+
+    func (c *Cell) Inc(lv bennu.Ctx) { c.Count++ }
+
+    type Board struct{ Left, Right Cell }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, b *Board) {
+      <div id="left">
+        @cellPanel(lv, &b.Left)
+      </div>
+      <div id="right">
+        @cellPanel(lv, &b.Right)
+      </div>
+    }
+  files:
+    cell.templ: |
+      package main
+
+      import "github.com/bilus/bennu"
+
+      templ cellPanel(lv bennu.Ctx, c *Cell) {
+      	<span class="count">{ c.Count }</span>
+      	<button phx-click={ c.Inc }>+</button>
+      }
+  new: "&Board{}"
+  steps:
+    - click: "#right button"
+    - want: "1"
+      in: "#right .count"
+    - want: "0"
+      in: "#left .count"
+
+- name: a component with an extra parameter
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Cell struct{ Count int }
+
+    func (c *Cell) Inc(lv bennu.Ctx) { c.Count++ }
+
+    type Board struct{ Left, Right Cell }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ cellPanel(lv bennu.Ctx, c *Cell, label string) {
+      <b class="label">{ label }</b>
+      <span class="count">{ c.Count }</span>
+      <button phx-click={ c.Inc }>+</button>
+    }
+
+    templ page(lv bennu.Ctx, b *Board) {
+      <div id="left">
+        @cellPanel(lv, &b.Left, "L")
+      </div>
+      <div id="right">
+        @cellPanel(lv, &b.Right, "R")
+      </div>
+    }
+  new: "&Board{}"
+  steps:
+    - want: "R"
+      in: "#right .label"
+    - click: "#right button"
+    - want: "1"
+      in: "#right .count"
+    - want: "0"
+      in: "#left .count"
+
+- name: an undefined name in a call's argument points at the templ file
+  state: |
+    type Cell struct{ Count int }
+
+    type Board struct{ Left Cell }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ cellPanel(lv bennu.Ctx, c *Cell) {
+      <span>{ c.Count }</span>
+    }
+
+    templ page(lv bennu.Ctx, b *Board) {
+      @cellPanel(lv, missing)
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() {}
+  build_error: "page.templ:10:18: undefined: missing"
+
+- name: a component between inline elements, as templ renders it
+  state: |
+    type Cell struct{ Count int }
+
+    type Board struct{ Left Cell }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ cellPanel(lv bennu.Ctx, c *Cell) {
+      <span>{ c.Count }</span>
+    }
+
+    templ page(lv bennu.Ctx, b *Board) {
+      <p>
+        <b>a</b>
+        @cellPanel(lv, &b.Left)
+        <i>z</i>
+      </p>
+    }
+  files:
+    view.go: |
+      package main
+
+      import (
+      	"context"
+      	"net/url"
+
+      	"github.com/a-h/templ"
+      	"github.com/bilus/bennu"
+      )
+
+      func view() templ.Component {
+      	lv := bennu.NewCtx(context.Background(), "/", &url.URL{Path: "/"}, nil, false)
+      	return page(lv, &Board{})
+      }
+  plain: view()
+  steps:
+    - want: <p><b>a</b><span>0</span><i>z</i></p>
+
+- name: a component between inline elements on a live page
+  state: |
+    type Cell struct{ Count int }
+
+    type Board struct{ Left Cell }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ cellPanel(lv bennu.Ctx, c *Cell) {
+      <span>{ c.Count }</span>
+    }
+
+    templ page(lv bennu.Ctx, b *Board) {
+      <p>
+        <b>a</b>
+        @cellPanel(lv, &b.Left)
+        <i>z</i>
+      </p>
+    }
+  new: "&Board{}"
+  steps:
+    - want: <p><b>a</b><span>0</span><i>z</i></p>

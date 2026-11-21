@@ -22,11 +22,21 @@ func emitHandlerCall(h info.Handler) {
 	//`livegen.On(~{ctx.Name()}, ~"method, livegen.Method[func(~{ctx.Type()})](~state.~method))\
 }
 
-// emitFieldCtx writes the Ctx of the component at a field of the state.
+// emitPathCtx writes the Ctx of the component at the end of a path that
+// starts at ctx, one call for each step.
 //
 //	lv.WithField("Left")
-func emitFieldCtx(ctx, field string) {
-	//`~{ctx}.WithField(~"field)\
+func emitPathCtx(ctx string, path info.Path) error {
+	//`~ctx\
+	for _, s := range path.Steps() {
+		switch s := s.(type) {
+		case info.FieldStep:
+			//`.WithField(~"{s.Name()})\
+		default:
+			return fmt.Errorf("internal error: a step of the kind %T has no call of the Ctx", s)
+		}
+	}
+	return nil
 }
 
 func emitOutsideCapture(format string, args ...any) {

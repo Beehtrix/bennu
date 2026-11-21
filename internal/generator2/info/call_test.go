@@ -1,6 +1,7 @@
 package info_test
 
 import (
+	"slices"
 	"testing"
 
 	parser "github.com/a-h/templ/parser/v2"
@@ -68,6 +69,10 @@ func TestPackage_TemplateCall(t *testing.T) {
 			templ: "templ page(lv bennu.Ctx, b *Board) {\n\t@other()\n}\n",
 		},
 		{
+			name:  "a function with the name of a template that has a receiver",
+			templ: "templ (b *Board) other(lv bennu.Ctx) {\n\t<p>x</p>\n}\n\ntempl page(lv bennu.Ctx, b *Board) {\n\t@other()\n}\n",
+		},
+		{
 			name:  "a call by another form than a plain name",
 			templ: "templ page(lv bennu.Ctx, b *Board) {\n\t@b.View()\n}\n",
 		},
@@ -105,17 +110,17 @@ func TestPackage_TemplateCall(t *testing.T) {
 	}
 }
 
-func TestTemplateCall_Field(t *testing.T) {
+func TestTemplateCall_Path(t *testing.T) {
 	const (
 		head  = "package page\n\nimport \"github.com/bilus/bennu\"\n\n"
-		state = "package page\n\ntype Cell struct{ Count int }\n\ntype Board struct {\n\tLeft  Cell\n\tInner struct{ Cell Cell }\n}\n\nvar shared Board\n"
+		state = "package page\n\ntype Cell struct{ Count int }\n\ntype Board struct {\n\tLeft  Cell\n\tInner struct{ Cell Cell }\n\tCh    chan *Cell\n}\n\nvar shared Board\n"
 		cell  = "templ cellPanel(lv bennu.Ctx, c *Cell) {\n\t<span>{ c.Count }</span>\n}\n\n"
 		plain = "templ badge() {\n\t<b>new</b>\n}\n\n"
 	)
 	cases := []struct {
 		name  string
 		templ string // page.templ after its package clause and the import of bennu
-		field string // empty for a call that names no field of the caller's state
+		field string // the path's one field; empty for a call that names no field of the caller's state
 	}{
 		{
 			name:  "the address of a field of the caller's state",
@@ -138,6 +143,14 @@ func TestTemplateCall_Field(t *testing.T) {
 		{
 			name:  "a field of a variable that is not the caller's state",
 			templ: cell + "templ page(lv bennu.Ctx, b *Board) {\n\t@cellPanel(lv, &shared.Left)\n}\n",
+		},
+		{
+			name:  "a state argument behind another operator than &",
+			templ: cell + "templ page(lv bennu.Ctx, b *Board) {\n\t@cellPanel(lv, <-b.Ch)\n}\n",
+		},
+		{
+			name:  "another Ctx than the caller's own",
+			templ: cell + "templ page(lv bennu.Ctx, b *Board, other bennu.Ctx) {\n\t@cellPanel(other, &b.Left)\n}\n",
 		},
 		{
 			name:  "a Ctx argument that is not the caller's Ctx alone",
@@ -164,9 +177,18 @@ func TestTemplateCall_Field(t *testing.T) {
 			if !ok {
 				t.Fatal("the package does not know the call")
 			}
-			field, ok := call.Field()
-			if ok != (c.field != "") || field != c.field {
-				t.Fatalf("got the field %q, %v; want %q", field, ok, c.field)
+			path, ok := call.Path()
+			if ok != (c.field != "") {
+				t.Fatalf("got a path: %v, want: %v", ok, c.field != "")
+			}
+			if !ok {
+				return
+			}
+			if names := fieldNames(t, path); !slices.Equal(names, []string{c.field}) {
+				t.Fatalf("got the steps %v, want the field %s", names, c.field)
+			}
+			if id, hasID := path.ID(); !hasID || id.String() != c.field {
+				t.Fatalf("got the id %q, %v; want %q", id.String(), hasID, c.field)
 			}
 		})
 	}

@@ -121,7 +121,7 @@ func TestPackage_Template(t *testing.T) {
 
 func TestPackage_Files(t *testing.T) {
 	p := firstPackage(t, hello)
-	p.Files()[0] = info.File{}
+	p.Files()[0] = info.TemplFile{}
 	if p.Files()[0].Path() == "" {
 		t.Error("a change of the returned files reached the package")
 	}
