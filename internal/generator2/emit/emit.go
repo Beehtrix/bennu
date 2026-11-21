@@ -78,7 +78,7 @@ func componentCode(p *info.Package, f info.TemplFile) ([]byte, error) {
 		if !ok {
 			continue
 		}
-		t, ok := p.Template(node)
+		t, ok := p.LookupTemplate(node)
 		if !ok || !t.IsLive() {
 			continue
 		}
@@ -96,7 +96,7 @@ func componentCode(p *info.Package, f info.TemplFile) ([]byte, error) {
 		if err := w.emitTreeFunc(t, statics, slots); err != nil {
 			return nil, err
 		}
-		handlers = append(handlers, p.Handlers(node)...)
+		handlers = append(handlers, p.LookupHandlers(node)...)
 		live = true
 	}
 	if !live {

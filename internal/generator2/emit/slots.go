@@ -70,7 +70,7 @@ func collectSlots(p *info.Package, nodes []parser.Node) ([]slot, error) {
 // that the emitter does not support.
 func newLiveTemplateCallSlot(p *info.Package, n *parser.TemplElementExpression) (liveTemplateCallSlot, error) {
 	at := n.Expression.Range.From
-	call, ok := p.TemplateCall(n)
+	call, ok := p.LookupTemplateCall(n)
 	// TODO(bilus): Add support for calls of plain templates, of methods and
 	// of templates of other packages.
 	if !ok || !call.Callee().IsLive() {

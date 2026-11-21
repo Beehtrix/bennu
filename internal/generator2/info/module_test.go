@@ -123,7 +123,7 @@ func TestLoad_RelativeDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := m.Packages()[0]
-	tmpl, ok := p.Template(firstTemplate(t, p))
+	tmpl, ok := p.LookupTemplate(firstTemplate(t, p))
 	if !ok || !tmpl.IsLive() {
 		t.Errorf("got a template %v, live %v; want a live one", ok, tmpl.IsLive())
 	}

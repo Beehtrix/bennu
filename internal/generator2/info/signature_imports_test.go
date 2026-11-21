@@ -58,7 +58,7 @@ func TestSignature_Imports(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			p := firstPackage(t, map[string]string{"page.templ": "package page\n\n" + c.templ})
-			tmpl, ok := p.Template(firstTemplate(t, p))
+			tmpl, ok := p.LookupTemplate(firstTemplate(t, p))
 			if !ok {
 				t.Fatal("the package has no entry for its own template")
 			}

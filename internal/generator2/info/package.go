@@ -30,9 +30,9 @@ func (p *Package) Files() []TemplFile {
 	return slices.Clone(p.files)
 }
 
-// Template describes a template of the loaded module. It reports false
+// LookupTemplate describes a template of the loaded module. It reports false
 // for a node that the load did not see.
-func (p *Package) Template(n *parser.HTMLTemplate) (Template, bool) {
+func (p *Package) LookupTemplate(n *parser.HTMLTemplate) (Template, bool) {
 	if p.index == nil {
 		return Template{}, false
 	}
@@ -43,22 +43,22 @@ func (p *Package) Template(n *parser.HTMLTemplate) (Template, bool) {
 	return newTemplate(sig), true
 }
 
-// Handler describes a handler attribute of the loaded module. It reports
+// LookupHandler describes a handler attribute of the loaded module. It reports
 // false for any other attribute.
-func (p *Package) Handler(a *parser.ExpressionAttribute) (Handler, bool) {
+func (p *Package) LookupHandler(a *parser.ExpressionAttribute) (Handler, bool) {
 	h, ok := p.handlers.byAttribute[a]
 	return h, ok
 }
 
-// Handlers returns the handlers of a template's handler attributes, in the
+// LookupHandlers returns the handlers of a template's handler attributes, in the
 // order of the markup.
-func (p *Package) Handlers(t *parser.HTMLTemplate) []Handler {
+func (p *Package) LookupHandlers(t *parser.HTMLTemplate) []Handler {
 	return slices.Clone(p.handlers.byTemplate[t])
 }
 
-// TemplateCall describes a call of a template of the caller's package. It
-// reports false for any other call.
-func (p *Package) TemplateCall(n *parser.TemplElementExpression) (TemplateCall, bool) {
+// LookupTemplateCall describes a call of a template of the caller's
+// package. It reports false for any other call.
+func (p *Package) LookupTemplateCall(n *parser.TemplElementExpression) (TemplateCall, bool) {
 	c, ok := p.calls[n]
 	return c, ok
 }

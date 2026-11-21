@@ -23,7 +23,7 @@ func firstTemplateCall(nodes []parser.Node) *parser.TemplElementExpression {
 	return nil
 }
 
-func TestPackage_TemplateCall(t *testing.T) {
+func TestPackage_LookupTemplateCall(t *testing.T) {
 	const (
 		head  = "package page\n\nimport \"github.com/bilus/bennu\"\n\n"
 		state = "package page\n\nimport \"github.com/a-h/templ\"\n\ntype Cell struct{ Count int }\n\ntype Board struct{ Left Cell }\n\nfunc (b *Board) View() templ.Component { return nil }\n\nfunc other() templ.Component { return nil }\n"
@@ -96,7 +96,7 @@ func TestPackage_TemplateCall(t *testing.T) {
 			if call == nil {
 				t.Fatal("the file has no call")
 			}
-			got, ok := p.TemplateCall(call)
+			got, ok := p.LookupTemplateCall(call)
 			if ok != c.ok {
 				t.Fatalf("got ok %v, want %v", ok, c.ok)
 			}
@@ -173,7 +173,7 @@ func TestTemplateCall_Path(t *testing.T) {
 			if node == nil {
 				t.Fatal("the file has no call")
 			}
-			call, ok := p.TemplateCall(node)
+			call, ok := p.LookupTemplateCall(node)
 			if !ok {
 				t.Fatal("the package does not know the call")
 			}

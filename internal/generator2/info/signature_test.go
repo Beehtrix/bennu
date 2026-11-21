@@ -128,7 +128,7 @@ func TestSignature(t *testing.T) {
 				files["state.go"] = "package page\n\n" + c.state
 			}
 			p := firstPackage(t, files)
-			tmpl, ok := p.Template(firstTemplate(t, p))
+			tmpl, ok := p.LookupTemplate(firstTemplate(t, p))
 			if !ok {
 				t.Fatal("the package has no entry for its own template")
 			}
@@ -151,7 +151,7 @@ func TestSignature(t *testing.T) {
 
 func TestParam(t *testing.T) {
 	p := firstPackage(t, map[string]string{"page.templ": "package page\n\ntempl hello(n int) {\n\t<h1>Hi</h1>\n}\n"})
-	tmpl, _ := p.Template(firstTemplate(t, p))
+	tmpl, _ := p.LookupTemplate(firstTemplate(t, p))
 	params := tmpl.Signature().Params()
 	if len(params) != 1 || params[0].Name() != "n" || params[0].Type() != "int" {
 		t.Errorf("got the parameters %v, want n of the type int", params)

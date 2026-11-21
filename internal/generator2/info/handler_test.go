@@ -27,7 +27,7 @@ func firstExpressionAttribute(nodes []parser.Node) *parser.ExpressionAttribute {
 	return nil
 }
 
-func TestPackage_Handler(t *testing.T) {
+func TestPackage_LookupHandler(t *testing.T) {
 	const (
 		head  = "package page\n\nimport \"github.com/bilus/bennu\"\n\n"
 		state = head + "type Counter struct{ Count int }\n\nfunc (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }\n"
@@ -85,7 +85,7 @@ func TestPackage_Handler(t *testing.T) {
 				t.Fatal("the template has no attribute with an expression")
 			}
 			written := attr.Expression.Value
-			h, ok := p.Handler(attr)
+			h, ok := p.LookupHandler(attr)
 			if ok != c.ok {
 				t.Fatalf("got a handler: %v, want %v", ok, c.ok)
 			}
@@ -97,14 +97,14 @@ func TestPackage_Handler(t *testing.T) {
 					h.Receiver(), h.Method(), h.Ctx(), c.receiver, c.method, c.ctx)
 			}
 			attr.Expression.Value = "changed"
-			if again, ok := p.Handler(attr); !ok || again.Method() != c.method {
+			if again, ok := p.LookupHandler(attr); !ok || again.Method() != c.method {
 				t.Errorf("after a change of the attribute's text %q the handler is %v, %q; want the same handler", written, ok, again.Method())
 			}
 		})
 	}
 }
 
-func TestPackage_Handlers(t *testing.T) {
+func TestPackage_LookupHandlers(t *testing.T) {
 	const (
 		head  = "package page\n\nimport \"github.com/bilus/bennu\"\n\n"
 		state = head + "type Counter struct{ Count int }\n\nfunc (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }\n\nfunc (c *Counter) Dec(lv bennu.Ctx) { c.Count-- }\n"
@@ -137,7 +137,7 @@ func TestPackage_Handlers(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			p := firstPackage(t, map[string]string{"state.go": state, "page.templ": head + c.templ})
 			var got []string
-			for _, h := range p.Handlers(firstTemplate(t, p)) {
+			for _, h := range p.LookupHandlers(firstTemplate(t, p)) {
 				got = append(got, h.Method())
 			}
 			if !slices.Equal(got, c.want) {

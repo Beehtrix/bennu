@@ -6,7 +6,7 @@ import (
 	"github.com/bilus/bennu/internal/generator2/info"
 )
 
-func TestPackage_Template(t *testing.T) {
+func TestPackage_LookupTemplate(t *testing.T) {
 	const (
 		head      = "package page\n\n"
 		bennu     = "import \"github.com/bilus/bennu\"\n\n"
@@ -106,7 +106,7 @@ func TestPackage_Template(t *testing.T) {
 				files[name] = text
 			}
 			p := firstPackage(t, files)
-			got, ok := p.Template(firstTemplate(t, p))
+			got, ok := p.LookupTemplate(firstTemplate(t, p))
 			if !ok {
 				t.Fatal("the package has no entry for its own template")
 			}

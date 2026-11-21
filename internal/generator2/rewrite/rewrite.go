@@ -35,7 +35,7 @@ func Handlers(p *info.Package, f info.TemplFile) {
 			continue
 		}
 		for _, a := range expressionAttributes(node.Children) {
-			if h, ok := p.Handler(a); ok {
+			if h, ok := p.LookupHandler(a); ok {
 				a.Expression.Value = rewrittenHandlerCall(h)
 				rewritten = true
 			}
@@ -59,7 +59,7 @@ func TemplateCalls(p *info.Package, f info.TemplFile) error {
 			continue
 		}
 		for _, c := range templateCalls(node.Children) {
-			call, ok := p.TemplateCall(c)
+			call, ok := p.LookupTemplateCall(c)
 			if !ok {
 				continue
 			}
