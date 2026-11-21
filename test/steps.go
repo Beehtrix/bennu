@@ -5,9 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"html"
-	"regexp"
-	"slices"
 	"strings"
 	"testing"
 
@@ -17,10 +14,11 @@ import (
 	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/livegen"
+	"github.com/bilus/bennu/pkg/cssq"
 )
 
 // HTML returns the inner HTML of the selector's element, or the whole page
-// for "". A selector is #id, #id tag or #id .class.
+// for "". A selector holds tags, ids and classes, joined by spaces or >.
 func (v *View) HTML(tb testing.TB, selector string) string {
 	inner, err := v.html(selector)
 	if err != nil {
@@ -159,14 +157,6 @@ type element struct {
 	inner string
 }
 
-var (
-	startTag  = regexp.MustCompile(`<([a-zA-Z][a-zA-Z0-9-]*)((?:\s+[^<>]*)?)>`)
-	attribute = regexp.MustCompile(`([^\s="/]+)(?:="([^"]*)")?`)
-)
-
-// voidElements have no end tag.
-var voidElements = map[string]bool{"area": true, "base": true, "br": true, "col": true, "embed": true, "hr": true, "img": true, "input": true, "link": true, "meta": true, "source": true, "track": true, "wbr": true}
-
 // find returns the selector's element of the last render.
 func (v *View) find(selector string) (element, error) {
 	if v.last == nil {
@@ -176,87 +166,36 @@ func (v *View) find(selector string) (element, error) {
 }
 
 // findIn returns the selector's one element of the page, or the whole page
-// as an element without attributes for the selector "". It reads the HTML
-// that the runtime and templ write: attribute values in double quotes, with
-// < and > escaped inside them.
-//
-//	#right            the element with the id right
-//	#right button     the one button inside it
-//	#right .count     the one element with the class count inside it
+// as an element without attributes for the selector "". The page must be
+// HTML as templ writes it, with an end tag for each element.
 func findIn(page, selector string) (element, error) {
 	if selector == "" {
 		return element{inner: page}, nil
 	}
-	steps := strings.Fields(selector)
-	if len(steps) == 0 || len(steps) > 2 || len(steps[0]) < 2 || steps[0][0] != '#' {
-		return element{}, fmt.Errorf("test: the selector %q is no # with an id, alone or before one tag or .class", selector)
+	sel, err := cssq.ParseSelector(selector)
+	if err != nil {
+		return element{}, fmt.Errorf("test: %w", err)
 	}
-	id := steps[0][1:]
-	el, err := findOne(page, steps[0], func(_ string, attrs map[string]string) bool { return attrs["id"] == id })
-	if err != nil || len(steps) == 1 {
-		return el, err
+	doc, err := cssq.ParseHTML(page)
+	if err != nil {
+		return element{}, fmt.Errorf("test: the page: %w in\n%s", err, page)
 	}
-	return findOne(el.inner, selector, matchInside(steps[1]))
-}
-
-// matchInside returns the test of a selector's second step: a tag's name,
-// or a class behind a dot.
-func matchInside(step string) func(name string, attrs map[string]string) bool {
-	if class, ok := strings.CutPrefix(step, "."); ok {
-		return func(_ string, attrs map[string]string) bool {
-			return slices.Contains(strings.Fields(attrs["class"]), class)
-		}
-	}
-	return func(name string, _ map[string]string) bool { return strings.EqualFold(name, step) }
-}
-
-// findOne returns the one element of the HTML that passes the test. The
-// selector names the element in an error.
-func findOne(page, selector string, match func(name string, attrs map[string]string) bool) (element, error) {
-	var found []element
-	for _, m := range startTag.FindAllStringSubmatchIndex(page, -1) {
-		name, attrText := page[m[2]:m[3]], page[m[4]:m[5]]
-		attrs := map[string]string{}
-		for _, a := range attribute.FindAllStringSubmatch(attrText, -1) {
-			attrs[a[1]] = html.UnescapeString(a[2])
-		}
-		if !match(name, attrs) {
-			continue
-		}
-		el := element{attrs: attrs}
-		if !voidElements[strings.ToLower(name)] && !strings.HasSuffix(attrText, "/") {
-			inner, err := innerHTML(page[m[1]:], name)
-			if err != nil {
-				return element{}, fmt.Errorf("test: the element %s: %w", selector, err)
-			}
-			el.inner = inner
-		}
-		found = append(found, el)
-	}
+	found := doc.Select(sel)
 	switch len(found) {
-	case 1:
-		return found[0], nil
 	case 0:
 		return element{}, fmt.Errorf("test: the page has no element %s in\n%s", selector, page)
+	case 1:
+		return newElement(found[0]), nil
 	}
 	return element{}, fmt.Errorf("test: the page has %d elements %s", len(found), selector)
 }
 
-// innerHTML returns the text before the end tag that closes an element of
-// the name, where rest starts after the element's start tag. Elements of
-// the same name inside it count with their own end tags.
-func innerHTML(rest, name string) (string, error) {
-	tag := regexp.MustCompile(`(?i)<(/?)` + regexp.QuoteMeta(name) + `(?:\s[^<>]*)?>`)
-	depth := 1
-	for _, m := range tag.FindAllStringSubmatchIndex(rest, -1) {
-		if rest[m[2]:m[3]] == "/" {
-			depth--
-		} else if !strings.HasSuffix(rest[m[0]:m[1]], "/>") {
-			depth++
-		}
-		if depth == 0 {
-			return rest[:m[0]], nil
-		}
+// newElement returns the attributes and the inner HTML of an element of the
+// page.
+func newElement(e cssq.Element) element {
+	attrs := map[string]string{}
+	for _, a := range e.Attributes() {
+		attrs[a.Name] = a.Value
 	}
-	return "", fmt.Errorf("no end tag </%s>", name)
+	return element{attrs: attrs, inner: e.InnerHTML()}
 }

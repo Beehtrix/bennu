@@ -32,8 +32,11 @@ func TestComponentSteps_Selector(t *testing.T) {
 		{name: "no such element inside the id", selector: "#left i", err: "has no element #left i"},
 		{name: "two such elements inside the id", selector: "#right i", err: "has 2 elements #right i"},
 		{name: "no such id", selector: "#middle button", err: "has no element #middle"},
-		{name: "a selector without an id", selector: "button", err: `the selector "button"`},
-		{name: "a third step", selector: "#right span .count", err: `the selector "#right span .count"`},
+		{name: "a class alone", selector: ".big", want: "0"},
+		{name: "a child", selector: "#right > span", want: "7"},
+		{name: "a tag of several elements", selector: "button", err: "has 2 elements button"},
+		{name: "an unsupported selector", selector: "#right :first-child", err: `the selector "#right :first-child"`},
+		{name: "the whole page", selector: "", want: page},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -48,5 +51,16 @@ func TestComponentSteps_Selector(t *testing.T) {
 				t.Fatalf("got %q with the error %q, want %q", got.Got, got.Err, c.want)
 			}
 		})
+	}
+}
+
+func TestComponentSteps_MalformedPage(t *testing.T) {
+	component := templ.ComponentFunc(func(_ context.Context, w io.Writer) error {
+		_, err := io.WriteString(w, `<div id="a"><p>x</div>`)
+		return err
+	})
+	got := test.ComponentSteps(component, []test.Step{{Op: "want", Sel: "#a"}})[0]
+	if want := "</div> closes <p>"; !strings.Contains(got.Err, want) {
+		t.Fatalf("got the error %q, want one with %q", got.Err, want)
 	}
 }
