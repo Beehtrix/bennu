@@ -103,7 +103,7 @@ func TestPackage_LookupTemplateCall(t *testing.T) {
 			if !ok {
 				return
 			}
-			if name, live := got.Callee().Signature().Name(), got.Callee().IsLive(); name != c.callee || live != c.live {
+			if name, live := got.Callee().Decl().Name(), got.Callee().IsLive(); name != c.callee || live != c.live {
 				t.Fatalf("got the callee %q, live %v; want %q, live %v", name, live, c.callee, c.live)
 			}
 		})

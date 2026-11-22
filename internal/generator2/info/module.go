@@ -3,7 +3,6 @@ package info
 import (
 	"errors"
 	"fmt"
-	"go/types"
 	"io/fs"
 	"maps"
 	"path/filepath"
@@ -39,7 +38,7 @@ func Load(dir string) (*Module, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := validateSignatures(files, index); err != nil {
+	if err := validateTemplDecls(files, index); err != nil {
 		return nil, err
 	}
 	return &Module{pkgs: newPackages(files, index, collectHandlers(files, index), collectTemplateCalls(files, index))}, nil
@@ -96,9 +95,9 @@ func buildIndex(files []TemplFile) (*typecheck.Index, error) {
 	return index, nil
 }
 
-// validateSignatures returns the error of each template's signature that
+// validateTemplDecls returns the error of each template's declaration that
 // bennu rejects, at the place of the template's signature.
-func validateSignatures(files []TemplFile, index *typecheck.Index) error {
+func validateTemplDecls(files []TemplFile, index *typecheck.Index) error {
 	var errs []error
 	for _, f := range files {
 		for _, n := range f.tree.Nodes {
@@ -106,11 +105,15 @@ func validateSignatures(files []TemplFile, index *typecheck.Index) error {
 			if !ok {
 				continue
 			}
-			sig, ok := index.LookupSignature(t)
+			checked, ok := index.LookupFunctionDecl(t)
 			if !ok {
 				continue
 			}
-			if err := validateSignature(sig); err != nil {
+			decl, ok := newTemplDecl(checked)
+			if !ok {
+				continue
+			}
+			if err := validateTemplDecl(decl); err != nil {
 				at := t.Expression.Range.From
 				errs = append(errs, fmt.Errorf("%s:%d:%d: %w", f.path, at.Line+1, at.Col+1, err))
 			}
@@ -119,22 +122,20 @@ func validateSignatures(files []TemplFile, index *typecheck.Index) error {
 	return errors.Join(errs...)
 }
 
-// validateSignature returns an error with a suggestion for a signature
-// that bennu rejects: a first parameter that is a pointer to the runtime's
-// Ctx, or a live template with type parameters, its own or its receiver
-// type's.
-func validateSignature(sig typecheck.Signature) error {
-	if len(sig.Params) == 0 {
+// validateTemplDecl returns an error with a suggestion for a template that
+// bennu rejects: a first parameter that is a pointer to the runtime's Ctx,
+// or a live template with type parameters, its own or its receiver type's.
+func validateTemplDecl(decl FunctionDecl[Templ]) error {
+	if len(decl.params) == 0 {
 		return nil
 	}
-	first := sig.Params[0]
-	if ptr, ok := first.Type.(*types.Pointer); ok && isRuntimeCtx(ptr.Elem()) {
-		return fmt.Errorf("the first parameter of the template %s is a pointer to the Ctx (%s); use %s",
-			sig.Name, first.Text, strings.TrimPrefix(first.Text, "*"))
+	first := decl.params[0].Type()
+	if elem, ok := first.Elem(); ok && elem.IsRuntimeCtx() {
+		return fmt.Errorf("the first parameter of the template %s is a pointer to the Ctx (%s); use %s", decl.Name(), first, elem)
 	}
-	if sig.Generic && isRuntimeCtx(first.Type) {
+	if decl.IsGeneric() && first.IsRuntimeCtx() {
 		// TODO(bilus): Add support for generic state types.
-		return fmt.Errorf("the live template %s has type parameters, which bennu does not support; use concrete types", sig.Name)
+		return fmt.Errorf("the live template %s has type parameters, which bennu does not support; use concrete types", decl.Name())
 	}
 	return nil
 }

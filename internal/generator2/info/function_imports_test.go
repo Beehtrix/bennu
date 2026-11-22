@@ -7,7 +7,7 @@ import (
 	"github.com/bilus/bennu/internal/generator2/info"
 )
 
-func TestSignature_Imports(t *testing.T) {
+func TestFunctionDecl_Imports(t *testing.T) {
 	const (
 		runtime = "github.com/bilus/bennu"
 		body    = " {\n\t<h1>Hi</h1>\n}\n"
@@ -62,7 +62,7 @@ func TestSignature_Imports(t *testing.T) {
 			if !ok {
 				t.Fatal("the package has no entry for its own template")
 			}
-			if got := tmpl.Signature().Imports(); !slices.Equal(got, c.want) {
+			if got := tmpl.Decl().Imports(); !slices.Equal(got, c.want) {
 				t.Errorf("got the imports %v, want %v", got, c.want)
 			}
 		})

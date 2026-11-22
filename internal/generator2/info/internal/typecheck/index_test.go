@@ -10,7 +10,7 @@ import (
 	"github.com/bilus/bennu/internal/generator2/info/internal/typecheck"
 )
 
-func TestIndex_Signature(t *testing.T) {
+func TestIndex_LookupFunctionDecl(t *testing.T) {
 	const bennuImport = "import \"github.com/bilus/bennu\"\n\n"
 	// bennu.Ctx is itself an alias of this type.
 	const runtimeCtx = "github.com/bilus/bennu/internal/livectx.Ctx"
@@ -90,9 +90,12 @@ func TestIndex_Signature(t *testing.T) {
 			if err := index.Err(); err != nil {
 				t.Fatalf("the check reports %v", err)
 			}
-			sig, ok := index.LookupSignature(template(t, trees[c.file], c.tmpl))
+			sig, ok := index.LookupFunctionDecl(template(t, trees[c.file], c.tmpl))
 			if !ok {
-				t.Fatal("the index has no signature for a checked template")
+				t.Fatal("the index has no declaration for a checked template")
+			}
+			if !sig.IsTempl {
+				t.Error("the declaration of a template is not marked as one")
 			}
 			var got []string
 			for _, p := range sig.Params {
@@ -105,11 +108,11 @@ func TestIndex_Signature(t *testing.T) {
 	}
 }
 
-func TestIndex_Signature_TemplateOfAnotherIndex(t *testing.T) {
+func TestIndex_LookupFunctionDecl_TemplateOfAnotherIndex(t *testing.T) {
 	files := map[string]string{"page.templ": "package main\n\ntempl hello() {\n\t<h1>Hi</h1>\n}\n"}
 	index, _, _ := check(t, files)
 	_, _, others := check(t, files)
-	if _, ok := index.LookupSignature(template(t, others["page.templ"], "hello")); ok {
+	if _, ok := index.LookupFunctionDecl(template(t, others["page.templ"], "hello")); ok {
 		t.Error("the index has a signature for a template of another index")
 	}
 }

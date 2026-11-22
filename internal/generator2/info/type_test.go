@@ -33,7 +33,7 @@ func TestType(t *testing.T) {
 			if !ok {
 				t.Fatal("the package does not know the template")
 			}
-			got := tmpl.Signature().Params()[c.param].Type()
+			got := tmpl.Decl().Params()[c.param].Type()
 			if got.String() != c.text || got.IsPointer() != c.pointer || got.IsRuntimeCtx() != c.ctx {
 				t.Errorf("got %q, pointer %v, Ctx %v; want %q, pointer %v, Ctx %v", got.String(), got.IsPointer(), got.IsRuntimeCtx(), c.text, c.pointer, c.ctx)
 			}
@@ -59,5 +59,35 @@ func TestType_Zero(t *testing.T) {
 	var zero info.Type
 	if zero.String() != "" || zero.IsPointer() || zero.IsRuntimeCtx() {
 		t.Errorf("the zero Type is %q, pointer %v, Ctx %v", zero.String(), zero.IsPointer(), zero.IsRuntimeCtx())
+	}
+}
+
+func TestType_Elem(t *testing.T) {
+	const state = "package page\n\ntype Counter struct{ Count int }\n\ntype Ptr = *Counter\n"
+	cases := []struct {
+		name   string
+		params string
+		elem   string // empty for a type that is no pointer
+	}{
+		{name: "a pointer", params: "c *Counter", elem: "Counter"},
+		{name: "a pointer to a pointer", params: "c **Counter", elem: "*Counter"},
+		{name: "an alias of a pointer", params: "c Ptr", elem: "page.Counter"},
+		{name: "a type that is no pointer", params: "c Counter"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := firstPackage(t, map[string]string{
+				"state.go":   state,
+				"page.templ": "package page\n\ntempl view(" + c.params + ") {\n\t<p>x</p>\n}\n",
+			})
+			tmpl, ok := p.LookupTemplate(firstTemplate(t, p))
+			if !ok {
+				t.Fatal("the package does not know the template")
+			}
+			elem, ok := tmpl.Decl().Params()[0].Type().Elem()
+			if ok != (c.elem != "") || elem.String() != c.elem {
+				t.Errorf("got the element %q, %v; want %q", elem.String(), ok, c.elem)
+			}
+		})
 	}
 }

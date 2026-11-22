@@ -1,6 +1,9 @@
 package info
 
-import "go/types"
+import (
+	"go/types"
+	"strings"
+)
 
 // Type describes a Go type in a template's code.
 type Type struct {
@@ -29,6 +32,21 @@ func (t Type) IsPointer() bool {
 // name or alias.
 func (t Type) IsRuntimeCtx() bool {
 	return isRuntimeCtx(t.checked)
+}
+
+// Elem returns the type that a pointer points to. It reports false for a
+// type that is no pointer.
+func (t Type) Elem() (Type, bool) {
+	ptr, ok := types.Unalias(t.checked).(*types.Pointer)
+	if !ok {
+		return Type{}, false
+	}
+	text, written := strings.CutPrefix(t.text, "*")
+	if !written {
+		// An alias of a pointer names no target, so Go's own name stands in.
+		text = types.TypeString(ptr.Elem(), func(p *types.Package) string { return p.Name() })
+	}
+	return newType(text, ptr.Elem()), true
 }
 
 // runtimePath is the import path of bennu's runtime.

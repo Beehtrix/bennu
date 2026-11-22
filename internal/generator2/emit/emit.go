@@ -91,7 +91,7 @@ func componentCode(p *info.Package, f info.TemplFile) ([]byte, error) {
 			return nil, err
 		}
 		if len(statics) != len(slots)+1 {
-			return nil, fmt.Errorf("internal error: the template %s has %d static parts for %d slots", t.Signature().Name(), len(statics), len(slots))
+			return nil, fmt.Errorf("internal error: the template %s has %d static parts for %d slots", t.Decl().Name(), len(statics), len(slots))
 		}
 		if err := w.emitTreeFunc(t, statics, slots); err != nil {
 			return nil, err

@@ -54,15 +54,15 @@ func (w *codeEmitter) emitHeader(packageClause string, imports []info.Import) {
 func (w *codeEmitter) emitTreeFunc(t info.Template, statics []string, slots []slot) error {
 	defer qudyScope()()
 	tree := qudyGensym("tree")
-	sig := t.Signature()
+	decl := t.Decl()
 	w.useImport(livegenImport)
-	w.useImport(sig.Imports()...)
-	staticsVar := sig.Name() + "Statics"
+	w.useImport(decl.Imports()...)
+	staticsVar := decl.Name() + "Statics"
 	//`
-	if r, ok := sig.Receiver(); ok {
-		//`func (~{r.String()}) ~{treeFuncName(sig.Name())}(~{sig.ParamList()}) (*livegen.Tree, error) {
+	if r, ok := decl.Receiver(); ok {
+		//`func (~{r.String()}) ~{treeFuncName(decl.Name())}(~{decl.ParamList()}) (*livegen.Tree, error) {
 	} else {
-		//`func ~{treeFuncName(sig.Name())}(~{sig.ParamList()}) (*livegen.Tree, error) {
+		//`func ~{treeFuncName(decl.Name())}(~{decl.ParamList()}) (*livegen.Tree, error) {
 	}
 	if state, ok := t.State(); ok {
 		ctx, _ := t.Ctx()
@@ -110,7 +110,7 @@ func (s liveTemplateCallSlot) emitSet(w *codeEmitter, tree string, i int) error 
 	if err != nil {
 		return err
 	}
-	//`	child#, err# := ~{treeFuncName(s.call.Callee().Signature().Name())}(~code)
+	//`	child#, err# := ~{treeFuncName(s.call.Callee().Decl().Name())}(~code)
 	//`	if err# != nil {
 	//`		return nil, err#
 	//`	}

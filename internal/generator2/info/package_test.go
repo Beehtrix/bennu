@@ -110,7 +110,7 @@ func TestPackage_LookupTemplate(t *testing.T) {
 			if !ok {
 				t.Fatal("the package has no entry for its own template")
 			}
-			sig := got.Signature()
+			sig := got.Decl()
 			if sig.Name() != c.tmpl || sig.ParamList() != c.params || got.IsLive() != c.live {
 				t.Errorf("got %q, %q, live %v; want %q, %q, live %v",
 					sig.Name(), sig.ParamList(), got.IsLive(), c.tmpl, c.params, c.live)

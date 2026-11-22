@@ -88,7 +88,7 @@ func newLiveTemplateCallSlot(p *info.Package, n *parser.TemplElementExpression) 
 //	cellPanel(lv, &b.Left)    lv, &b.Left
 func (s liveTemplateCallSlot) args() (parser.Expression, error) {
 	e := s.node.Expression
-	open := s.call.Callee().Signature().Name() + "("
+	open := s.call.Callee().Decl().Name() + "("
 	args, hasOpen := strings.CutPrefix(e.Value, open)
 	args, hasClose := strings.CutSuffix(args, ")")
 	if !hasOpen || !hasClose {

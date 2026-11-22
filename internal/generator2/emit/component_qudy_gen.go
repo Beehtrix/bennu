@@ -72,23 +72,23 @@ func (w *codeEmitter) emitTreeFunc(t info.Template, statics []string, slots []sl
 //line component_qudy.go:55
 	defer qudyScope()()
 	tree := qudyGensym("tree")
-	sig := t.Signature()
+	decl := t.Decl()
 	w.useImport(livegenImport)
-	w.useImport(sig.Imports()...)
-	staticsVar := sig.Name() + "Statics"
+	w.useImport(decl.Imports()...)
+	staticsVar := decl.Name() + "Statics"
 //line component_qudy.go:60
 	qudyOut(`
 `)
 //line component_qudy.go:62
-	if r, ok := sig.Receiver(); ok {
+	if r, ok := decl.Receiver(); ok {
 //line component_qudy.go:62
 		qudyOut(`func (%v) %v(%v) (*livegen.Tree, error) {
-`, r.String(), treeFuncName(sig.Name()), sig.ParamList())
+`, r.String(), treeFuncName(decl.Name()), decl.ParamList())
 //line component_qudy.go:64
 	} else {
 //line component_qudy.go:64
 		qudyOut(`func %v(%v) (*livegen.Tree, error) {
-`, treeFuncName(sig.Name()), sig.ParamList())
+`, treeFuncName(decl.Name()), decl.ParamList())
 //line component_qudy.go:66
 	}
 	if state, ok := t.State(); ok {
@@ -170,7 +170,7 @@ func (s liveTemplateCallSlot) emitSet(w *codeEmitter, tree string, i int) error 
 		return nil, %v
 	}
 	%v.Set(%v, %v)
-`, /*line component_qudy.go:113*/ child_qd, err_qd, treeFuncName(s.call.Callee().Signature().Name()), code /*line component_qudy.go:114*/, err_qd /*line component_qudy.go:115*/, err_qd /*line component_qudy.go:117*/, tree, i, child_qd)
+`, /*line component_qudy.go:113*/ child_qd, err_qd, treeFuncName(s.call.Callee().Decl().Name()), code /*line component_qudy.go:114*/, err_qd /*line component_qudy.go:115*/, err_qd /*line component_qudy.go:117*/, tree, i, child_qd)
 //line component_qudy.go:118
 	return nil
 }

@@ -42,7 +42,7 @@ func (c TemplateCall) Path() (Path, bool) {
 func collectTemplateCalls(files []TemplFile, index *typecheck.Index) map[*parser.TemplElementExpression]TemplateCall {
 	type caller struct {
 		node     *parser.HTMLTemplate
-		template Template // zero for a template without a signature
+		template Template // zero for a template without a declaration
 	}
 	callers := map[string][]caller{}            // by directory
 	callees := map[string]map[string]Template{} // by directory, then by name
@@ -53,19 +53,25 @@ func collectTemplateCalls(files []TemplFile, index *typecheck.Index) map[*parser
 			if !ok {
 				continue
 			}
-			sig, ok := index.LookupSignature(node)
+			decl, ok := index.LookupFunctionDecl(node)
 			if !ok {
 				callers[dir] = append(callers[dir], caller{node: node})
 				continue
 			}
-			callers[dir] = append(callers[dir], caller{node: node, template: newTemplate(sig)})
-			if sig.Receiver != nil {
+			templ, ok := newTemplDecl(decl)
+			if !ok {
+				callers[dir] = append(callers[dir], caller{node: node})
+				continue
+			}
+			template := newTemplate(templ)
+			callers[dir] = append(callers[dir], caller{node: node, template: template})
+			if decl.Receiver != nil {
 				continue
 			}
 			if callees[dir] == nil {
 				callees[dir] = map[string]Template{}
 			}
-			callees[dir][sig.Name] = newTemplate(sig)
+			callees[dir][decl.Name] = template
 		}
 	}
 	found := map[*parser.TemplElementExpression]TemplateCall{}

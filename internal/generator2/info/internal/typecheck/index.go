@@ -21,22 +21,22 @@ import (
 
 // Index allows looking up information about type-checked templ files.
 type Index struct {
-	signatures  map[*parser.HTMLTemplate]Signature
+	decls       map[*parser.HTMLTemplate]FunctionDecl
 	expressions map[*parser.Expression]Expression
 	err         error
 }
 
 func newIndex() *Index {
 	return &Index{
-		signatures:  map[*parser.HTMLTemplate]Signature{},
+		decls:       map[*parser.HTMLTemplate]FunctionDecl{},
 		expressions: map[*parser.Expression]Expression{},
 	}
 }
 
-// LookupSignature returns a template's checked signature. It reports
-// false for a template of another index or one that failed to compile.
-func (x *Index) LookupSignature(t *parser.HTMLTemplate) (Signature, bool) {
-	sig, ok := x.signatures[t]
+// LookupFunctionDecl returns a template's checked declaration. It reports
+// false for a template that is unknown or failed to compile.
+func (x *Index) LookupFunctionDecl(t *parser.HTMLTemplate) (FunctionDecl, bool) {
+	sig, ok := x.decls[t]
 	return sig, ok
 }
 
@@ -58,16 +58,18 @@ type Source struct {
 	ComponentPath string
 }
 
-// Signature is a template's function as written and as checked.
-type Signature struct {
+// FunctionDecl is a declared function as written and as checked.
+type FunctionDecl struct {
 	Name string
-	// Receiver is nil for a template without a receiver.
+	// IsTempl is true for a function declared with templ, not with func.
+	IsTempl bool
+	// Receiver is nil for a function without a receiver.
 	Receiver *Param
 	Params   []Param
 	// Generic reports type parameters of the function or of its
 	// receiver's type.
 	Generic bool
-	// Imports are the imports that the signature names, sorted by path,
+	// Imports are the imports that the declaration names, sorted by path,
 	// then name.
 	Imports []Import
 }
@@ -128,14 +130,14 @@ func BuildIndex(sources []Source) (*Index, error) {
 				return nil, fmt.Errorf("load the package %s: %s", pkg.PkgPath, e.Msg)
 			}
 		}
-		x.addSignatures(pkg, templates)
+		x.addFunctionDecls(pkg, templates)
 		errs = append(errs, compileErrors(pkg, sources)...)
 	}
 	if x.err = errors.Join(errs...); x.err != nil {
 		return x, nil
 	}
 	for at, t := range templates {
-		if _, ok := x.signatures[t]; !ok {
+		if _, ok := x.decls[t]; !ok {
 			return nil, fmt.Errorf("%s:%d: internal error: the type check gives no signature for the template %s", at.path, at.line, t.Expression.Value)
 		}
 		for _, e := range textExpressions(t) {
@@ -200,8 +202,8 @@ func collectTemplates(sources []Source) map[location]*parser.HTMLTemplate {
 	return templates
 }
 
-// addSignatures records templates.
-func (x *Index) addSignatures(pkg *packages.Package, templates map[location]*parser.HTMLTemplate) {
+// addFunctionDecls records templates.
+func (x *Index) addFunctionDecls(pkg *packages.Package, templates map[location]*parser.HTMLTemplate) {
 	for _, file := range pkg.Syntax {
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -218,18 +220,19 @@ func (x *Index) addSignatures(pkg *packages.Package, templates map[location]*par
 				continue
 			}
 			if obj, ok := pkg.TypesInfo.Defs[fn.Name].(*types.Func); ok {
-				x.signatures[t] = newSignature(pkg, fn, obj.Signature())
+				x.decls[t] = newFunctionDecl(pkg, fn, obj.Signature())
 			}
 			x.addExpressions(pkg, fn, t)
 		}
 	}
 }
 
-// newSignature describes a checked function: each piece's text from its
-// syntax, each type from the checker.
-func newSignature(pkg *packages.Package, fn *ast.FuncDecl, checked *types.Signature) Signature {
-	sig := Signature{
+// newFunctionDecl describes a template's checked function: each piece's
+// text from its syntax, each type from the checker.
+func newFunctionDecl(pkg *packages.Package, fn *ast.FuncDecl, checked *types.Signature) FunctionDecl {
+	sig := FunctionDecl{
 		Name:    fn.Name.Name,
+		IsTempl: true,
 		Generic: checked.TypeParams().Len() > 0 || checked.RecvTypeParams().Len() > 0,
 		Imports: signatureImports(pkg, fn),
 	}

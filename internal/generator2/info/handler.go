@@ -56,16 +56,20 @@ func collectHandlers(files []TemplFile, index *typecheck.Index) handlers {
 			if !ok {
 				continue
 			}
-			sig, ok := index.LookupSignature(node)
+			decl, ok := index.LookupFunctionDecl(node)
 			if !ok {
 				continue
 			}
-			t := newTemplate(sig)
+			templ, ok := newTemplDecl(decl)
+			if !ok {
+				continue
+			}
+			t := newTemplate(templ)
 			if !t.IsLive() {
 				continue
 			}
 			for _, a := range eventAttributes(node.Children) {
-				if h, ok := newHandler(a.Expression.Value, t.sig.params); ok {
+				if h, ok := newHandler(a.Expression.Value, t.decl.params); ok {
 					found.byAttribute[a] = h
 					found.byTemplate[node] = append(found.byTemplate[node], h)
 				}

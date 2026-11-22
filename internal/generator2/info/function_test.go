@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestSignature(t *testing.T) {
+func TestFunctionDecl(t *testing.T) {
 	const (
 		bennu = "import \"github.com/bilus/bennu\"\n\n"
 		body  = " {\n\t<h1>Hi</h1>\n}\n"
@@ -132,7 +132,7 @@ func TestSignature(t *testing.T) {
 			if !ok {
 				t.Fatal("the package has no entry for its own template")
 			}
-			sig := tmpl.Signature()
+			sig := tmpl.Decl()
 			receiver := ""
 			if r, ok := sig.Receiver(); ok {
 				receiver = r.String()
@@ -152,8 +152,31 @@ func TestSignature(t *testing.T) {
 func TestParam(t *testing.T) {
 	p := firstPackage(t, map[string]string{"page.templ": "package page\n\ntempl hello(n int) {\n\t<h1>Hi</h1>\n}\n"})
 	tmpl, _ := p.LookupTemplate(firstTemplate(t, p))
-	params := tmpl.Signature().Params()
+	params := tmpl.Decl().Params()
 	if len(params) != 1 || params[0].Name() != "n" || params[0].Type().String() != "int" {
 		t.Errorf("got the parameters %v, want n of the type int", params)
+	}
+}
+
+func TestFunctionDecl_IsGeneric(t *testing.T) {
+	const state = "package page\n\ntype List[T any] struct{ Items []T }\n"
+	for name, c := range map[string]struct {
+		templ   string
+		generic bool
+	}{
+		"a template without type parameters":    {templ: "templ view(n int) {\n\t<p>x</p>\n}\n"},
+		"a template with a type parameter":      {templ: "templ view[T any](items []T) {\n\t<p>x</p>\n}\n", generic: true},
+		"a receiver type with a type parameter": {templ: "templ (l List[T]) view() {\n\t<p>x</p>\n}\n", generic: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := firstPackage(t, map[string]string{"state.go": state, "page.templ": "package page\n\n" + c.templ})
+			tmpl, ok := p.LookupTemplate(firstTemplate(t, p))
+			if !ok {
+				t.Fatal("the package does not know the template")
+			}
+			if got := tmpl.Decl().IsGeneric(); got != c.generic {
+				t.Errorf("IsGeneric is %v, want %v", got, c.generic)
+			}
+		})
 	}
 }

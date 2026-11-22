@@ -32,11 +32,15 @@ func (p *Package) LookupTemplate(n *parser.HTMLTemplate) (Template, bool) {
 	if p.moduleIndex == nil {
 		return Template{}, false
 	}
-	sig, ok := p.moduleIndex.LookupSignature(n)
+	decl, ok := p.moduleIndex.LookupFunctionDecl(n)
 	if !ok {
 		return Template{}, false
 	}
-	return newTemplate(sig), true
+	templ, ok := newTemplDecl(decl)
+	if !ok {
+		return Template{}, false
+	}
+	return newTemplate(templ), true
 }
 
 // LookupHandler returns information about an event handler attribute, such as phx-click.
