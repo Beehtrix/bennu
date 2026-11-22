@@ -45,7 +45,7 @@ type handlers struct {
 
 // collectHandlers returns the handlers of the live templates of the files.
 // It reads each attribute's text as the templ file writes it.
-func collectHandlers(files []TemplFile, index *typecheck.Index) handlers {
+func collectHandlers(files []TemplFile, decls *typecheck.Declarations) handlers {
 	found := handlers{
 		byAttribute: map[*parser.ExpressionAttribute]Handler{},
 		byTemplate:  map[*parser.HTMLTemplate][]Handler{},
@@ -56,7 +56,7 @@ func collectHandlers(files []TemplFile, index *typecheck.Index) handlers {
 			if !ok {
 				continue
 			}
-			decl, ok := index.LookupFunctionDecl(node)
+			decl, ok := decls.LookupFunctionDecl(node)
 			if !ok {
 				continue
 			}

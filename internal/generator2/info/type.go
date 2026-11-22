@@ -3,50 +3,51 @@ package info
 import (
 	"go/types"
 	"strings"
+
+	"github.com/bilus/bennu/internal/generator2/info/internal/typecheck"
 )
 
 // Type describes a Go type in a template's code.
 type Type struct {
-	text    string
-	checked types.Type // nil in a zero Type
+	checked typecheck.Type // its types.Type is nil in a zero Type
 }
 
-func newType(text string, checked types.Type) Type {
-	return Type{text: text, checked: checked}
+func newType(checked typecheck.Type) Type {
+	return Type{checked: checked}
 }
 
 // String returns the type as Go code names it: a parameter's type as the
 // templ file writes it, an expression's type as Go writes it in the
 // template's package.
 func (t Type) String() string {
-	return t.text
+	return t.checked.Fragment
 }
 
 // IsPointer reports whether the type is a pointer, under any alias.
 func (t Type) IsPointer() bool {
-	_, pointer := types.Unalias(t.checked).(*types.Pointer)
+	_, pointer := types.Unalias(t.checked.Type).(*types.Pointer)
 	return pointer
 }
 
 // IsRuntimeCtx reports whether the type is the runtime's Ctx, under any
 // name or alias.
 func (t Type) IsRuntimeCtx() bool {
-	return isRuntimeCtx(t.checked)
+	return isRuntimeCtx(t.checked.Type)
 }
 
 // Elem returns the type that a pointer points to. It reports false for a
 // type that is no pointer.
 func (t Type) Elem() (Type, bool) {
-	ptr, ok := types.Unalias(t.checked).(*types.Pointer)
+	ptr, ok := types.Unalias(t.checked.Type).(*types.Pointer)
 	if !ok {
 		return Type{}, false
 	}
-	text, written := strings.CutPrefix(t.text, "*")
+	fragment, written := strings.CutPrefix(t.checked.Fragment, "*")
 	if !written {
 		// An alias of a pointer names no target, so Go's own name stands in.
-		text = types.TypeString(ptr.Elem(), func(p *types.Package) string { return p.Name() })
+		fragment = types.TypeString(ptr.Elem(), func(p *types.Package) string { return p.Name() })
 	}
-	return newType(text, ptr.Elem()), true
+	return newType(typecheck.Type{Type: ptr.Elem(), Fragment: fragment}), true
 }
 
 // runtimePath is the import path of bennu's runtime.

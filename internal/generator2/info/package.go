@@ -10,11 +10,12 @@ import (
 
 // Package contains the information about a single package containing .templ files.
 type Package struct {
-	dir         string
-	files       []TemplFile
-	moduleIndex *typecheck.Index
-	handlers    handlers
-	calls       map[*parser.TemplElementExpression]TemplateCall
+	dir      string
+	files    []TemplFile
+	decls    *typecheck.Declarations
+	defs     *typecheck.Definitions
+	handlers handlers
+	calls    map[*parser.TemplElementExpression]TemplateCall
 }
 
 // Dir returns the package's directory.
@@ -29,10 +30,10 @@ func (p *Package) Files() []TemplFile {
 
 // LookupTemplate returns information about a type-checked template.
 func (p *Package) LookupTemplate(n *parser.HTMLTemplate) (Template, bool) {
-	if p.moduleIndex == nil {
+	if p.decls == nil {
 		return Template{}, false
 	}
-	decl, ok := p.moduleIndex.LookupFunctionDecl(n)
+	decl, ok := p.decls.LookupFunctionDecl(n)
 	if !ok {
 		return Template{}, false
 	}
@@ -57,10 +58,10 @@ func (p *Package) LookupHandlers(t *parser.HTMLTemplate) []Handler {
 
 // LookupExpression returns information about a type-checked expression.
 func (p *Package) LookupExpression(e *parser.Expression) (Expression, bool) {
-	if p.moduleIndex == nil {
+	if p.defs == nil {
 		return Expression{}, false
 	}
-	checked, ok := p.moduleIndex.LookupExpression(e)
+	checked, ok := p.defs.LookupExpression(e)
 	if !ok {
 		return Expression{}, false
 	}

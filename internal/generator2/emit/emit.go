@@ -15,6 +15,7 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 
 	"github.com/bilus/bennu/internal/generator2/info"
+	"github.com/bilus/bennu/internal/generator2/internal/generr"
 	"github.com/bilus/bennu/internal/gosrc"
 )
 
@@ -31,12 +32,12 @@ var livegenImport = info.NewImport("", "github.com/bilus/bennu/livegen")
 func Emit(p *info.Package, f info.TemplFile) ([]Output, error) {
 	templGo, err := templCode(f)
 	if err != nil {
-		return nil, newTemplateError(f, err)
+		return nil, generr.WrapTemplateError(f.Path(), err)
 	}
 	outs := []Output{{path: f.TemplGoPath(), text: templGo}}
 	component, err := componentCode(p, f)
 	if err != nil {
-		return nil, newTemplateError(f, err)
+		return nil, generr.WrapTemplateError(f.Path(), err)
 	}
 	if component != nil {
 		outs = append(outs, Output{path: f.ComponentPath(), text: component})

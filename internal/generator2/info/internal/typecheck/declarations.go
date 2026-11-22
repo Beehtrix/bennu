@@ -1,5 +1,3 @@
-// Package typecheck runs the Go type checker over the Go code of templ
-// files and answers questions about their nodes.
 package typecheck
 
 import (
@@ -10,6 +8,7 @@ import (
 	"go/printer"
 	"go/token"
 	"go/types"
+	"iter"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -19,67 +18,55 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-// Index allows looking up information about type-checked templ files.
-type Index struct {
-	decls       map[*parser.HTMLTemplate]FunctionDecl
-	expressions map[*parser.Expression]Expression
-	err         error
+// Declarations holds type-checked declarations of .templ files.
+type Declarations struct {
+	sources    []Source
+	checkFiles map[string]Source // by the absolute path of the type check file
+	pkgs       []*packages.Package
+	templates  map[location]*parser.HTMLTemplate
+	decls      map[*parser.HTMLTemplate]FunctionDecl
+	err        error
 }
 
-func newIndex() *Index {
-	return &Index{
-		decls:       map[*parser.HTMLTemplate]FunctionDecl{},
-		expressions: map[*parser.Expression]Expression{},
-	}
-}
-
-// LookupFunctionDecl returns a template's checked declaration. It reports
-// false for a template that is unknown or failed to compile.
-func (x *Index) LookupFunctionDecl(t *parser.HTMLTemplate) (FunctionDecl, bool) {
-	sig, ok := x.decls[t]
-	return sig, ok
-}
-
-// Err returns the compile errors of the templ files as one error, in the
-// compiler's order and with the compiler's text, or nil.
-func (x *Index) Err() error {
-	return x.err
-}
-
-// Source is one templ file with its tree.
+// Source is one templ file with its AST tree.
 type Source struct {
 	Path string
 	Tree *parser.TemplateFile
-	// TemplGoPath is the Go file that templ generates for the templ file.
-	// During the check, the type check file stands in for it.
+	// TemplGoPath is the path to the _templ.go file.
 	TemplGoPath string
-	// ComponentPath is the templ file's component file. During the check,
-	// an empty file stands in for it.
+	// ComponentPath is the path to the _live.go file.
 	ComponentPath string
 }
 
-// FunctionDecl is a declared function as written and as checked.
+// FunctionDecl is a type-checked function declaration (`templ` or `func`),
+// examples:
+//
+//	func formatTime(t time.Time) string { ...
+//	templ page(lv bennu.Ctx, at Time) { ...
 type FunctionDecl struct {
 	Name string
-	// IsTempl is true for a function declared with templ, not with func.
+	// IsTempl is true for a function declared with `templ`, not with `func`.
 	IsTempl bool
 	// Receiver is nil for a function without a receiver.
 	Receiver *Param
 	Params   []Param
-	// Generic reports type parameters of the function or of its
-	// receiver's type.
-	Generic bool
-	// Imports are the imports that the declaration names, sorted by path,
-	// then name.
+	Generic  bool
+	// Imports are the imports that the declaration uses.
 	Imports []Import
 }
 
-// Param is one parameter or receiver. Text is its type as written, and
-// Name is empty for an unnamed one.
+// Param is a parameter or receiver.
 type Param struct {
+	// Name is empty for an anonymous parameter or receiver.
 	Name string
-	Text string
-	Type types.Type
+	Type Type
+}
+
+// Type is a checked Go type with the code that names it.
+type Type struct {
+	types.Type
+	// Fragment contains the original source code.
+	Fragment string
 }
 
 // Import is one import of a templ file as its code names it. Name is
@@ -89,14 +76,16 @@ type Import struct {
 	Path string
 }
 
-// BuildIndex type checks the Go code of the templ files. The files must stand
-// in a Go module. Its error is a failed load; the compile errors are in
-// Index.Err. Without a compile error, every template has a signature, and
-// every text expression of a template that the check can pass has a type.
-func BuildIndex(sources []Source) (*Index, error) {
-	x := newIndex()
+// ParseDeclarations type checks the declarations of the templ files.
+func ParseDeclarations(sources []Source) (*Declarations, error) {
+	d := &Declarations{
+		sources:    sources,
+		checkFiles: map[string]Source{},
+		templates:  collectTemplates(sources),
+		decls:      map[*parser.HTMLTemplate]FunctionDecl{},
+	}
 	if len(sources) == 0 {
-		return x, nil
+		return d, nil
 	}
 	overlay := map[string][]byte{}
 	var dirs []string
@@ -105,14 +94,15 @@ func BuildIndex(sources []Source) (*Index, error) {
 		if err != nil {
 			return nil, err
 		}
-		overlay[abs[1]] = typeCheckFileSource(s)
+		d.checkFiles[abs[1]] = s
+		overlay[abs[1]] = buildCheckFileSource(s, false)
 		overlay[abs[2]] = []byte(s.Tree.Package.Expression.Value + "\n")
 		if dir := filepath.Dir(abs[0]); !slices.Contains(dirs, dir) {
 			dirs = append(dirs, dir)
 		}
 	}
 	cfg := &packages.Config{
-		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports |
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports | packages.NeedModule |
 			packages.NeedDeps | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedTypesSizes,
 		Dir:     dirs[0],
 		Overlay: overlay,
@@ -122,7 +112,7 @@ func BuildIndex(sources []Source) (*Index, error) {
 		return nil, fmt.Errorf("load the packages: %w", err)
 	}
 	slices.SortFunc(pkgs, func(a, b *packages.Package) int { return strings.Compare(a.ID, b.ID) })
-	templates := collectTemplates(sources)
+	d.pkgs = pkgs
 	var errs []error
 	for _, pkg := range pkgs {
 		for _, e := range pkg.Errors {
@@ -130,23 +120,35 @@ func BuildIndex(sources []Source) (*Index, error) {
 				return nil, fmt.Errorf("load the package %s: %s", pkg.PkgPath, e.Msg)
 			}
 		}
-		x.addFunctionDecls(pkg, templates)
-		errs = append(errs, compileErrors(pkg, sources)...)
-	}
-	if x.err = errors.Join(errs...); x.err != nil {
-		return x, nil
-	}
-	for at, t := range templates {
-		if _, ok := x.decls[t]; !ok {
-			return nil, fmt.Errorf("%s:%d: internal error: the type check gives no signature for the template %s", at.path, at.line, t.Expression.Value)
-		}
-		for _, e := range textExpressions(t) {
-			if _, ok := x.expressions[e]; !ok {
-				return nil, fmt.Errorf("%s:%d: internal error: the type check gives no type for the expression %s", at.path, e.Range.From.Line+1, e.Value)
+		for fn, t := range templateFuncs(pkg, d.templates) {
+			if obj, ok := pkg.TypesInfo.Defs[fn.Name].(*types.Func); ok {
+				d.decls[t] = newFunctionDecl(pkg, fn, obj.Signature())
 			}
 		}
+		errs = append(errs, compileErrors(pkg, sources)...)
 	}
-	return x, nil
+	if d.err = errors.Join(errs...); d.err != nil {
+		return d, nil
+	}
+	for at, t := range d.templates {
+		if _, ok := d.decls[t]; !ok {
+			return nil, fmt.Errorf("%s:%d: internal error: the type check gives no signature for the template %s", at.path, at.line, t.Expression.Value)
+		}
+	}
+	return d, nil
+}
+
+// LookupFunctionDecl returns a template's checked declaration. It reports
+// false for a template that is unknown or failed to compile.
+func (d *Declarations) LookupFunctionDecl(t *parser.HTMLTemplate) (FunctionDecl, bool) {
+	sig, ok := d.decls[t]
+	return sig, ok
+}
+
+// Err returns the compile errors of the declarations as one error, in the
+// compiler's order and with the compiler's text, or nil.
+func (d *Declarations) Err() error {
+	return d.err
 }
 
 // absolute returns the absolute form of each path.
@@ -181,11 +183,10 @@ func (l location) lineDirective() string {
 	return fmt.Sprintf("/*line %s:%d:%d*/", l.path, l.line, l.col)
 }
 
-// typeCheckFileSource returns the text of a templ file's type check file.
-func typeCheckFileSource(s Source) []byte {
-	w := &checkFileEmitter{}
-	w.emitCheckFile(s)
-	return w.out.Bytes()
+// buildCheckFileSource returns the text of a templ file's type check file, for
+// the definitions or for the declarations.
+func buildCheckFileSource(s Source, definitions bool) []byte {
+	return []byte(qudyCapture(func() { emitCheckFile(s, definitions) }))
 }
 
 // collectTemplates returns each template of the sources keyed by the location
@@ -202,27 +203,26 @@ func collectTemplates(sources []Source) map[location]*parser.HTMLTemplate {
 	return templates
 }
 
-// addFunctionDecls records templates.
-func (x *Index) addFunctionDecls(pkg *packages.Package, templates map[location]*parser.HTMLTemplate) {
-	for _, file := range pkg.Syntax {
-		for _, decl := range file.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok {
-				continue
+// templateFuncs returns each function of the package that stands for a
+// template, with the template.
+func templateFuncs(pkg *packages.Package, templates map[location]*parser.HTMLTemplate) iter.Seq2[*ast.FuncDecl, *parser.HTMLTemplate] {
+	return func(yield func(*ast.FuncDecl, *parser.HTMLTemplate) bool) {
+		for _, file := range pkg.Syntax {
+			for _, decl := range file.Decls {
+				fn, ok := decl.(*ast.FuncDecl)
+				if !ok {
+					continue
+				}
+				start := fn.Name.Pos()
+				if fn.Recv != nil {
+					start = fn.Recv.Opening
+				}
+				pos := pkg.Fset.Position(start)
+				t, ok := templates[location{path: pos.Filename, line: pos.Line, col: pos.Column}]
+				if ok && !yield(fn, t) {
+					return
+				}
 			}
-			start := fn.Name.Pos()
-			if fn.Recv != nil {
-				start = fn.Recv.Opening
-			}
-			pos := pkg.Fset.Position(start)
-			t, ok := templates[location{path: pos.Filename, line: pos.Line, col: pos.Column}]
-			if !ok {
-				continue
-			}
-			if obj, ok := pkg.TypesInfo.Defs[fn.Name].(*types.Func); ok {
-				x.decls[t] = newFunctionDecl(pkg, fn, obj.Signature())
-			}
-			x.addExpressions(pkg, fn, t)
 		}
 	}
 }
@@ -234,7 +234,7 @@ func newFunctionDecl(pkg *packages.Package, fn *ast.FuncDecl, checked *types.Sig
 		Name:    fn.Name.Name,
 		IsTempl: true,
 		Generic: checked.TypeParams().Len() > 0 || checked.RecvTypeParams().Len() > 0,
-		Imports: signatureImports(pkg, fn),
+		Imports: collectImportsInFuncDecl(pkg, fn),
 	}
 	if fn.Recv != nil && checked.Recv() != nil {
 		receivers := paramsOf(pkg.Fset, fn.Recv, func(int) types.Type { return checked.Recv().Type() })
@@ -251,7 +251,7 @@ func newFunctionDecl(pkg *packages.Package, fn *ast.FuncDecl, checked *types.Sig
 func paramsOf(fset *token.FileSet, fields *ast.FieldList, checkedType func(i int) types.Type) []Param {
 	var params []Param
 	add := func(name string, field *ast.Field) {
-		params = append(params, Param{Name: name, Text: sourceText(fset, field.Type), Type: checkedType(len(params))})
+		params = append(params, Param{Name: name, Type: Type{Type: checkedType(len(params)), Fragment: sourceText(fset, field.Type)}})
 	}
 	for _, field := range fields.List {
 		if len(field.Names) == 0 {
@@ -275,24 +275,24 @@ func sourceText(fset *token.FileSet, e ast.Expr) string {
 	return b.String()
 }
 
-// signatureImports returns the imports named by a function's receiver,
+// collectImportsInFuncDecl returns the imports named by a function's receiver,
 // type parameters, parameters and results, sorted by path, then name.
 //
 //	func page(lv bennu.Ctx, at Time)
 //	             ^^^^^         ^^^^
 //	             the import of bennu, and the dot import of time
-func signatureImports(pkg *packages.Package, fn *ast.FuncDecl) []Import {
+func collectImportsInFuncDecl(pkg *packages.Package, fn *ast.FuncDecl) []Import {
 	nodes := []ast.Node{fn.Type}
 	if fn.Recv != nil {
 		nodes = append(nodes, fn.Recv)
 	}
-	return importsOf(pkg, nodes...)
+	return collectImportsInNodes(pkg, nodes...)
 }
 
-// importsOf returns the imports that the nodes name, sorted by path, then
+// collectImportsInNodes returns the imports that the nodes name, sorted by path, then
 // name. A name of another package without a package before it comes from a
 // dot import.
-func importsOf(pkg *packages.Package, nodes ...ast.Node) []Import {
+func collectImportsInNodes(pkg *packages.Package, nodes ...ast.Node) []Import {
 	seen := map[Import]bool{}
 	var visit func(ast.Node) bool
 	visit = func(n ast.Node) bool {
@@ -354,7 +354,7 @@ func compileErrors(pkg *packages.Package, sources []Source) []error {
 		}
 		group := pkg.TypeErrors[i:end]
 		i = end
-		if strings.Contains(group[0].Msg, "imported and not used") {
+		if isUnusedImport(group[0].Msg) {
 			continue
 		}
 		if !slices.ContainsFunc(group, func(e types.Error) bool { return inSource(e.Fset.Position(e.Pos).Filename) }) {
@@ -365,4 +365,13 @@ func compileErrors(pkg *packages.Package, sources []Source) []error {
 		}
 	}
 	return errs
+}
+
+// isUnusedImport reports whether a compile error's text is the one for an
+// unused import, with or without a name of its own.
+//
+//	"time" imported and not used
+//	"strings" imported as str and not used
+func isUnusedImport(msg string) bool {
+	return strings.Contains(msg, " imported") && strings.HasSuffix(msg, " and not used")
 }

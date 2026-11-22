@@ -11,13 +11,11 @@ import (
 	"github.com/bilus/bennu/internal/gentest"
 )
 
-// check writes the files into a new module, type checks its templ files,
-// and returns the index with the module's directory and each templ file's
-// tree by its path below that directory.
-func check(t *testing.T, files map[string]string) (*typecheck.Index, string, map[string]*parser.TemplateFile) {
+// runTypeCheck type checks the declaration of the templ files in the files.
+func runTypeCheck(t *testing.T, files map[string]string) (decls *typecheck.Declarations, dir string, trees map[string]*parser.TemplateFile) {
 	t.Helper()
-	dir := gentest.WriteModule(t, "typecheck.test", files)
-	trees := map[string]*parser.TemplateFile{}
+	dir = gentest.WriteModule(t, "typecheck.test", files)
+	trees = map[string]*parser.TemplateFile{}
 	var sources []typecheck.Source
 	for name := range files {
 		if !strings.HasSuffix(name, ".templ") {
@@ -32,15 +30,15 @@ func check(t *testing.T, files map[string]string) (*typecheck.Index, string, map
 		base := strings.TrimSuffix(path, ".templ")
 		sources = append(sources, typecheck.Source{Path: path, Tree: tree, TemplGoPath: base + "_templ.go", ComponentPath: base + "_live.go"})
 	}
-	index, err := typecheck.BuildIndex(sources)
+	decls, err := typecheck.ParseDeclarations(sources)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return index, dir, trees
+	return decls, dir, trees
 }
 
-// template returns the template of the name in the tree.
-func template(t *testing.T, tree *parser.TemplateFile, name string) *parser.HTMLTemplate {
+// findTemplate finds template by name.
+func findTemplate(t *testing.T, tree *parser.TemplateFile, name string) *parser.HTMLTemplate {
 	t.Helper()
 	for _, n := range tree.Nodes {
 		if tmpl, ok := n.(*parser.HTMLTemplate); ok && strings.HasPrefix(tmpl.Expression.Value, name+"(") {

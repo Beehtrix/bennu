@@ -14,6 +14,7 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 
 	"github.com/bilus/bennu/internal/generator2/info"
+	"github.com/bilus/bennu/internal/generator2/internal/generr"
 )
 
 // livegenPath is the import path of the runtime's package for generated
@@ -69,8 +70,7 @@ func TemplateCalls(p *info.Package, f info.TemplFile) error {
 			}
 			rewritten, err := withPathCtx(c.Expression.Value, path)
 			if err != nil {
-				at := c.Expression.Range.From
-				return fmt.Errorf("%s:%d:%d: %w", f.Path(), at.Line+1, at.Col+1, err)
+				return generr.WrapTemplateError(f.Path(), generr.NewSyntaxError(c.Expression.Range.From, "%w", err))
 			}
 			c.Expression.Value = rewritten
 		}

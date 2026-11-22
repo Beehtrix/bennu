@@ -39,7 +39,7 @@ func (c TemplateCall) Path() (Path, bool) {
 // collectTemplateCalls returns the calls to templates, example:
 //
 //	@cellPanel(lv, &b.Left)
-func collectTemplateCalls(files []TemplFile, index *typecheck.Index) map[*parser.TemplElementExpression]TemplateCall {
+func collectTemplateCalls(files []TemplFile, decls *typecheck.Declarations) map[*parser.TemplElementExpression]TemplateCall {
 	type caller struct {
 		node     *parser.HTMLTemplate
 		template Template // zero for a template without a declaration
@@ -53,7 +53,7 @@ func collectTemplateCalls(files []TemplFile, index *typecheck.Index) map[*parser
 			if !ok {
 				continue
 			}
-			decl, ok := index.LookupFunctionDecl(node)
+			decl, ok := decls.LookupFunctionDecl(node)
 			if !ok {
 				callers[dir] = append(callers[dir], caller{node: node})
 				continue

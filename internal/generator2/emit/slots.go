@@ -6,6 +6,7 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 
 	"github.com/bilus/bennu/internal/generator2/info"
+	"github.com/bilus/bennu/internal/generator2/internal/generr"
 	"github.com/bilus/bennu/internal/gosrc"
 )
 
@@ -74,11 +75,11 @@ func newLiveTemplateCallSlot(p *info.Package, n *parser.TemplElementExpression) 
 	// TODO(bilus): Add support for calls of plain templates, of methods and
 	// of templates of other packages.
 	if !ok || !call.Callee().IsLive() {
-		return liveTemplateCallSlot{}, newSyntaxError(at, "the call %s is not supported", n.Expression.Value)
+		return liveTemplateCallSlot{}, generr.NewSyntaxError(at, "the call %s is not supported", n.Expression.Value)
 	}
 	// TODO(bilus): Add support for calls with children.
 	if len(n.Children) > 0 {
-		return liveTemplateCallSlot{}, newSyntaxError(at, "a call with children is not supported")
+		return liveTemplateCallSlot{}, generr.NewSyntaxError(at, "a call with children is not supported")
 	}
 	return liveTemplateCallSlot{node: n, call: call}, nil
 }
@@ -92,7 +93,7 @@ func (s liveTemplateCallSlot) args() (parser.Expression, error) {
 	args, hasOpen := strings.CutPrefix(e.Value, open)
 	args, hasClose := strings.CutSuffix(args, ")")
 	if !hasOpen || !hasClose {
-		return parser.Expression{}, newSyntaxError(e.Range.From, "internal error: the call %s does not start with %s", e.Value, open)
+		return parser.Expression{}, generr.NewSyntaxError(e.Range.From, "internal error: the call %s does not start with %s", e.Value, open)
 	}
 	from := e.Range.From
 	from.Col += uint32(len(open))

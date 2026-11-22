@@ -10,7 +10,7 @@ import (
 	"github.com/bilus/bennu/internal/generator2/info/internal/typecheck"
 )
 
-func TestIndex_LookupFunctionDecl(t *testing.T) {
+func TestDeclarations_LookupFunctionDecl(t *testing.T) {
 	const bennuImport = "import \"github.com/bilus/bennu\"\n\n"
 	// bennu.Ctx is itself an alias of this type.
 	const runtimeCtx = "github.com/bilus/bennu/internal/livectx.Ctx"
@@ -86,20 +86,20 @@ func TestIndex_LookupFunctionDecl(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			index, _, trees := check(t, c.files)
-			if err := index.Err(); err != nil {
+			decls, _, trees := runTypeCheck(t, c.files)
+			if err := decls.Err(); err != nil {
 				t.Fatalf("the check reports %v", err)
 			}
-			sig, ok := index.LookupFunctionDecl(template(t, trees[c.file], c.tmpl))
+			sig, ok := decls.LookupFunctionDecl(findTemplate(t, trees[c.file], c.tmpl))
 			if !ok {
-				t.Fatal("the index has no declaration for a checked template")
+				t.Fatal("the declarations hold no declaration for a checked template")
 			}
 			if !sig.IsTempl {
 				t.Error("the declaration of a template is not marked as one")
 			}
 			var got []string
 			for _, p := range sig.Params {
-				got = append(got, types.Unalias(p.Type).String())
+				got = append(got, types.Unalias(p.Type.Type).String())
 			}
 			if !slices.Equal(got, c.want) {
 				t.Errorf("got the parameter types %v, want %v", got, c.want)
@@ -108,16 +108,16 @@ func TestIndex_LookupFunctionDecl(t *testing.T) {
 	}
 }
 
-func TestIndex_LookupFunctionDecl_TemplateOfAnotherIndex(t *testing.T) {
+func TestDeclarations_LookupFunctionDecl_TemplateOfOtherDeclarations(t *testing.T) {
 	files := map[string]string{"page.templ": "package main\n\ntempl hello() {\n\t<h1>Hi</h1>\n}\n"}
-	index, _, _ := check(t, files)
-	_, _, others := check(t, files)
-	if _, ok := index.LookupFunctionDecl(template(t, others["page.templ"], "hello")); ok {
-		t.Error("the index has a signature for a template of another index")
+	decls, _, _ := runTypeCheck(t, files)
+	_, _, others := runTypeCheck(t, files)
+	if _, ok := decls.LookupFunctionDecl(findTemplate(t, others["page.templ"], "hello")); ok {
+		t.Error("the declarations hold a template of other declarations")
 	}
 }
 
-func TestIndex_Err(t *testing.T) {
+func TestDeclarations_Err(t *testing.T) {
 	const (
 		head = "package main\n\n"
 		body = " {\n\t<h1>Hi</h1>\n}\n"
@@ -174,12 +174,16 @@ func TestIndex_Err(t *testing.T) {
 			name:  "an import that the signatures leave out",
 			files: map[string]string{"page.templ": head + "import \"time\"\n\ntempl page()" + body},
 		},
+		{
+			name:  "an import with a name that the signatures leave out",
+			files: map[string]string{"page.templ": head + "import str \"strings\"\n\ntempl page()" + body},
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			index, dir, _ := check(t, c.files)
+			decls, dir, _ := runTypeCheck(t, c.files)
 			got := ""
-			if err := index.Err(); err != nil {
+			if err := decls.Err(); err != nil {
 				got = strings.ReplaceAll(err.Error(), dir+string(filepath.Separator), "")
 			}
 			if got != c.want {
@@ -189,12 +193,19 @@ func TestIndex_Err(t *testing.T) {
 	}
 }
 
-func TestBuildIndex_NoSource(t *testing.T) {
-	index, err := typecheck.BuildIndex(nil)
+func TestParseDeclarations_NoSource(t *testing.T) {
+	decls, err := typecheck.ParseDeclarations(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := index.Err(); err != nil {
+	if err := decls.Err(); err != nil {
 		t.Errorf("got the error %v, want none", err)
+	}
+	defs, err := decls.ParseDefinitions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := defs.Err(); err != nil {
+		t.Errorf("got the definitions' error %v, want none", err)
 	}
 }

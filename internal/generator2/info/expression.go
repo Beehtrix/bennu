@@ -16,7 +16,7 @@ type Expression struct {
 }
 
 func newExpression(e typecheck.Expression) Expression {
-	return Expression{typ: newType(e.Text, e.Type), imports: xslices.Map(e.Imports, newImport)}
+	return Expression{typ: newType(e.Type), imports: xslices.Map(e.Imports, newImport)}
 }
 
 // Type returns the expression's inferred type.

@@ -6,29 +6,14 @@
 package typecheck
 
 import (
-	"bytes"
 	"fmt"
 
 	parser "github.com/a-h/templ/parser/v2"
 )
 
-// checkFileEmitter collects the text of one type check file.
-//
-//line checkfile_qudy.go:15
-type checkFileEmitter struct {
-	out bytes.Buffer
-}
-
-// emit adds a run of output lines to the file's text.
-func (w *checkFileEmitter) emit(format string, args ...any) {
-	fmt.Fprintf(&w.out, format, args...)
-}
-
-// emitCheckFile writes the Go file that stands for a templ file during the
-// type check: the templ file's own Go code, and one function per template,
-// whose body holds a statement for each expression of the template's text.
-// A line directive before each piece gives its location in the templ file,
-// so the compiler reports an error there.
+// emitCheckFile writes the type check file of one templ file. If `definitions`
+// is true, it writes the code to type-check the template's definitions,
+// otherwise only the declarations are type-checked.
 //
 //	package main
 //
@@ -37,39 +22,47 @@ func (w *checkFileEmitter) emit(format string, args ...any) {
 //	func /*line page.templ:5:7*/page(lv bennu.Ctx, c *Counter) {
 //		_ = /*line page.templ:6:8*/c.Count
 //	}
-func (w *checkFileEmitter) emitCheckFile(s Source) {
-	qudyOut := qudyDispatch(func(format string, args ...any) { w.emit(format, args...) })
-//line checkfile_qudy.go:37
+//
+//line checkfile_qudy.go:24
+func emitCheckFile(s Source, definitions bool) {
+	qudyOut := qudyDispatch(func(format string, args ...any) { emitOutsideCapture(format, args...) })
+//line checkfile_qudy.go:24
 	qudyOut(`%v
 `, s.Tree.Package.Expression.Value)
-//line checkfile_qudy.go:39
+//line checkfile_qudy.go:26
 	for _, n := range s.Tree.Nodes {
 		switch n := n.(type) {
 		case *parser.TemplateFileGoExpression:
 			at := locationOf(s.Path, n.Expression)
-//line checkfile_qudy.go:43
+//line checkfile_qudy.go:30
 			qudyOut(`
 %v%v
-`, /*line checkfile_qudy.go:44*/ at.lineDirective(), n.Expression.Value)
-//line checkfile_qudy.go:45
+`, /*line checkfile_qudy.go:31*/ at.lineDirective(), n.Expression.Value)
+//line checkfile_qudy.go:32
 		case *parser.HTMLTemplate:
 			at := locationOf(s.Path, n.Expression)
-//line checkfile_qudy.go:47
+//line checkfile_qudy.go:34
 			qudyOut(`
 func %v%v {
-`, /*line checkfile_qudy.go:48*/ at.lineDirective(), n.Expression.Value)
-//line checkfile_qudy.go:49
-			for _, e := range textExpressions(n) {
-				at := locationOf(s.Path, *e)
-//line checkfile_qudy.go:50
-				qudyOut(`	_ = %v%v
+`, /*line checkfile_qudy.go:35*/ at.lineDirective(), n.Expression.Value)
+//line checkfile_qudy.go:36
+			if definitions {
+				for _, e := range textExpressions(n) {
+					at := locationOf(s.Path, *e)
+//line checkfile_qudy.go:38
+					qudyOut(`	_ = %v%v
 `, at.lineDirective(), e.Value)
-//line checkfile_qudy.go:52
+//line checkfile_qudy.go:40
+				}
 			}
-//line checkfile_qudy.go:52
+//line checkfile_qudy.go:41
 			qudyOut(`}
 `)
-//line checkfile_qudy.go:54
+//line checkfile_qudy.go:43
 		}
 	}
+}
+
+func emitOutsideCapture(format string, args ...any) {
+	panic(fmt.Sprintf("typecheck: output outside qudyCapture: "+format, args...))
 }

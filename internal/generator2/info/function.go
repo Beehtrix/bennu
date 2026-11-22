@@ -84,7 +84,7 @@ type Param struct {
 }
 
 func newParam(p typecheck.Param) Param {
-	return Param{name: p.Name, typ: newType(p.Text, p.Type)}
+	return Param{name: p.Name, typ: newType(p.Type)}
 }
 
 var newParamPtr = liftPtr(newParam)
