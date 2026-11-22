@@ -1,7 +1,6 @@
 package info
 
 import (
-	"go/types"
 	"slices"
 	"strings"
 
@@ -61,15 +60,12 @@ func (s Signature) Imports() []Import {
 
 // Param is one parameter or receiver of a template.
 type Param struct {
-	name       string
-	typ        string
-	runtimeCtx bool
-	pointer    bool
+	name string
+	typ  Type
 }
 
 func newParam(p typecheck.Param) Param {
-	_, pointer := types.Unalias(p.Type).(*types.Pointer)
-	return Param{name: p.Name, typ: p.Text, runtimeCtx: isRuntimeCtx(p.Type), pointer: pointer}
+	return Param{name: p.Name, typ: newType(p.Text, p.Type)}
 }
 
 var newParamPtr = liftPtr(newParam)
@@ -79,17 +75,17 @@ func (p Param) Name() string {
 	return p.name
 }
 
-// Type returns the parameter's type as the templ file writes it.
-func (p Param) Type() string {
+// Type returns the parameter's type, named as the templ file writes it.
+func (p Param) Type() Type {
 	return p.typ
 }
 
 // String returns the parameter as Go writes it, such as "c *Counter".
 func (p Param) String() string {
 	if p.name == "" {
-		return p.typ
+		return p.typ.String()
 	}
-	return p.name + " " + p.typ
+	return p.name + " " + p.typ.String()
 }
 
 // liftPtr lifts f to pointers. The result gives nil for nil, and

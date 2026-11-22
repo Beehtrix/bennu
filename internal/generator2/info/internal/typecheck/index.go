@@ -19,19 +19,23 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-// Index answers questions about checked templ files.
+// Index allows looking up information about type-checked templ files.
 type Index struct {
-	signatures map[*parser.HTMLTemplate]Signature
-	err        error
+	signatures  map[*parser.HTMLTemplate]Signature
+	expressions map[*parser.Expression]Expression
+	err         error
 }
 
 func newIndex() *Index {
-	return &Index{signatures: map[*parser.HTMLTemplate]Signature{}}
+	return &Index{
+		signatures:  map[*parser.HTMLTemplate]Signature{},
+		expressions: map[*parser.Expression]Expression{},
+	}
 }
 
-// Signature returns a template's checked signature. It reports false for
-// a template of another index or one that failed to compile.
-func (x *Index) Signature(t *parser.HTMLTemplate) (Signature, bool) {
+// LookupSignature returns a template's checked signature. It reports
+// false for a template of another index or one that failed to compile.
+func (x *Index) LookupSignature(t *parser.HTMLTemplate) (Signature, bool) {
 	sig, ok := x.signatures[t]
 	return sig, ok
 }
@@ -85,7 +89,8 @@ type Import struct {
 
 // BuildIndex type checks the Go code of the templ files. The files must stand
 // in a Go module. Its error is a failed load; the compile errors are in
-// Index.Err. Without a compile error, every template has a signature.
+// Index.Err. Without a compile error, every template has a signature, and
+// every text expression of a template that the check can pass has a type.
 func BuildIndex(sources []Source) (*Index, error) {
 	x := newIndex()
 	if len(sources) == 0 {
@@ -98,7 +103,7 @@ func BuildIndex(sources []Source) (*Index, error) {
 		if err != nil {
 			return nil, err
 		}
-		overlay[abs[1]] = checkFile(s)
+		overlay[abs[1]] = typeCheckFileSource(s)
 		overlay[abs[2]] = []byte(s.Tree.Package.Expression.Value + "\n")
 		if dir := filepath.Dir(abs[0]); !slices.Contains(dirs, dir) {
 			dirs = append(dirs, dir)
@@ -133,6 +138,11 @@ func BuildIndex(sources []Source) (*Index, error) {
 		if _, ok := x.signatures[t]; !ok {
 			return nil, fmt.Errorf("%s:%d: internal error: the type check gives no signature for the template %s", at.path, at.line, t.Expression.Value)
 		}
+		for _, e := range textExpressions(t) {
+			if _, ok := x.expressions[e]; !ok {
+				return nil, fmt.Errorf("%s:%d: internal error: the type check gives no type for the expression %s", at.path, e.Range.From.Line+1, e.Value)
+			}
+		}
 	}
 	return x, nil
 }
@@ -157,28 +167,27 @@ type location struct {
 	line, col int
 }
 
-// locationOf returns the place where a templ expression starts.
+// locationOf returns the position of the start of a expression within the template source.
 func locationOf(path string, e parser.Expression) location {
 	return location{path: path, line: int(e.Range.From.Line) + 1, col: int(e.Range.From.Col) + 1}
 }
 
-// lineDirective returns the Go comment that gives the next token this
-// location.
+// lineDirective formats a Go line directive, example:
 //
 //	/*line page.templ:5:7*/
 func (l location) lineDirective() string {
 	return fmt.Sprintf("/*line %s:%d:%d*/", l.path, l.line, l.col)
 }
 
-// checkFile returns the text of a templ file's type check file.
-func checkFile(s Source) []byte {
+// typeCheckFileSource returns the text of a templ file's type check file.
+func typeCheckFileSource(s Source) []byte {
 	w := &checkFileEmitter{}
 	w.emitCheckFile(s)
 	return w.out.Bytes()
 }
 
-// collectTemplates returns each template of the sources by the location of
-// its signature.
+// collectTemplates returns each template of the sources keyed by the location
+// of its signature.
 func collectTemplates(sources []Source) map[location]*parser.HTMLTemplate {
 	templates := map[location]*parser.HTMLTemplate{}
 	for _, s := range sources {
@@ -191,9 +200,7 @@ func collectTemplates(sources []Source) map[location]*parser.HTMLTemplate {
 	return templates
 }
 
-// addSignatures records the signature, with the imports it names, of each
-// function of the package that starts at a template's location. A template with a receiver starts at the
-// receiver, any other at its name.
+// addSignatures records templates.
 func (x *Index) addSignatures(pkg *packages.Package, templates map[location]*parser.HTMLTemplate) {
 	for _, file := range pkg.Syntax {
 		for _, decl := range file.Decls {
@@ -213,6 +220,7 @@ func (x *Index) addSignatures(pkg *packages.Package, templates map[location]*par
 			if obj, ok := pkg.TypesInfo.Defs[fn.Name].(*types.Func); ok {
 				x.signatures[t] = newSignature(pkg, fn, obj.Signature())
 			}
+			x.addExpressions(pkg, fn, t)
 		}
 	}
 }
@@ -271,6 +279,17 @@ func sourceText(fset *token.FileSet, e ast.Expr) string {
 //	             ^^^^^         ^^^^
 //	             the import of bennu, and the dot import of time
 func signatureImports(pkg *packages.Package, fn *ast.FuncDecl) []Import {
+	nodes := []ast.Node{fn.Type}
+	if fn.Recv != nil {
+		nodes = append(nodes, fn.Recv)
+	}
+	return importsOf(pkg, nodes...)
+}
+
+// importsOf returns the imports that the nodes name, sorted by path, then
+// name. A name of another package without a package before it comes from a
+// dot import.
+func importsOf(pkg *packages.Package, nodes ...ast.Node) []Import {
 	seen := map[Import]bool{}
 	var visit func(ast.Node) bool
 	visit = func(n ast.Node) bool {
@@ -296,10 +315,9 @@ func signatureImports(pkg *packages.Package, fn *ast.FuncDecl) []Import {
 		}
 		return true
 	}
-	if fn.Recv != nil {
-		ast.Inspect(fn.Recv, visit)
+	for _, n := range nodes {
+		ast.Inspect(n, visit)
 	}
-	ast.Inspect(fn.Type, visit)
 	imports := slices.Collect(maps.Keys(seen))
 	slices.SortFunc(imports, func(a, b Import) int {
 		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Name, b.Name))

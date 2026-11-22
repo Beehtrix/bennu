@@ -67,3 +67,13 @@
   new: "&Counter{Count: 7}"
   steps:
     - want: <div id="counter"><span class="count">7</span></div>
+
+- name: an expression that names a variable of a code block in a plain template
+  templ: |
+    templ view() {
+      {{ x := "A" }}
+      <p>{ x }</p>
+    }
+  plain: view()
+  steps:
+    - want: <p>A</p>

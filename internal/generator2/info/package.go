@@ -8,16 +8,13 @@ import (
 	"github.com/bilus/bennu/internal/generator2/info/internal/typecheck"
 )
 
-// Package holds the templ files of one directory.
+// Package contains the information about a single package containing .templ files.
 type Package struct {
-	dir   string
-	files []TemplFile
-	index *typecheck.Index // of the whole module; nil in a zero Package
-	// handlers holds the module's handler attributes as the templ files
-	// wrote them. A rewrite changes an attribute's text afterwards, so
-	// this fact cannot be read from the node again.
-	handlers handlers
-	calls    map[*parser.TemplElementExpression]TemplateCall
+	dir         string
+	files       []TemplFile
+	moduleIndex *typecheck.Index
+	handlers    handlers
+	calls       map[*parser.TemplElementExpression]TemplateCall
 }
 
 // Dir returns the package's directory.
@@ -30,34 +27,43 @@ func (p *Package) Files() []TemplFile {
 	return slices.Clone(p.files)
 }
 
-// LookupTemplate describes a template of the loaded module. It reports false
-// for a node that the load did not see.
+// LookupTemplate returns information about a type-checked template.
 func (p *Package) LookupTemplate(n *parser.HTMLTemplate) (Template, bool) {
-	if p.index == nil {
+	if p.moduleIndex == nil {
 		return Template{}, false
 	}
-	sig, ok := p.index.Signature(n)
+	sig, ok := p.moduleIndex.LookupSignature(n)
 	if !ok {
 		return Template{}, false
 	}
 	return newTemplate(sig), true
 }
 
-// LookupHandler describes a handler attribute of the loaded module. It reports
-// false for any other attribute.
+// LookupHandler returns information about an event handler attribute, such as phx-click.
 func (p *Package) LookupHandler(a *parser.ExpressionAttribute) (Handler, bool) {
 	h, ok := p.handlers.byAttribute[a]
 	return h, ok
 }
 
-// LookupHandlers returns the handlers of a template's handler attributes, in the
-// order of the markup.
+// LookupHandlers returns all event handlers found in a template, in the same
+// order they appear in the template's source code.
 func (p *Package) LookupHandlers(t *parser.HTMLTemplate) []Handler {
 	return slices.Clone(p.handlers.byTemplate[t])
 }
 
-// LookupTemplateCall describes a call of a template of the caller's
-// package. It reports false for any other call.
+// LookupExpression returns information about a type-checked expression.
+func (p *Package) LookupExpression(e *parser.Expression) (Expression, bool) {
+	if p.moduleIndex == nil {
+		return Expression{}, false
+	}
+	checked, ok := p.moduleIndex.LookupExpression(e)
+	if !ok {
+		return Expression{}, false
+	}
+	return newExpression(checked), true
+}
+
+// LookupTemplateCall returns information about a call to a template.
 func (p *Package) LookupTemplateCall(n *parser.TemplElementExpression) (TemplateCall, bool) {
 	c, ok := p.calls[n]
 	return c, ok

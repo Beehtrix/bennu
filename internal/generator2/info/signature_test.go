@@ -153,7 +153,7 @@ func TestParam(t *testing.T) {
 	p := firstPackage(t, map[string]string{"page.templ": "package page\n\ntempl hello(n int) {\n\t<h1>Hi</h1>\n}\n"})
 	tmpl, _ := p.LookupTemplate(firstTemplate(t, p))
 	params := tmpl.Signature().Params()
-	if len(params) != 1 || params[0].Name() != "n" || params[0].Type() != "int" {
+	if len(params) != 1 || params[0].Name() != "n" || params[0].Type().String() != "int" {
 		t.Errorf("got the parameters %v, want n of the type int", params)
 	}
 }

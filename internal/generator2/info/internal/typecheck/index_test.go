@@ -90,7 +90,7 @@ func TestIndex_Signature(t *testing.T) {
 			if err := index.Err(); err != nil {
 				t.Fatalf("the check reports %v", err)
 			}
-			sig, ok := index.Signature(template(t, trees[c.file], c.tmpl))
+			sig, ok := index.LookupSignature(template(t, trees[c.file], c.tmpl))
 			if !ok {
 				t.Fatal("the index has no signature for a checked template")
 			}
@@ -109,7 +109,7 @@ func TestIndex_Signature_TemplateOfAnotherIndex(t *testing.T) {
 	files := map[string]string{"page.templ": "package main\n\ntempl hello() {\n\t<h1>Hi</h1>\n}\n"}
 	index, _, _ := check(t, files)
 	_, _, others := check(t, files)
-	if _, ok := index.Signature(template(t, others["page.templ"], "hello")); ok {
+	if _, ok := index.LookupSignature(template(t, others["page.templ"], "hello")); ok {
 		t.Error("the index has a signature for a template of another index")
 	}
 }

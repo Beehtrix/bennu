@@ -22,7 +22,7 @@ type dispatchTable struct {
 func dispatchTables(handlers []info.Handler) []dispatchTable {
 	byType := map[string]dispatchTable{}
 	for _, h := range handlers {
-		key := h.Receiver().Type()
+		key := h.Receiver().Type().String()
 		table, ok := byType[key]
 		if !ok {
 			table = dispatchTable{ctx: h.Ctx(), receiver: h.Receiver()}
@@ -37,6 +37,8 @@ func dispatchTables(handlers []info.Handler) []dispatchTable {
 	for _, table := range byType {
 		tables = append(tables, table)
 	}
-	slices.SortFunc(tables, func(a, b dispatchTable) int { return cmp.Compare(a.receiver.Type(), b.receiver.Type()) })
+	slices.SortFunc(tables, func(a, b dispatchTable) int {
+		return cmp.Compare(a.receiver.Type().String(), b.receiver.Type().String())
+	})
 	return tables
 }

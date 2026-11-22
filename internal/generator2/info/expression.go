@@ -1,0 +1,30 @@
+package info
+
+import (
+	"slices"
+
+	"github.com/bilus/bennu/internal/generator2/info/internal/typecheck"
+	xslices "github.com/bilus/bennu/pkg/slices"
+)
+
+// Expression describes an expression in a template, example:
+//
+//	<p>{ strings.ToUpper(c.Name) }</p>
+type Expression struct {
+	typ     Type
+	imports []Import
+}
+
+func newExpression(e typecheck.Expression) Expression {
+	return Expression{typ: newType(e.Text, e.Type), imports: xslices.Map(e.Imports, newImport)}
+}
+
+// Type returns the expression's inferred type.
+func (e Expression) Type() Type {
+	return e.typ
+}
+
+// Imports returns the imports that the expression uses, sorted by path.
+func (e Expression) Imports() []Import {
+	return slices.Clone(e.imports)
+}

@@ -21,16 +21,15 @@ func (w *checkFileEmitter) emit(format string, args ...any) {
 	fmt.Fprintf(&w.out, format, args...)
 }
 
-// emitCheckFile writes the Go file that stands for a templ file during the
-// type check: the templ file's own Go code, and one function without a
-// body per template. A line directive before each piece gives its location in
-// the templ file, so the compiler reports an error there.
+// emitCheckFile writes the type check file of one templ file, example:
 //
 //	package main
 //
 //	/*line page.templ:3:1*/import "github.com/bilus/bennu"
 //
-//	func /*line page.templ:5:7*/page(lv bennu.Ctx, c *Counter) {}
+//	func /*line page.templ:5:7*/page(lv bennu.Ctx, c *Counter) {
+//		_ = /*line page.templ:6:8*/c.Count
+//	}
 func (w *checkFileEmitter) emitCheckFile(s Source) {
 	//`~{s.Tree.Package.Expression.Value}
 	for _, n := range s.Tree.Nodes {
@@ -42,7 +41,12 @@ func (w *checkFileEmitter) emitCheckFile(s Source) {
 		case *parser.HTMLTemplate:
 			at := locationOf(s.Path, n.Expression)
 			//`
-			//`func ~{at.lineDirective()}~{n.Expression.Value} {}
+			//`func ~{at.lineDirective()}~{n.Expression.Value} {
+			for _, e := range textExpressions(n) {
+				at := locationOf(s.Path, *e)
+				//`	_ = ~{at.lineDirective()}~{e.Value}
+			}
+			//`}
 		}
 	}
 }

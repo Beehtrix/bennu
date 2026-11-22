@@ -56,7 +56,7 @@ func collectHandlers(files []TemplFile, index *typecheck.Index) handlers {
 			if !ok {
 				continue
 			}
-			sig, ok := index.Signature(node)
+			sig, ok := index.LookupSignature(node)
 			if !ok {
 				continue
 			}

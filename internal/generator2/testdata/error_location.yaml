@@ -9,12 +9,10 @@
     templ page(lv bennu.Ctx, c *Counter) {
       <p>{ c.Missing }</p>
     }
-  files:
-    main.go: |
-      package main
-
-      func main() {}
-  build_error: "page.templ:6:10: c.Missing undefined"
+  error: "page.templ:6:10: c.Missing undefined (type *Counter has no field or method Missing)"
+  absent:
+    - page_templ.go
+    - page_live.go
 
 - name: an undefined field on a later line
   state: |
@@ -28,12 +26,10 @@
         <span>{ c.Missing }</span>
       </div>
     }
-  files:
-    main.go: |
-      package main
-
-      func main() {}
-  build_error: "page.templ:8:15: c.Missing undefined"
+  error: "page.templ:8:15: c.Missing undefined (type *Counter has no field or method Missing)"
+  absent:
+    - page_templ.go
+    - page_live.go
 
 - name: the second of two expressions on one line
 
@@ -45,12 +41,39 @@
     templ page(lv bennu.Ctx, c *Counter) {
       <p>{ c.Count }{ c.Missing }</p>
     }
-  files:
-    main.go: |
-      package main
+  error: "page.templ:6:21: c.Missing undefined (type *Counter has no field or method Missing)"
+  absent:
+    - page_templ.go
+    - page_live.go
 
-      func main() {}
-  build_error: "page.templ:6:21: c.Missing undefined"
+- name: two mistakes in the expressions of one template
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p>{ c.Missing }</p>
+      <p>{ c.Count }</p>
+      <p>{ c.Other }</p>
+    }
+  error: |-
+    page.templ:6:10: c.Missing undefined (type *Counter has no field or method Missing)
+    page.templ:8:10: c.Other undefined (type *Counter has no field or method Other)
+  absent:
+    - page_templ.go
+    - page_live.go
+
+- name: a mistake in an expression of a plain template
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    templ view(c *Counter) {
+      <p>{ c.Missing }</p>
+    }
+  error: "page.templ:4:10: c.Missing undefined (type *Counter has no field or method Missing)"
+  absent:
+    - page_templ.go
 
 - name: an undefined method in a handler
   state: |

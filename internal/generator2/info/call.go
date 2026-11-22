@@ -53,7 +53,7 @@ func collectTemplateCalls(files []TemplFile, index *typecheck.Index) map[*parser
 			if !ok {
 				continue
 			}
-			sig, ok := index.Signature(node)
+			sig, ok := index.LookupSignature(node)
 			if !ok {
 				callers[dir] = append(callers[dir], caller{node: node})
 				continue

@@ -1,0 +1,117 @@
+package info_test
+
+import (
+	"slices"
+	"testing"
+
+	parser "github.com/a-h/templ/parser/v2"
+)
+
+// firstTextExpression returns the first expression in the nodes, example:
+//
+//	<p>{ c.Count }</p>
+func firstTextExpression(nodes []parser.Node) *parser.Expression {
+	for _, n := range nodes {
+		switch n := n.(type) {
+		case *parser.StringExpression:
+			return &n.Expression
+		case *parser.Element:
+			if e := firstTextExpression(n.Children); e != nil {
+				return e
+			}
+		}
+	}
+	return nil
+}
+
+func TestPackage_LookupExpression(t *testing.T) {
+	const state = "package page\n\ntype Counter struct {\n\tCount int\n\tName  string\n\tNext  *Counter\n}\n"
+	live := func(imports, body string) string {
+		return "package page\n\nimport (\n\t\"github.com/bilus/bennu\"\n" + imports + ")\n\ntempl page(lv bennu.Ctx, c *Counter) {\n\t" + body + "\n}\n"
+	}
+	cases := []struct {
+		name    string
+		templ   string
+		typ     string
+		imports []string // each as "name path", with an empty name for the package's own
+	}{
+		{
+			name:  "a field of the state",
+			templ: live("", "<p>{ c.Count }</p>"),
+			typ:   "int",
+		},
+		{
+			name:  "an expression inside nested elements",
+			templ: live("", "<div><p>{ c.Name }</p></div>"),
+			typ:   "string",
+		},
+		{
+			name:  "a pointer to a type of the package",
+			templ: live("", "<p>{ c.Next }</p>"),
+			typ:   "*Counter",
+		},
+		{
+			name:    "a call of a function of an imported package",
+			templ:   live("\t\"strings\"\n", "<p>{ strings.ToUpper(c.Name) }</p>"),
+			typ:     "string",
+			imports: []string{" strings"},
+		},
+		{
+			name:    "an import under another name",
+			templ:   live("\tstr \"strings\"\n", "<p>{ str.ToUpper(c.Name) }</p>"),
+			typ:     "string",
+			imports: []string{"str strings"},
+		},
+		{
+			name:    "a type of an imported package",
+			templ:   live("\t\"time\"\n", "<p>{ time.Duration(c.Count) }</p>"),
+			typ:     "time.Duration",
+			imports: []string{" time"},
+		},
+		{
+			name:  "an expression of a plain template",
+			templ: "package page\n\ntempl view(c *Counter) {\n\t<p>{ c.Count }</p>\n}\n",
+			typ:   "int",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := firstPackage(t, map[string]string{"state.go": state, "page.templ": c.templ})
+			e := firstTextExpression(firstTemplate(t, p).Children)
+			if e == nil {
+				t.Fatal("the template has no text expression")
+			}
+			got, ok := p.LookupExpression(e)
+			if !ok {
+				t.Fatal("the package does not know the expression")
+			}
+			if got.Type().String() != c.typ {
+				t.Errorf("got the type %q, want %q", got.Type(), c.typ)
+			}
+			var imports []string
+			for _, i := range got.Imports() {
+				imports = append(imports, i.Name()+" "+i.Path())
+			}
+			if !slices.Equal(imports, c.imports) {
+				t.Errorf("got the imports %q, want %q", imports, c.imports)
+			}
+		})
+	}
+}
+
+func TestPackage_LookupExpression_Unknown(t *testing.T) {
+	p := firstPackage(t, map[string]string{
+		"state.go":   "package page\n\nimport \"github.com/bilus/bennu\"\n\ntype Counter struct{ Count int }\n\nfunc (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }\n",
+		"page.templ": "package page\n\nimport \"github.com/bilus/bennu\"\n\ntempl page(lv bennu.Ctx, c *Counter) {\n\t<button phx-click={ c.Inc }>+</button>\n}\n",
+	})
+	attr := firstExpressionAttribute(firstTemplate(t, p).Children)
+	if attr == nil {
+		t.Fatal("the template has no attribute with an expression")
+	}
+	if _, ok := p.LookupExpression(&attr.Expression); ok {
+		t.Error("the package knows a handler attribute's expression, which the type check does not hold")
+	}
+	if _, ok := p.LookupExpression(&parser.Expression{Value: "c.Count"}); ok {
+		t.Error("the package knows an expression of no loaded file")
+	}
+}

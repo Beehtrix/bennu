@@ -25,37 +25,51 @@ func (w *checkFileEmitter) emit(format string, args ...any) {
 }
 
 // emitCheckFile writes the Go file that stands for a templ file during the
-// type check: the templ file's own Go code, and one function without a
-// body per template. A line directive before each piece gives its location in
-// the templ file, so the compiler reports an error there.
+// type check: the templ file's own Go code, and one function per template,
+// whose body holds a statement for each expression of the template's text.
+// A line directive before each piece gives its location in the templ file,
+// so the compiler reports an error there.
 //
 //	package main
 //
 //	/*line page.templ:3:1*/import "github.com/bilus/bennu"
 //
-//	func /*line page.templ:5:7*/page(lv bennu.Ctx, c *Counter) {}
+//	func /*line page.templ:5:7*/page(lv bennu.Ctx, c *Counter) {
+//		_ = /*line page.templ:6:8*/c.Count
+//	}
 func (w *checkFileEmitter) emitCheckFile(s Source) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { w.emit(format, args...) })
-//line checkfile_qudy.go:34
+//line checkfile_qudy.go:37
 	qudyOut(`%v
 `, s.Tree.Package.Expression.Value)
-//line checkfile_qudy.go:36
+//line checkfile_qudy.go:39
 	for _, n := range s.Tree.Nodes {
 		switch n := n.(type) {
 		case *parser.TemplateFileGoExpression:
 			at := locationOf(s.Path, n.Expression)
-//line checkfile_qudy.go:40
+//line checkfile_qudy.go:43
 			qudyOut(`
 %v%v
-`, /*line checkfile_qudy.go:41*/ at.lineDirective(), n.Expression.Value)
-//line checkfile_qudy.go:42
+`, /*line checkfile_qudy.go:44*/ at.lineDirective(), n.Expression.Value)
+//line checkfile_qudy.go:45
 		case *parser.HTMLTemplate:
 			at := locationOf(s.Path, n.Expression)
-//line checkfile_qudy.go:44
+//line checkfile_qudy.go:47
 			qudyOut(`
-func %v%v {}
-`, /*line checkfile_qudy.go:45*/ at.lineDirective(), n.Expression.Value)
-//line checkfile_qudy.go:46
+func %v%v {
+`, /*line checkfile_qudy.go:48*/ at.lineDirective(), n.Expression.Value)
+//line checkfile_qudy.go:49
+			for _, e := range textExpressions(n) {
+				at := locationOf(s.Path, *e)
+//line checkfile_qudy.go:50
+				qudyOut(`	_ = %v%v
+`, at.lineDirective(), e.Value)
+//line checkfile_qudy.go:52
+			}
+//line checkfile_qudy.go:52
+			qudyOut(`}
+`)
+//line checkfile_qudy.go:54
 		}
 	}
 }

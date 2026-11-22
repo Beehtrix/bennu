@@ -1,8 +1,6 @@
 package info
 
 import (
-	"go/types"
-
 	"github.com/bilus/bennu/internal/generator2/info/internal/typecheck"
 )
 
@@ -23,7 +21,7 @@ func (t Template) Signature() Signature {
 // IsLive reports whether the template's first parameter is the runtime's
 // Ctx, under any name or alias.
 func (t Template) IsLive() bool {
-	return len(t.sig.params) > 0 && t.sig.params[0].runtimeCtx
+	return len(t.sig.params) > 0 && t.sig.params[0].typ.IsRuntimeCtx()
 }
 
 // Ctx returns a live template's Ctx parameter. It reports false for a
@@ -43,7 +41,7 @@ func (t Template) State() (Param, bool) {
 		return Param{}, false
 	}
 	state := t.sig.params[1]
-	if !state.pointer || !isName(state.name) {
+	if !state.typ.IsPointer() || !isName(state.name) {
 		return Param{}, false
 	}
 	return state, true
@@ -52,28 +50,4 @@ func (t Template) State() (Param, bool) {
 // isName reports whether a parameter's name is one that code can use.
 func isName(name string) bool {
 	return name != "" && name != "_"
-}
-
-// runtimePath is the import path of bennu's runtime.
-const runtimePath = "github.com/bilus/bennu"
-
-// isRuntimeCtx reports whether the type is the runtime's Ctx or an alias
-// of it. The runtime declares Ctx as an alias itself, so the type is one
-// when its chain of aliases reaches that declaration.
-//
-//	lv bennu.Ctx     true
-//	lv Ctx           true, with type Ctx = bennu.Ctx in the package
-//	lv *bennu.Ctx    false
-func isRuntimeCtx(t types.Type) bool {
-	for {
-		alias, ok := t.(*types.Alias)
-		if !ok {
-			return false
-		}
-		obj := alias.Obj()
-		if obj.Name() == "Ctx" && obj.Pkg() != nil && obj.Pkg().Path() == runtimePath {
-			return true
-		}
-		t = alias.Rhs()
-	}
 }

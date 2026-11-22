@@ -106,7 +106,7 @@ func validateSignatures(files []TemplFile, index *typecheck.Index) error {
 			if !ok {
 				continue
 			}
-			sig, ok := index.Signature(t)
+			sig, ok := index.LookupSignature(t)
 			if !ok {
 				continue
 			}
@@ -152,7 +152,7 @@ func newPackages(files []TemplFile, index *typecheck.Index, handlers handlers, c
 	for _, dir := range slices.Sorted(maps.Keys(byDir)) {
 		inDir := byDir[dir]
 		slices.SortFunc(inDir, func(a, b TemplFile) int { return strings.Compare(a.path, b.path) })
-		pkgs = append(pkgs, &Package{dir: dir, files: inDir, index: index, handlers: handlers, calls: calls})
+		pkgs = append(pkgs, &Package{dir: dir, files: inDir, moduleIndex: index, handlers: handlers, calls: calls})
 	}
 	return pkgs
 }
