@@ -36,6 +36,9 @@ type Source struct {
 	TemplGoPath string
 	// ComponentPath is the path to the _live.go file.
 	ComponentPath string
+	// CheckImports are the import paths of the packages that a function
+	// given to Definitions.CheckArgument may name.
+	CheckImports []string
 }
 
 // FunctionDecl is a type-checked function declaration (`templ` or `func`),
@@ -122,7 +125,7 @@ func ParseDeclarations(sources []Source) (*Declarations, error) {
 		}
 		for fn, t := range templateFuncs(pkg, d.templates) {
 			if obj, ok := pkg.TypesInfo.Defs[fn.Name].(*types.Func); ok {
-				d.decls[t] = newFunctionDecl(pkg, fn, obj.Signature())
+				d.decls[t] = newFunctionDecl(pkg, fn, obj.Signature(), true)
 			}
 		}
 		errs = append(errs, compileErrors(pkg, sources)...)
@@ -229,10 +232,10 @@ func templateFuncs(pkg *packages.Package, templates map[location]*parser.HTMLTem
 
 // newFunctionDecl describes a template's checked function: each piece's
 // text from its syntax, each type from the checker.
-func newFunctionDecl(pkg *packages.Package, fn *ast.FuncDecl, checked *types.Signature) FunctionDecl {
+func newFunctionDecl(pkg *packages.Package, fn *ast.FuncDecl, checked *types.Signature, isTempl bool) FunctionDecl {
 	sig := FunctionDecl{
 		Name:    fn.Name.Name,
-		IsTempl: true,
+		IsTempl: isTempl,
 		Generic: checked.TypeParams().Len() > 0 || checked.RecvTypeParams().Len() > 0,
 		Imports: collectImportsInFuncDecl(pkg, fn),
 	}

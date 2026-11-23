@@ -19,6 +19,7 @@ type Handler struct {
 	ctx      Param
 	receiver Param
 	method   string
+	decl     *FunctionDecl[Func] // nil when the expression names no declared method
 }
 
 // Ctx returns the template's Ctx parameter.
@@ -36,6 +37,15 @@ func (h Handler) Method() string {
 	return h.method
 }
 
+// Decl returns the handling method's declaration. It reports false for a
+// handler that names no declared method, such as a field of a function type.
+func (h Handler) Decl() (FunctionDecl[Func], bool) {
+	if h.decl == nil {
+		return FunctionDecl[Func]{}, false
+	}
+	return *h.decl, true
+}
+
 // handlers holds the handler attributes of a module as the templ files
 // wrote them.
 type handlers struct {
@@ -45,7 +55,7 @@ type handlers struct {
 
 // collectHandlers returns the handlers of the live templates of the files.
 // It reads each attribute's text as the templ file writes it.
-func collectHandlers(files []TemplFile, decls *typecheck.Declarations) handlers {
+func collectHandlers(files []TemplFile, decls *typecheck.Declarations, defs *typecheck.Definitions) handlers {
 	found := handlers{
 		byAttribute: map[*parser.ExpressionAttribute]Handler{},
 		byTemplate:  map[*parser.HTMLTemplate][]Handler{},
@@ -70,6 +80,7 @@ func collectHandlers(files []TemplFile, decls *typecheck.Declarations) handlers 
 			}
 			for _, a := range eventAttributes(node.Children) {
 				if h, ok := newHandler(a.Expression.Value, t.decl.params); ok {
+					h.decl = methodDecl(defs, a)
 					found.byAttribute[a] = h
 					found.byTemplate[node] = append(found.byTemplate[node], h)
 				}
@@ -77,6 +88,20 @@ func collectHandlers(files []TemplFile, decls *typecheck.Declarations) handlers 
 		}
 	}
 	return found
+}
+
+// methodDecl returns the declaration of the method that a handler
+// attribute names, or nil when the type check knows none.
+func methodDecl(defs *typecheck.Definitions, a *parser.ExpressionAttribute) *FunctionDecl[Func] {
+	checked, ok := defs.LookupExpression(&a.Expression)
+	if !ok || checked.Func == nil {
+		return nil
+	}
+	decl, ok := newFuncDecl(*checked.Func)
+	if !ok {
+		return nil
+	}
+	return &decl
 }
 
 // eventAttributes returns the attributes of the nodes, and of the elements

@@ -101,15 +101,15 @@ func TestPackage_LookupExpression(t *testing.T) {
 
 func TestPackage_LookupExpression_Unknown(t *testing.T) {
 	p := firstPackage(t, map[string]string{
-		"state.go":   "package page\n\nimport \"github.com/bilus/bennu\"\n\ntype Counter struct{ Count int }\n\nfunc (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }\n",
-		"page.templ": "package page\n\nimport \"github.com/bilus/bennu\"\n\ntempl page(lv bennu.Ctx, c *Counter) {\n\t<button phx-click={ c.Inc }>+</button>\n}\n",
+		"state.go":   "package page\n\ntype Counter struct{ Title string }\n",
+		"page.templ": "package page\n\nimport \"github.com/bilus/bennu\"\n\ntempl page(lv bennu.Ctx, c *Counter) {\n\t<p title={ c.Title }>Hi</p>\n}\n",
 	})
 	attr := firstExpressionAttribute(firstTemplate(t, p).Children)
 	if attr == nil {
 		t.Fatal("the template has no attribute with an expression")
 	}
 	if _, ok := p.LookupExpression(&attr.Expression); ok {
-		t.Error("the package knows a handler attribute's expression, which the type check does not hold")
+		t.Error("the package knows the expression of an attribute that is no handler, which the type check does not hold")
 	}
 	if _, ok := p.LookupExpression(&parser.Expression{Value: "c.Count"}); ok {
 		t.Error("the package knows an expression of no loaded file")

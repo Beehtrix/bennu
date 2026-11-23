@@ -165,9 +165,10 @@
   steps:
     - want: <h1>Hi</h1>
 
-# Generated code names the runtime's package livegen. A file whose own code uses
-# that name for something else does not build. That limit is acceptable but if a
-# simple solution is found, it should be used.
+# TODO(bilus): Generated code uses the runtime's package `livegen`, and so does
+# the type-check of a handler. If user's code in a template defines the
+# "livegen" identifier, it will conflict with the import alias. That limit is
+# acceptable but if a simple solution is found, it should be used.
 
 - name: a template file that imports another package named livegen
   state: |
@@ -196,7 +197,10 @@
       package main
 
       func main() {}
-  build_error: "livegen redeclared in this block"
+  error: "page.templ:4:2: livegen redeclared in this block\npage_templ.go:3:8: \tother declaration of livegen\npage.templ:9:52: undefined: livegen.Title"
+  absent:
+    - page_templ.go
+    - page_live.go
 
 - name: a parameter named livegen
   state: |
@@ -217,4 +221,7 @@
       package main
 
       func main() {}
-  build_error: "livegen.On undefined (type *Counter has no field or method On)"
+  error: "page.templ:7:40: livegen.Method undefined (type *Counter has no field or method Method)"
+  absent:
+    - page_templ.go
+    - page_live.go

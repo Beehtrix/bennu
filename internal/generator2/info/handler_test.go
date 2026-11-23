@@ -30,7 +30,7 @@ func firstExpressionAttribute(nodes []parser.Node) *parser.ExpressionAttribute {
 func TestPackage_LookupHandler(t *testing.T) {
 	const (
 		head  = "package page\n\nimport \"github.com/bilus/bennu\"\n\n"
-		state = head + "type Counter struct{ Count int }\n\nfunc (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }\n"
+		state = head + "type Counter struct{ Count int }\n\nfunc (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }\n\nfunc (c *Counter) Label() string { return \"inc\" }\n\nvar other = &Counter{}\n"
 	)
 	cases := []struct {
 		name     string
@@ -66,11 +66,11 @@ func TestPackage_LookupHandler(t *testing.T) {
 		},
 		{
 			name:  "a method of the Ctx itself",
-			templ: "templ page(lv bennu.Ctx, c *Counter) {\n\t<button phx-click={ lv.Inc }>+</button>\n}\n",
+			templ: "templ page(lv bennu.Ctx, c *Counter) {\n\t<button phx-click={ lv.ID }>+</button>\n}\n",
 		},
 		{
 			name:  "a call in place of a method",
-			templ: "templ page(lv bennu.Ctx, c *Counter) {\n\t<button phx-click={ c.Inc(lv) }>+</button>\n}\n",
+			templ: "templ page(lv bennu.Ctx, c *Counter) {\n\t<button phx-click={ c.Label() }>+</button>\n}\n",
 		},
 		{
 			name:  "a plain template",
@@ -142,6 +142,75 @@ func TestPackage_LookupHandlers(t *testing.T) {
 			}
 			if !slices.Equal(got, c.want) {
 				t.Errorf("got the methods %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestHandler_Decl(t *testing.T) {
+	const (
+		head  = "package page\n\nimport \"github.com/bilus/bennu\"\n\n"
+		templ = head + "templ page(lv bennu.Ctx, c *Counter) {\n\t<button phx-click={ c.Inc }>+</button>\n}\n"
+	)
+	cases := []struct {
+		name     string
+		state    string // state.go after its package clause and the import of bennu
+		ok       bool
+		receiver string
+		params   []string // each parameter as Go writes it
+	}{
+		{
+			name:     "a method of the pointer",
+			state:    "type Counter struct{ Count int }\n\nfunc (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }\n",
+			ok:       true,
+			receiver: "c *Counter",
+			params:   []string{"lv bennu.Ctx"},
+		},
+		{
+			name:     "a method of the value, with a Ctx that has no name",
+			state:    "type Counter struct{ Count int }\n\nfunc (Counter) Inc(bennu.Ctx) {}\n",
+			ok:       true,
+			receiver: "Counter",
+			params:   []string{"bennu.Ctx"},
+		},
+		{
+			name:     "a method of an embedded type",
+			state:    "type Counter struct{ step }\n\ntype step struct{ Count int }\n\nfunc (s *step) Inc(lv bennu.Ctx) { s.Count++ }\n",
+			ok:       true,
+			receiver: "s *step",
+			params:   []string{"lv bennu.Ctx"},
+		},
+		{
+			name:  "a field of a function type",
+			state: "type Counter struct{ Inc func(bennu.Ctx) }\n",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := firstPackage(t, map[string]string{"state.go": head + c.state, "page.templ": templ})
+			h, ok := p.LookupHandler(firstExpressionAttribute(firstTemplate(t, p).Children))
+			if !ok {
+				t.Fatal("the package has no handler for the attribute")
+			}
+			decl, ok := h.Decl()
+			if ok != c.ok {
+				t.Fatalf("got a declaration: %v, want %v", ok, c.ok)
+			}
+			if !ok {
+				return
+			}
+			if decl.Name() != "Inc" {
+				t.Errorf("got the name %q, want Inc", decl.Name())
+			}
+			if r, ok := decl.Receiver(); !ok || r.String() != c.receiver {
+				t.Errorf("got the receiver %q (%v), want %q", r, ok, c.receiver)
+			}
+			var got []string
+			for _, param := range decl.Params() {
+				got = append(got, param.String())
+			}
+			if !slices.Equal(got, c.params) {
+				t.Errorf("got the parameters %v, want %v", got, c.params)
 			}
 		})
 	}

@@ -29,13 +29,26 @@ func newTemplDecl(d typecheck.FunctionDecl) (FunctionDecl[Templ], bool) {
 	if !d.IsTempl {
 		return FunctionDecl[Templ]{}, false
 	}
-	return FunctionDecl[Templ]{
+	return newDecl[Templ](d), true
+}
+
+// newFuncDecl returns type-safe FunctionDecl for a Go function's declaration
+// (false for a template).
+func newFuncDecl(d typecheck.FunctionDecl) (FunctionDecl[Func], bool) {
+	if d.IsTempl {
+		return FunctionDecl[Func]{}, false
+	}
+	return newDecl[Func](d), true
+}
+
+func newDecl[Kind Templ | Func](d typecheck.FunctionDecl) FunctionDecl[Kind] {
+	return FunctionDecl[Kind]{
 		name:     d.Name,
 		receiver: newParamPtr(d.Receiver),
 		params:   xslices.Map(d.Params, newParam),
 		generic:  d.Generic,
 		imports:  xslices.Map(d.Imports, newImport),
-	}, true
+	}
 }
 
 // Name returns the function's name.

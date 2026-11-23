@@ -41,7 +41,7 @@ func Load(dir string) (*Module, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Module{pkgs: newPackages(files, decls, defs, collectHandlers(files, decls), collectTemplateCalls(files, decls))}, nil
+	return &Module{pkgs: newPackages(files, decls, defs, collectHandlers(files, decls, defs), collectTemplateCalls(files, decls))}, nil
 }
 
 // Packages returns the module's packages.
@@ -72,6 +72,11 @@ func parseDeclarations(files []TemplFile) (*typecheck.Declarations, error) {
 	sources := make([]typecheck.Source, len(files))
 	for i, f := range files {
 		sources[i] = typecheck.Source{Path: f.path, Tree: f.tree, TemplGoPath: f.TemplGoPath(), ComponentPath: f.ComponentPath()}
+		if hasEventAttribute(f) {
+			// The witness of a handler names the runtime's package for
+			// generated code.
+			sources[i].CheckImports = []string{livegenPath}
+		}
 	}
 	decls, err := typecheck.ParseDeclarations(sources)
 	if err != nil {
@@ -150,4 +155,15 @@ func newPackages(files []TemplFile, decls *typecheck.Declarations, defs *typeche
 		pkgs = append(pkgs, &Package{dir: dir, files: inDir, decls: decls, defs: defs, handlers: handlers, calls: calls})
 	}
 	return pkgs
+}
+
+// hasEventAttribute reports whether a template of the file has an
+// attribute for an event with an expression.
+func hasEventAttribute(f TemplFile) bool {
+	for _, n := range f.tree.Nodes {
+		if t, ok := n.(*parser.HTMLTemplate); ok && len(eventAttributes(t.Children)) > 0 {
+			return true
+		}
+	}
+	return false
 }

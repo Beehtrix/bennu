@@ -30,35 +30,49 @@ func emitCheckFile(s Source, definitions bool) {
 	qudyOut(`%v
 `, s.Tree.Package.Expression.Value)
 //line checkfile_qudy.go:26
+	for _, path := range s.CheckImports {
+//line checkfile_qudy.go:27
+		qudyOut(`
+import %q
+`, /*line checkfile_qudy.go:28*/ fmt.Sprint(path))
+//line checkfile_qudy.go:29
+	}
 	for _, n := range s.Tree.Nodes {
 		switch n := n.(type) {
 		case *parser.TemplateFileGoExpression:
 			at := locationOf(s.Path, n.Expression)
-//line checkfile_qudy.go:30
-			qudyOut(`
-%v%v
-`, /*line checkfile_qudy.go:31*/ at.lineDirective(), n.Expression.Value)
-//line checkfile_qudy.go:32
-		case *parser.HTMLTemplate:
-			at := locationOf(s.Path, n.Expression)
 //line checkfile_qudy.go:34
 			qudyOut(`
-func %v%v {
+%v%v
 `, /*line checkfile_qudy.go:35*/ at.lineDirective(), n.Expression.Value)
 //line checkfile_qudy.go:36
-			if definitions {
-				for _, e := range textExpressions(n) {
-					at := locationOf(s.Path, *e)
+		case *parser.HTMLTemplate:
+			at := locationOf(s.Path, n.Expression)
 //line checkfile_qudy.go:38
-					qudyOut(`	_ = %v%v
-`, at.lineDirective(), e.Value)
+			qudyOut(`
+func %v%v {
+`, /*line checkfile_qudy.go:39*/ at.lineDirective(), n.Expression.Value)
 //line checkfile_qudy.go:40
+			if definitions {
+				for _, e := range collectExpressions(n) {
+					at := locationOf(s.Path, *e.expr)
+					if e.isStatement() {
+//line checkfile_qudy.go:43
+						qudyOut(`	%v%v
+`, at.lineDirective(), e.expr.Value)
+//line checkfile_qudy.go:45
+					} else {
+//line checkfile_qudy.go:45
+						qudyOut(`	_ = %v%v
+`, at.lineDirective(), e.expr.Value)
+//line checkfile_qudy.go:47
+					}
 				}
 			}
-//line checkfile_qudy.go:41
+//line checkfile_qudy.go:49
 			qudyOut(`}
 `)
-//line checkfile_qudy.go:43
+//line checkfile_qudy.go:51
 		}
 	}
 }

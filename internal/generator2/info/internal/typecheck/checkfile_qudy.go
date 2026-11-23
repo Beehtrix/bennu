@@ -23,6 +23,10 @@ import (
 //	}
 func emitCheckFile(s Source, definitions bool) {
 	//`~{s.Tree.Package.Expression.Value}
+	for _, path := range s.CheckImports {
+		//`
+		//`import ~"path
+	}
 	for _, n := range s.Tree.Nodes {
 		switch n := n.(type) {
 		case *parser.TemplateFileGoExpression:
@@ -35,8 +39,12 @@ func emitCheckFile(s Source, definitions bool) {
 			//`func ~{at.lineDirective()}~{n.Expression.Value} {
 			if definitions {
 				for _, e := range collectExpressions(n) {
-					at := locationOf(s.Path, *e)
-					//`	_ = ~{at.lineDirective()}~{e.Value}
+					at := locationOf(s.Path, *e.expr)
+					if e.isStatement() {
+						//`	~{at.lineDirective()}~{e.expr.Value}
+					} else {
+						//`	_ = ~{at.lineDirective()}~{e.expr.Value}
+					}
 				}
 			}
 			//`}
