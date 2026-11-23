@@ -93,6 +93,16 @@ func (s valueSlot) emitSet(w *codeEmitter, tree string, i int) error {
 	return nil
 }
 
+// emitSet writes the statement that sets the slot to the event's name.
+// The rewrite has already given the handler's method its place in the
+// templ file, so the text gets no marker of its own.
+//
+//	tree_qd1.Set(0, livegen.Text(livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](c.Inc))))
+func (s handlerSlot) emitSet(w *codeEmitter, tree string, i int) error {
+	//`	~{tree}.Set(~i, livegen.Text(~{s.expr.Value}))
+	return nil
+}
+
 // emitSet writes the call of the component's tree function, and sets the
 // slot to its tree.
 //

@@ -50,19 +50,6 @@ func (p *Package) LookupHandler(a *parser.ExpressionAttribute) (Handler, bool) {
 	return h, ok
 }
 
-// CheckHandler type checks a handler attribute's expression as the one
-// argument of a function, and returns the compiler's error, or nil. It
-// checks no handler of a template whose body the type check leaves out.
-//
-//	c.Count as the argument of livegen.Method[func(bennu.Ctx)]
-func (p *Package) CheckHandler(a *parser.ExpressionAttribute, function string) error {
-	if p.defs == nil {
-		return nil
-	}
-	_, err := p.defs.CheckArgument(&a.Expression, function)
-	return err
-}
-
 // LookupHandlers returns all event handlers found in a template, in the same
 // order they appear in the template's source code.
 func (p *Package) LookupHandlers(t *parser.HTMLTemplate) []Handler {

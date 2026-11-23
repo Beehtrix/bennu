@@ -117,10 +117,12 @@
     templ page(lv bennu.Ctx, c *Counter) {
       <button phx-click={ c.Count }>+</button>
     }
-  error: "page.templ:6:23: cannot use c.Count (variable of type int) as func(bennu.Ctx) value in argument to livegen.Method[func(bennu.Ctx)]"
-  absent:
-    - page_templ.go
-    - page_live.go
+  files:
+    main.go: |
+      package main
+
+      func main() {}
+  build_error: "page.templ:6:23: cannot use c.Count (variable of type int) as func(bennu.Ctx) value in argument to livegen.Method[func(bennu.Ctx)]"
 
 - name: a handler with a result that is no error
   state: |
@@ -135,10 +137,12 @@
     templ page(lv bennu.Ctx, c *Counter) {
       <button phx-click={ c.Get }>+</button>
     }
-  error: "page.templ:6:23: cannot use c.Get (value of type func(lv bennu.Ctx) int) as func(bennu.Ctx) value in argument to livegen.Method[func(bennu.Ctx)]"
-  absent:
-    - page_templ.go
-    - page_live.go
+  files:
+    main.go: |
+      package main
+
+      func main() {}
+  build_error: "page.templ:6:23: cannot use c.Get (value of type func(lv bennu.Ctx) int) as func(bennu.Ctx) value in argument to livegen.Method[func(bennu.Ctx)]"
 
 - name: a mistake in a value and one in a handler of the same template
   state: |

@@ -144,46 +144,6 @@ func TestDefinitions_LookupExpression_Func(t *testing.T) {
 	}
 }
 
-func TestDefinitions_CheckArgument(t *testing.T) {
-	const function = "wants[func(bennu.Ctx)]"
-	const state = "type Counter struct{ Count int }\n\nfunc (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }\n\nfunc (c *Counter) Get(lv bennu.Ctx) int { return c.Count }\n\nfunc wants[F any](f F) F { return f }\n"
-	cases := []struct {
-		name    string
-		handler string
-		want    string // the error with each path relative to the module, or "" for none
-	}{
-		{name: "an argument of the function's type", handler: "c.Inc"},
-		{name: "a field of another type", handler: "c.Count", want: "page.templ:7:22: cannot use c.Count (variable of type int) as func(bennu.Ctx) value in argument to wants[func(bennu.Ctx)]"},
-		{name: "a method with another result", handler: "c.Get", want: "page.templ:7:22: cannot use c.Get (value of type func(lv bennu.Ctx) int) as func(bennu.Ctx) value in argument to wants[func(bennu.Ctx)]"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			defs, _, attr := handlerPage(t, state, c.handler)
-			written := attr.Value
-			attr.Value = "changed"
-			got := ""
-			checked, err := defs.CheckArgument(attr, function)
-			if !checked {
-				t.Fatal("the definitions hold no body for the handler")
-			}
-			if err != nil {
-				got = err.Error()
-				got = got[strings.LastIndex(got, "page.templ"):]
-			}
-			if got != c.want {
-				t.Errorf("for %s got the error\n%s\nwant\n%s", written, got, c.want)
-			}
-		})
-	}
-}
-
-func TestDefinitions_CheckArgument_UnknownExpression(t *testing.T) {
-	defs, _, _ := handlerPage(t, "type Counter struct{ Count int }\n\nfunc (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }\n", "c.Inc")
-	if checked, err := defs.CheckArgument(&parser.Expression{Value: "c.Inc"}, "wants"); checked || err != nil {
-		t.Errorf("for an expression of no checked body got checked %v and the error %v, want false and none", checked, err)
-	}
-}
-
 func TestDefinitions_LookupExpression_HandlerCall(t *testing.T) {
 	const state = "type Counter struct{ Count int }\n\nfunc (c *Counter) Add(lv bennu.Ctx, n int) { c.Count += n }\n\nfunc (c *Counter) Name() string { return \"inc\" }\n"
 	cases := []struct {

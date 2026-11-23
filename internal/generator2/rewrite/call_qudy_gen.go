@@ -11,7 +11,8 @@ import (
 	"github.com/bilus/bennu/internal/generator2/info"
 )
 
-// emitHandlerCall writes the rewritten handler.
+// emitHandlerCall writes the rewritten handler around its witnessed
+// method.
 //
 //	c.Inc
 //
@@ -19,29 +20,12 @@ import (
 //
 //	livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](c.Inc))
 //
-//line call_qudy.go:20
-func emitHandlerCall(h info.Handler) {
-	qudyOut := qudyDispatch(func(format string, args ...any) { emitOutsideCapture(format, args...) })
 //line call_qudy.go:21
-	ctx, state, method := h.Ctx(), h.Receiver().Name(), h.Method()
-//line call_qudy.go:22
-	qudyOut(`livegen.On(%v, %q, `, ctx.Name(), fmt.Sprint(method))
-//line call_qudy.go:23
-	emitHandlerWitness(h)
-//line call_qudy.go:24
-	qudyOut(`(%v.%v))`, state, method)
-//line call_qudy.go:25
-}
-
-// emitHandlerWitness writes the function that accepts a handler's method,
-// so the compiler reports a method of another signature.
-//
-//	livegen.Method[func(bennu.Ctx)]
-func emitHandlerWitness(h info.Handler) {
+func emitHandlerCall(h info.Handler, witnessed string) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { emitOutsideCapture(format, args...) })
-//line call_qudy.go:32
-	qudyOut(`livegen.Method[func(%v)]`, h.Ctx().Type())
-//line call_qudy.go:33
+//line call_qudy.go:22
+	qudyOut(`livegen.On(%v, %q, %v)`, h.Ctx().Name(), fmt.Sprint(h.Method()), witnessed)
+//line call_qudy.go:23
 }
 
 // emitPathCtx writes the Ctx of the component at the end of a path that
@@ -50,15 +34,15 @@ func emitHandlerWitness(h info.Handler) {
 //	lv.WithField("Left")
 func emitPathCtx(ctx string, path info.Path) error {
 	qudyOut := qudyDispatch(func(format string, args ...any) { emitOutsideCapture(format, args...) })
-//line call_qudy.go:40
+//line call_qudy.go:30
 	qudyOut(`%v`, ctx)
-//line call_qudy.go:41
+//line call_qudy.go:31
 	for _, s := range path.Steps() {
 		switch s := s.(type) {
 		case info.FieldStep:
-//line call_qudy.go:44
+//line call_qudy.go:34
 			qudyOut(`.WithField(%q)`, fmt.Sprint(s.Name()))
-//line call_qudy.go:45
+//line call_qudy.go:35
 		default:
 			return fmt.Errorf("internal error: a step of the kind %T has no call of the Ctx", s)
 		}

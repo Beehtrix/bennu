@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"go/ast"
 	goparser "go/parser"
-	"go/token"
 	"go/types"
 	"slices"
 	"strings"
@@ -27,7 +26,6 @@ type Expression struct {
 // Definitions holds the checked bodies of templates.
 type Definitions struct {
 	expressions map[*parser.Expression]Expression
-	sites       map[*parser.Expression]site
 	err         error
 }
 
@@ -36,7 +34,7 @@ func (d *Declarations) ParseDefinitions() (*Definitions, error) {
 	if d.err != nil {
 		return nil, fmt.Errorf("the declarations have compile errors: %w", d.err)
 	}
-	defs := &Definitions{expressions: map[*parser.Expression]Expression{}, sites: map[*parser.Expression]site{}}
+	defs := &Definitions{expressions: map[*parser.Expression]Expression{}}
 	declared := collectDeclared(d.pkgs)
 	var errs []error
 	for _, pkg := range d.pkgs {
@@ -76,36 +74,6 @@ func (d *Definitions) LookupExpression(e *parser.Expression) (Expression, bool) 
 // the compiler's order and with the compiler's text, or nil.
 func (d *Definitions) Err() error {
 	return d.err
-}
-
-// CheckArgument type checks a body's expression as the one argument of a
-// function, and returns the compiler's error at the expression, or nil. It
-// reports false for an expression that stands in no checked body.
-//
-//	c.Count as the argument of livegen.Method[func(bennu.Ctx)]
-func (d *Definitions) CheckArgument(e *parser.Expression, function string) (bool, error) {
-	at, ok := d.sites[e]
-	if !ok {
-		return false, nil
-	}
-	// Both pieces get the expression's place: the function has no place of
-	// its own in the templ file.
-	directive := at.location.lineDirective()
-	call, err := goparser.ParseExprFrom(at.pkg.Fset, at.location.path, directive+function+"("+directive+at.text+")", 0)
-	if err != nil {
-		return true, fmt.Errorf("internal error: the call of %s: %w", function, err)
-	}
-	return true, types.CheckExpr(at.pkg.Fset, at.pkg.Types, at.scope, call, nil)
-}
-
-// site is the place of a checked expression: its text and location in the
-// templ file, and a position inside the function that stands for its
-// template.
-type site struct {
-	pkg      *packages.Package
-	scope    token.Pos
-	location location
-	text     string
 }
 
 // checkDefinitions type checks a package again, in memory, with the bodies
@@ -280,8 +248,6 @@ func (d *Definitions) addExpressions(pkg *packages.Package, declared declaringPa
 			Imports: collectImportsInNodes(pkg, written),
 			Func:    declared.lookupNamed(pkg, written),
 		}
-		path := pkg.Fset.Position(fn.Name.Pos()).Filename
-		d.sites[e] = site{pkg: pkg, scope: stmt.Pos(), location: locationOf(path, *e), text: e.Value}
 	}
 }
 

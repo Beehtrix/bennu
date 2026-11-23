@@ -28,6 +28,13 @@ type valueSlot struct {
 	expr *parser.Expression
 }
 
+// handlerSlot is a handler attribute's value after the rewrite, example:
+//
+//	livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](c.Inc))
+type handlerSlot struct {
+	expr *parser.Expression
+}
+
 // liveTemplateCallSlot is a call of a live template's tree function, with optional
 // arguments, example:
 //
@@ -53,9 +60,15 @@ func collectSlots(p *info.Package, nodes []parser.Node) ([]slot, error) {
 			slots = append(slots, s)
 		case *parser.Element:
 			for _, a := range n.Attributes {
-				if ea, ok := a.(*parser.ExpressionAttribute); ok {
-					slots = append(slots, valueSlot{expr: &ea.Expression})
+				ea, ok := a.(*parser.ExpressionAttribute)
+				if !ok {
+					continue
 				}
+				if _, ok := p.LookupHandler(ea); ok {
+					slots = append(slots, handlerSlot{expr: &ea.Expression})
+					continue
+				}
+				slots = append(slots, valueSlot{expr: &ea.Expression})
 			}
 			below, err := collectSlots(p, n.Children)
 			if err != nil {

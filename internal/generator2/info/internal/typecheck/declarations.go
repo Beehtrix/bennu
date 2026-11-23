@@ -36,9 +36,6 @@ type Source struct {
 	TemplGoPath string
 	// ComponentPath is the path to the _live.go file.
 	ComponentPath string
-	// CheckImports are the import paths of the packages that a function
-	// given to Definitions.CheckArgument may name.
-	CheckImports []string
 }
 
 // FunctionDecl is a type-checked function declaration (`templ` or `func`),

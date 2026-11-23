@@ -4,7 +4,6 @@
 package rewrite
 
 import (
-	"errors"
 	"fmt"
 	"go/ast"
 	goparser "go/parser"
@@ -24,34 +23,35 @@ const livegenPath = "github.com/bilus/bennu/livegen"
 
 // Handlers rewrites each handler attribute of the file into the runtime's
 // call for the event's name, in place. It changes an attribute's text and
-// adds the runtime's import; it replaces no node. Its error holds the
-// compiler's error for each handler that the call's witness refuses.
+// adds the runtime's import; it replaces no node.
 //
 //	<button phx-click={ c.Inc }>+</button>
-//	<button phx-click={ livegen.On(lv, "Inc", c.Inc) }>+</button>
+//	<button phx-click={ livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](c.Inc)) }>+</button>
 func Handlers(p *info.Package, f info.TemplFile) error {
 	tree := f.Tree()
 	rewritten := false
-	var errs []error
 	for _, n := range tree.Nodes {
 		node, ok := n.(*parser.HTMLTemplate)
 		if !ok {
 			continue
 		}
 		for _, a := range expressionAttributes(node.Children) {
-			if h, ok := p.LookupHandler(a); ok {
-				if err := p.CheckHandler(a, handlerWitness(h)); err != nil {
-					errs = append(errs, err)
-				}
-				a.Expression.Value = rewrittenHandlerCall(h)
-				rewritten = true
+			h, ok := p.LookupHandler(a)
+			if !ok {
+				continue
 			}
+			witnessed, err := witnessedHandler(h, a.Expression, f.Path())
+			if err != nil {
+				return generr.WrapTemplateError(f.Path(), generr.NewSyntaxError(a.Expression.Range.From, "%w", err))
+			}
+			a.Expression.Value = qudyCapture(func() { emitHandlerCall(h, witnessed) })
+			rewritten = true
 		}
 	}
 	if rewritten {
 		addImport(tree, livegenPath)
 	}
-	return errors.Join(errs...)
+	return nil
 }
 
 // TemplateCalls rewrites each call that passes a field of the caller's
@@ -139,17 +139,6 @@ func expressionAttributes(nodes []parser.Node) []*parser.ExpressionAttribute {
 		found = append(found, expressionAttributes(el.Children)...)
 	}
 	return found
-}
-
-// handlerWitness returns the function that accepts a handler's method.
-func handlerWitness(h info.Handler) string {
-	return qudyCapture(func() { emitHandlerWitness(h) })
-}
-
-// rewrittenHandlerCall returns the runtime's call for a handler's event
-// name.
-func rewrittenHandlerCall(h info.Handler) string {
-	return qudyCapture(func() { emitHandlerCall(h) })
 }
 
 func addImport(tree *parser.TemplateFile, path string) {

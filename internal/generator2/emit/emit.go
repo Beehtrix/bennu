@@ -65,7 +65,7 @@ func templCode(f info.TemplFile) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("format templ's Go file: %w", err)
 	}
-	return src, nil
+	return gosrc.PlaceDirectives(src, f.TemplGoPath()), nil
 }
 
 // componentCode returns the Go source with a tree function for each live

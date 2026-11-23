@@ -10,26 +10,16 @@ import (
 
 //go:generate qudy -runtime -emit emitOutsideCapture -o call_qudy_gen.go call_qudy.go
 
-// emitHandlerCall writes the rewritten handler.
+// emitHandlerCall writes the rewritten handler around its witnessed
+// method.
 //
 //	c.Inc
 //
 // becomes
 //
 //	livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](c.Inc))
-func emitHandlerCall(h info.Handler) {
-	ctx, state, method := h.Ctx(), h.Receiver().Name(), h.Method()
-	//`livegen.On(~{ctx.Name()}, ~"method, \
-	emitHandlerWitness(h)
-	//`(~state.~method))\
-}
-
-// emitHandlerWitness writes the function that accepts a handler's method,
-// so the compiler reports a method of another signature.
-//
-//	livegen.Method[func(bennu.Ctx)]
-func emitHandlerWitness(h info.Handler) {
-	//`livegen.Method[func(~{h.Ctx().Type()})]\
+func emitHandlerCall(h info.Handler, witnessed string) {
+	//`livegen.On(~{h.Ctx().Name()}, ~"{h.Method()}, ~witnessed)\
 }
 
 // emitPathCtx writes the Ctx of the component at the end of a path that

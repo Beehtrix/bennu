@@ -53,10 +53,6 @@ func (t Type) Elem() (Type, bool) {
 // runtimePath is the import path of bennu's runtime.
 const runtimePath = "github.com/bilus/bennu"
 
-// livegenPath is the import path of the runtime's package for generated
-// code.
-const livegenPath = runtimePath + "/livegen"
-
 // isRuntimeCtx reports whether the type is the runtime's Ctx or an alias
 // of it. The runtime declares Ctx as an alias itself, so the type is one
 // when its chain of aliases reaches that declaration.

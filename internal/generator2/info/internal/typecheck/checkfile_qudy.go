@@ -23,10 +23,6 @@ import (
 //	}
 func emitCheckFile(s Source, definitions bool) {
 	//`~{s.Tree.Package.Expression.Value}
-	for _, path := range s.CheckImports {
-		//`
-		//`import ~"path
-	}
 	for _, n := range s.Tree.Nodes {
 		switch n := n.(type) {
 		case *parser.TemplateFileGoExpression:
