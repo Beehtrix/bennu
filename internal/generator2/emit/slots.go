@@ -136,6 +136,16 @@ func marked(e parser.Expression, templPath string) (string, error) {
 	return gosrc.Marked(e.Value, templPath, int(e.Range.From.Line)+1, int(e.Range.From.Col)+1)
 }
 
+// markedCallParen returns the opening parenthesis of a call whose one
+// argument is the expression, at the expression's place in the templ file.
+// The compiler reports an argument that breaks the callee's type constraint
+// at this parenthesis, which stands before the expression's own marker.
+//
+//	(    /*line page.templ:6:8*/(/*line page_live.go:12:52*/
+func markedCallParen(e parser.Expression, templPath string) (string, error) {
+	return marked(parser.Expression{Value: "(", Range: e.Range}, templPath)
+}
+
 // treeFuncName returns the name of a live template's tree function.
 func treeFuncName(template string) string {
 	return template + "Tree"

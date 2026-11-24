@@ -1,0 +1,85 @@
+# The types of a dynamic value.
+
+- name: a value of a defined string type
+  state: |
+    type Label string
+
+    var label Label = "new"
+  body: <p>{ label }</p>
+  steps:
+    - want: <p>new</p>
+
+- name: a float with and without a fraction
+  state: var half, whole = 0.5, 2.0
+  body: <p>{ half } { whole }</p>
+  steps:
+    - want: <p>0.5 2</p>
+
+- name: a boolean
+  state: var on, off = true, false
+  body: <p>{ on } { off }</p>
+  steps:
+    - want: <p>true false</p>
+
+- name: a string with characters that HTML reserves
+  state: var text = `a < b & "c"`
+  body: <p>{ text }</p>
+  steps:
+    - want: <p>a &lt; b &amp; &#34;c&#34;</p>
+
+- name: a pointer that the template dereferences
+  state: |
+    var n = 3
+
+    var count = &n
+  body: <p>{ *count }</p>
+  steps:
+    - want: <p>3</p>
+
+- name: a pointer as a value
+  state: |
+    type State struct{ Plain *int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, s *State) {
+      <p>{ s.Plain }</p>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() {}
+  build_error: "page.templ:6:8: *int does not satisfy tree.Stringable"
+
+- name: a struct as a value
+  state: |
+    type Profile struct{ Name string }
+
+    type State struct{ Profile Profile }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, s *State) {
+      <p>{ s.Profile }</p>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() {}
+  build_error: "page.templ:6:8: Profile does not satisfy tree.Stringable"
+
+- name: a constant outside its type's range
+  state: |
+    type State struct{}
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, s *State) {
+      <p>{ 1 << 100 }</p>
+    }
+  error: "page.templ:6:8: cannot use 1 << 100 (untyped int constant 1267650600228229401496703205376) as int value in assignment to _ identifier (overflows)"
+  absent:
+    - page_templ.go
+    - page_live.go
