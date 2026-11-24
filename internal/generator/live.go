@@ -150,14 +150,7 @@ func renderTreeFuncName(templateName string) string {
 //	the same text once PlaceDirectives has run on the formatted file
 func (g *liveGenerator) marked(e excerpt) string {
 	line, col := int(e.at.Line)+1, int(e.at.Col)+1
-	text, err := gosrc.Marked(e.text, g.templPath, line, col)
-	if err != nil {
-		if g.err == nil {
-			g.err = fmt.Errorf("%d:%d: %w", line, col, err)
-		}
-		return e.text
-	}
-	return text
+	return gosrc.Marked(e.text, g.templPath, line, col)
 }
 
 // stateTables works out the table of each state type with entries, from the templates on the type.

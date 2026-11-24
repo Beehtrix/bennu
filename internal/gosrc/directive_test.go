@@ -22,13 +22,8 @@ func lineCol(t *testing.T, at string) (int, int) {
 }
 
 // marked marks the text at a position in p.templ.
-func marked(t *testing.T, text string, line, col int) string {
-	t.Helper()
-	m, err := gosrc.Marked(text, "p.templ", line, col)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return m
+func marked(text string, line, col int) string {
+	return gosrc.Marked(text, "p.templ", line, col)
 }
 
 // TestPlaceDirectives writes the directives of each marked excerpt into its line.
@@ -39,7 +34,7 @@ func TestPlaceDirectives(t *testing.T) {
 			before, rest, _ := strings.Cut(c.Source, "{{")
 			excerpt, after, _ := strings.Cut(rest, "}}")
 			line, col := lineCol(t, c.At)
-			src := before + marked(t, excerpt, line, col) + after
+			src := before + marked(excerpt, line, col) + after
 			if got := string(gosrc.PlaceDirectives([]byte(src), "p_live.go")); got != c.Expected {
 				t.Errorf("PlaceDirectives wrote\n%s\nwant\n%s", got, c.Expected)
 			}
@@ -49,7 +44,7 @@ func TestPlaceDirectives(t *testing.T) {
 
 // TestPlaceDirectives_DirectivesBefore places two excerpts on one line.
 func TestPlaceDirectives_DirectivesBefore(t *testing.T) {
-	src := "g(" + marked(t, "x", 2, 3) + ", " + marked(t, "y", 2, 6) + ")"
+	src := "g(" + marked("x", 2, 3) + ", " + marked("y", 2, 6) + ")"
 	want := "g(/*line p.templ:2:3*/x/*line p_live.go:1:47*/,/*line p.templ:2:6*/y/*line p_live.go:1:92*/)"
 	if got := string(gosrc.PlaceDirectives([]byte(src), "p_live.go")); got != want {
 		t.Errorf("PlaceDirectives wrote\n%s\nwant\n%s", got, want)
@@ -67,7 +62,7 @@ func TestPlaceDirectives_StringLiteral(t *testing.T) {
 
 // TestMarked_StringLiteral marks an excerpt with a marker's text in a string.
 func TestMarked_StringLiteral(t *testing.T) {
-	src := "f(" + marked(t, `"/*@back@*/"`, 1, 3) + ")"
+	src := "f(" + marked(`"/*@back@*/"`, 1, 3) + ")"
 	want := `f(/*line p.templ:1:3*/"/*@back@*/"/*line p_live.go:1:58*/)`
 	if got := string(gosrc.PlaceDirectives([]byte(src), "p_live.go")); got != want {
 		t.Errorf("PlaceDirectives wrote\n%s\nwant\n%s", got, want)
@@ -79,22 +74,22 @@ func TestPlaceDirectives_NestedExcerpts(t *testing.T) {
 	cases := []struct{ name, src, want string }{
 		{
 			name: "an inner excerpt on the outer one's line",
-			src:  "f(" + marked(t, "g("+marked(t, "x", 1, 5)+", y)", 1, 3) + ")",
+			src:  "f(" + marked("g("+marked("x", 1, 5)+", y)", 1, 3) + ")",
 			want: "f(/*line p.templ:1:3*/g(/*line p.templ:1:5*/x/*line p.templ:1:6*/, y)/*line p_live.go:1:93*/)",
 		},
 		{
 			name: "an inner excerpt on a later line",
-			src:  "f(" + marked(t, "g(\n"+marked(t, "x", 2, 1)+")", 1, 3) + ")",
+			src:  "f(" + marked("g(\n"+marked("x", 2, 1)+")", 1, 3) + ")",
 			want: "f(/*line p.templ:1:3*/g(\n/*line p.templ:2:1*/x/*line p.templ:2:2*/)/*line p_live.go:2:66*/)",
 		},
 		{
 			name: "an inner excerpt that ends the outer one",
-			src:  "f(" + marked(t, "g("+marked(t, "x", 1, 5), 1, 3) + "))",
+			src:  "f(" + marked("g("+marked("x", 1, 5), 1, 3) + "))",
 			want: "f(/*line p.templ:1:3*/g(/*line p.templ:1:5*/x/*line p.templ:1:6*//*line p_live.go:1:89*/))",
 		},
 		{
 			name: "an excerpt inside an inner excerpt",
-			src:  "f(" + marked(t, "g("+marked(t, "h("+marked(t, "x", 1, 7)+")", 1, 5)+")", 1, 3) + ")",
+			src:  "f(" + marked("g("+marked("h("+marked("x", 1, 7)+")", 1, 5)+")", 1, 3) + ")",
 			want: "f(/*line p.templ:1:3*/g(/*line p.templ:1:5*/h(/*line p.templ:1:7*/x/*line p.templ:1:8*/)/*line p.templ:1:9*/)/*line p_live.go:1:134*/)",
 		},
 	}
@@ -109,11 +104,7 @@ func TestPlaceDirectives_NestedExcerpts(t *testing.T) {
 
 // TestPlaceDirectives_BaseNames checks that both directives omit the directory.
 func TestPlaceDirectives_BaseNames(t *testing.T) {
-	m, err := gosrc.Marked("x", "sub/p.templ", 1, 3)
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := "f(" + m + ")"
+	src := "f(" + gosrc.Marked("x", "sub/p.templ", 1, 3) + ")"
 	want := "f(/*line p.templ:1:3*/x/*line p_live.go:1:47*/)"
 	if got := string(gosrc.PlaceDirectives([]byte(src), "sub/p_live.go")); got != want {
 		t.Errorf("PlaceDirectives wrote\n%s\nwant\n%s", got, want)

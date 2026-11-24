@@ -82,20 +82,16 @@ func (w *codeEmitter) emitTreeFunc(t info.Template, statics []string, slots []sl
 }
 
 // emitSet writes the statement that sets the slot to the value's text.
+// The rewrite has already given the value its place in the templ file.
 //
 //	tree_qd1.Set(0, livegen.Text(c.Count))
 func (s valueSlot) emitSet(w *codeEmitter, tree string, i int) error {
-	expr, err := marked(*s.expr, w.templPath)
-	if err != nil {
-		return err
-	}
-	openParen, err := markedCallParen(*s.expr, w.templPath)
-	if err != nil {
-		return err
-	}
+	// The compiler reports a value that breaks the constraint of livegen.Text
+	// at the call's parenthesis, which stands before the value's own marker.
+	openParen := marked("(", w.templPath, s.expr.Range)
 	closeParen := ")"
 	w.useImport(s.info.Imports()...)
-	//`	~{tree}.Set(~i, livegen.Text~{openParen}~{expr}~{closeParen})
+	//`	~{tree}.Set(~i, livegen.Text~{openParen}~{s.expr.Value}~{closeParen})
 	return nil
 }
 
@@ -122,10 +118,7 @@ func (s liveTemplateCallSlot) emitSet(w *codeEmitter, tree string, i int) error 
 	if err != nil {
 		return err
 	}
-	code, err := marked(args, w.templPath)
-	if err != nil {
-		return err
-	}
+	code := marked(args.Value, w.templPath, args.Range)
 	//`	child#, err# := ~{treeFuncName(s.call.Callee().Decl().Name())}(~code)
 	//`	if err# != nil {
 	//`		return nil, err#

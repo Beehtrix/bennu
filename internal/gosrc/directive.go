@@ -16,9 +16,9 @@ import (
 // Marked returns the text between a marker to path:line:col and one back.
 // The marker names the file by the base name of path. The text may hold
 // marked texts of its own.
-func Marked(text, path string, line, col int) (string, error) {
+func Marked(text, path string, line, col int) string {
 	at := position{file: filepath.Base(path), line: line, col: col}
-	return at.marker() + text + backMarker, nil
+	return at.marker() + text + backMarker
 }
 
 // markers yields the offset and the text of each marker comment of a source.

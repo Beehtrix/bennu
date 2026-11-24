@@ -27,7 +27,7 @@ const livegenPath = "github.com/bilus/bennu/livegen"
 //
 //	<button phx-click={ c.Inc }>+</button>
 //	<button phx-click={ livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](c.Inc)) }>+</button>
-func Handlers(p *info.Package, f info.TemplFile) error {
+func Handlers(p *info.Package, f info.TemplFile) {
 	tree := f.Tree()
 	rewritten := false
 	for _, n := range tree.Nodes {
@@ -40,10 +40,7 @@ func Handlers(p *info.Package, f info.TemplFile) error {
 			if !ok {
 				continue
 			}
-			witnessed, err := witnessedHandler(h, a.Expression, f.Path())
-			if err != nil {
-				return generr.WrapTemplateError(f.Path(), generr.NewSyntaxError(a.Expression.Range.From, "%w", err))
-			}
+			witnessed := witnessedHandler(h, a.Expression, f.Path())
 			a.Expression.Value = qudyCapture(func() { emitHandlerCall(h, witnessed) })
 			rewritten = true
 		}
@@ -51,40 +48,41 @@ func Handlers(p *info.Package, f info.TemplFile) error {
 	if rewritten {
 		addImport(tree, livegenPath)
 	}
-	return nil
 }
 
-// Stringers rewrites each text expression whose type has a String method
-// into the runtime's call of that method, in place. It changes an
-// expression's text and adds the runtime's import; it replaces no node.
+// Values gives each value expression of the file its place in the templ
+// file, in place, so the compiler reports a mistake inside it there. It
+// puts a text whose type has a String method into the runtime's call of
+// that method, and adds the runtime's import for it. It changes an
+// expression's text and replaces no node.
 //
 //	<p>{ s.At }</p>
 //	<p>{ livegen.String(s.At) }</p>
-func Stringers(p *info.Package, f info.TemplFile) error {
+func Values(p *info.Package, f info.TemplFile) {
 	tree := f.Tree()
-	rewritten := false
+	usesRuntime := false
 	for _, n := range tree.Nodes {
 		node, ok := n.(*parser.HTMLTemplate)
 		if !ok {
 			continue
 		}
 		for _, e := range textExpressions(node.Children) {
-			checked, ok := p.LookupExpression(e)
-			if !ok || !checked.Type().IsStringer() {
-				continue
+			e.Value = marked(*e, f.Path())
+			if checked, ok := p.LookupExpression(e); ok && checked.Type().IsStringer() {
+				e.Value = stringCall(e.Value)
+				usesRuntime = true
 			}
-			call, err := stringCall(*e, f.Path())
-			if err != nil {
-				return generr.WrapTemplateError(f.Path(), generr.NewSyntaxError(e.Range.From, "%w", err))
+		}
+		for _, a := range expressionAttributes(node.Children) {
+			if _, ok := p.LookupHandler(a); ok {
+				continue // Handlers has marked the handler's method.
 			}
-			e.Value = call
-			rewritten = true
+			a.Expression.Value = marked(a.Expression, f.Path())
 		}
 	}
-	if rewritten {
+	if usesRuntime {
 		addImport(tree, livegenPath)
 	}
-	return nil
 }
 
 // TemplateCalls rewrites each call that passes a field of the caller's

@@ -11,23 +11,23 @@ import (
 // signature.
 //
 //	c.Inc    livegen.Method[func(bennu.Ctx)](/*line page.templ:6:23*/c.Inc/*line page_templ.go:41:95*/)
-func witnessedHandler(h info.Handler, method parser.Expression, templPath string) (string, error) {
-	from := method.Range.From
-	pinned, err := gosrc.Marked(method.Value, templPath, int(from.Line)+1, int(from.Col)+1)
-	if err != nil {
-		return "", err
-	}
-	return qudyCapture(func() { emitHandlerWitness(h, pinned) }), nil
+func witnessedHandler(h info.Handler, method parser.Expression, templPath string) string {
+	pinned := marked(method, templPath)
+	return qudyCapture(func() { emitHandlerWitness(h, pinned) })
 }
 
 // stringCall returns a value inside the runtime's call of its String method.
 //
-//	s.At    livegen.String(/*line page.templ:6:8*/s.At/*line page_templ.go:41:60*/)
-func stringCall(value parser.Expression, templPath string) (string, error) {
-	from := value.Range.From
-	pinned, err := gosrc.Marked(value.Value, templPath, int(from.Line)+1, int(from.Col)+1)
-	if err != nil {
-		return "", err
-	}
-	return qudyCapture(func() { emitStringCall(pinned) }), nil
+//	s.At    livegen.String(s.At)
+func stringCall(value string) string {
+	return qudyCapture(func() { emitStringCall(value) })
+}
+
+// marked returns an expression's text between two line markers, so the
+// compiler reports a mistake inside it at its place in the templ file.
+//
+//	c.Count    /*line page.templ:6:8*/c.Count/*line page_templ.go:41:60*/
+func marked(e parser.Expression, templPath string) string {
+	from := e.Range.From
+	return gosrc.Marked(e.Value, templPath, int(from.Line)+1, int(from.Col)+1)
 }

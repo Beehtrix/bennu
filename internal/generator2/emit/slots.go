@@ -121,29 +121,19 @@ func (s liveTemplateCallSlot) args() (parser.Expression, error) {
 	return parser.Expression{Value: args, Range: parser.Range{From: from, To: e.Range.To}}, nil
 }
 
-// marked returns an expression's text between two markers, which become line
+// marked returns a fragment of Go code between two markers, which become line
 // directives once the file is formatted. The opening makes it so a compile
-// error anywhere inside it points to the templ file and the text's line; the
+// error anywhere inside it points to the templ file, at the range's start; the
 // closing marker reverts to the default behavior of compile errors pointing to
 // the generated .go file.
 //
-// Note: A column counts from the text's start so make sure to insert markers
+// Note: A column counts from the fragment's start so make sure to insert markers
 // right before the original text so errors point to the right column in its
 // template.
 //
 //	c.Count    /*line page.templ:6:8*/c.Count/*line page_live.go:12:52*/
-func marked(e parser.Expression, templPath string) (string, error) {
-	return gosrc.Marked(e.Value, templPath, int(e.Range.From.Line)+1, int(e.Range.From.Col)+1)
-}
-
-// markedCallParen returns the opening parenthesis of a call whose one
-// argument is the expression, at the expression's place in the templ file.
-// The compiler reports an argument that breaks the callee's type constraint
-// at this parenthesis, which stands before the expression's own marker.
-//
-//	(    /*line page.templ:6:8*/(/*line page_live.go:12:52*/
-func markedCallParen(e parser.Expression, templPath string) (string, error) {
-	return marked(parser.Expression{Value: "(", Range: e.Range}, templPath)
+func marked(fragment string, templPath string, at parser.Range) string {
+	return gosrc.Marked(fragment, templPath, int(at.From.Line)+1, int(at.From.Col)+1)
 }
 
 // treeFuncName returns the name of a live template's tree function.
