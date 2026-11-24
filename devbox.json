@@ -9,6 +9,7 @@
     "tectonic@latest",
     "mermaid-cli@latest",
     "nodejs@latest",
-    "librsvg@latest"
+    "librsvg@latest",
+    "path:./flakes/qudy#qudy"
   ]
 }
