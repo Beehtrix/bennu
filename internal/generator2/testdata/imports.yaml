@@ -165,6 +165,64 @@
   steps:
     - want: <h1>Hi</h1>
 
+- name: a value calls a function of the standard library
+  state: |
+    type Counter struct{ Name string }
+  templ: |
+    import (
+    	"strings"
+
+    	"github.com/bilus/bennu"
+    )
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p id="name">{ strings.ToUpper(c.Name) }</p>
+    }
+  new: '&Counter{Name: "clicks"}'
+  steps:
+    - want: CLICKS
+      in: "#name"
+
+- name: a value calls a function of a package under another import name
+  state: |
+    type Counter struct{ Name string }
+  templ: |
+    import (
+    	str "strings"
+
+    	"github.com/bilus/bennu"
+    )
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p id="name">{ str.ToUpper(c.Name) }</p>
+    }
+  new: '&Counter{Name: "clicks"}'
+  steps:
+    - want: CLICKS
+      in: "#name"
+
+- name: a value of a live template and one of a plain template call one package
+  state: |
+    type Counter struct{ Name string }
+  templ: |
+    import (
+    	"strings"
+
+    	"github.com/bilus/bennu"
+    )
+
+    templ hello(name string) {
+      <h1>{ strings.ToLower(name) }</h1>
+    }
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p id="name">{ strings.ToUpper(c.Name) }</p>
+    }
+  new: '&Counter{Name: "clicks"}'
+  steps:
+    - want: CLICKS
+      in: "#name"
+
 # TODO(bilus): Generated code uses the runtime's package `livegen`. If user's
 # code in a template defines the "livegen" identifier, it will conflict with the
 # import alias. That limit is acceptable but if a simple solution is found, it

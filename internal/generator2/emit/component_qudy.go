@@ -89,6 +89,7 @@ func (s valueSlot) emitSet(w *codeEmitter, tree string, i int) error {
 	if err != nil {
 		return err
 	}
+	w.useImport(s.info.Imports()...)
 	//`	~{tree}.Set(~i, livegen.Text(~expr))
 	return nil
 }

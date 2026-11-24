@@ -69,9 +69,12 @@ type Type struct {
 	Fragment string
 }
 
-// Import is one import of a templ file as its code names it. Name is
-// empty for the package's own name, an alias, or "." for a dot import.
+// Import is an import declaration in a templ file. The type check file copies
+// the templ file's imports, so they resolve to the right packages in any Go
+// file generated from that templ file.
 type Import struct {
+	// Name is empty for the package's own name, an alias, or "." for a dot
+	// import.
 	Name string
 	Path string
 }

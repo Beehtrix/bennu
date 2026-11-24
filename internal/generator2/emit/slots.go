@@ -17,7 +17,7 @@ type slot interface {
 	emitSet(w *codeEmitter, tree string, i int) error
 }
 
-// dynamicValueSlot is a dynamic value between static text, example:
+// valueSlot is a dynamic value between static text, example:
 //
 //	{ c.Count }
 //
@@ -26,6 +26,7 @@ type slot interface {
 //	<p id="count">{ c.Count }</p>
 type valueSlot struct {
 	expr *parser.Expression
+	info info.Expression
 }
 
 // handlerSlot is a handler attribute's value after the rewrite, example:
@@ -51,7 +52,7 @@ func collectSlots(p *info.Package, nodes []parser.Node) ([]slot, error) {
 	for _, n := range nodes {
 		switch n := n.(type) {
 		case *parser.StringExpression:
-			slots = append(slots, valueSlot{expr: &n.Expression})
+			slots = append(slots, newValueSlot(p, &n.Expression))
 		case *parser.TemplElementExpression:
 			s, err := newLiveTemplateCallSlot(p, n)
 			if err != nil {
@@ -68,7 +69,7 @@ func collectSlots(p *info.Package, nodes []parser.Node) ([]slot, error) {
 					slots = append(slots, handlerSlot{expr: &ea.Expression})
 					continue
 				}
-				slots = append(slots, valueSlot{expr: &ea.Expression})
+				slots = append(slots, newValueSlot(p, &ea.Expression))
 			}
 			below, err := collectSlots(p, n.Children)
 			if err != nil {
@@ -80,8 +81,15 @@ func collectSlots(p *info.Package, nodes []parser.Node) ([]slot, error) {
 	return slots, nil
 }
 
-// newLiveTemplateCallSlot returns the slot of a call. It returns an error for a call
-// that the emitter does not support.
+// newValueSlot creates the slot for a dynamic expression.
+func newValueSlot(p *info.Package, e *parser.Expression) valueSlot {
+	checked, _ := p.LookupExpression(e)
+	return valueSlot{expr: e, info: checked}
+}
+
+// newLiveTemplateCallSlot creates the slot for a live template call. It returns
+// an error if the passed expression calls a plain template or is not a template
+// call.
 func newLiveTemplateCallSlot(p *info.Package, n *parser.TemplElementExpression) (liveTemplateCallSlot, error) {
 	at := n.Expression.Range.From
 	call, ok := p.LookupTemplateCall(n)
@@ -113,14 +121,15 @@ func (s liveTemplateCallSlot) args() (parser.Expression, error) {
 	return parser.Expression{Value: args, Range: parser.Range{From: from, To: e.Range.To}}, nil
 }
 
-// marked returns an expression's text between two markers, which become
-// line directives once the file is formatted. The first gives the text its
-// place in the templ file, so a compile error anywhere inside it names the
-// templ file and the text's line; the second returns to the component
-// file.
+// marked returns an expression's text between two markers, which become line
+// directives once the file is formatted. The opening makes it so a compile
+// error anywhere inside it points to the templ file and the text's line; the
+// closing marker reverts to the default behavior of compile errors pointing to
+// the generated .go file.
 //
-// A column counts from the text's start. For text that a rewrite put
-// before the templ file's own, it lies that much further right.
+// Note: A column counts from the text's start so make sure to insert markers
+// right before the original text so errors point to the right column in its
+// template.
 //
 //	c.Count    /*line page.templ:6:8*/c.Count/*line page_live.go:12:52*/
 func marked(e parser.Expression, templPath string) (string, error) {
