@@ -20,3 +20,14 @@ func emitHandlerWitness(h info.Handler, method string) {
 	qudyOut(`livegen.Method[func(%v)](%v)`, h.Ctx().Type(), method)
 //line witness_qudy.go:16
 }
+
+// emitStringCall writes the runtime's call of a value's String method,
+// with Stringer constraint.
+//
+//	livegen.String(s.At)
+func emitStringCall(value string) {
+	qudyOut := qudyDispatch(func(format string, args ...any) { emitOutsideCapture(format, args...) })
+//line witness_qudy.go:23
+	qudyOut(`livegen.String(%v)`, value)
+//line witness_qudy.go:24
+}

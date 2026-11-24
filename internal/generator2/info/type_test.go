@@ -55,10 +55,77 @@ func TestType_OfAnExpression(t *testing.T) {
 	}
 }
 
+func TestType_IsStringer(t *testing.T) {
+	const state = `package page
+
+import "time"
+
+type Value struct{}
+
+func (Value) String() string { return "" }
+
+type Ptr struct{}
+
+func (*Ptr) String() string { return "" }
+
+type Color int
+
+func (Color) String() string { return "" }
+
+type Other struct{}
+
+func (Other) String() int { return 0 }
+
+type State struct {
+	At       time.Time
+	AtPtr    *time.Time
+	Value    Value
+	ValuePtr *Value
+	Ptr      Ptr
+	PtrPtr   *Ptr
+	Color    Color
+	Other    Other
+	Count    int
+	CountPtr *int
+}
+`
+	cases := []struct {
+		name string
+		expr string
+		want bool
+	}{
+		{name: "a type of another package with String", expr: "s.At", want: true},
+		{name: "a pointer to it", expr: "s.AtPtr", want: true},
+		{name: "a struct with String", expr: "s.Value", want: true},
+		{name: "a pointer to a struct with String", expr: "s.ValuePtr", want: true},
+		{name: "a struct whose String has a pointer receiver", expr: "s.Ptr"},
+		{name: "a pointer whose String has a pointer receiver", expr: "s.PtrPtr", want: true},
+		{name: "a defined number with String", expr: "s.Color", want: true},
+		{name: "a String method with another result", expr: "s.Other"},
+		{name: "a basic type", expr: "s.Count"},
+		{name: "a pointer to a basic type", expr: "s.CountPtr"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := firstPackage(t, map[string]string{
+				"state.go":   state,
+				"page.templ": "package page\n\ntempl view(s *State) {\n\t<p>{ " + c.expr + " }</p>\n}\n",
+			})
+			e, ok := p.LookupExpression(firstTextExpression(firstTemplate(t, p).Children))
+			if !ok {
+				t.Fatal("the package does not know the expression")
+			}
+			if got := e.Type().IsStringer(); got != c.want {
+				t.Errorf("IsStringer is %v for %s of the type %s, want %v", got, c.expr, e.Type(), c.want)
+			}
+		})
+	}
+}
+
 func TestType_Zero(t *testing.T) {
 	var zero info.Type
-	if zero.String() != "" || zero.IsPointer() || zero.IsRuntimeCtx() {
-		t.Errorf("the zero Type is %q, pointer %v, Ctx %v", zero.String(), zero.IsPointer(), zero.IsRuntimeCtx())
+	if zero.String() != "" || zero.IsPointer() || zero.IsRuntimeCtx() || zero.IsStringer() {
+		t.Errorf("the zero Type is %q, pointer %v, Ctx %v, Stringer %v", zero.String(), zero.IsPointer(), zero.IsRuntimeCtx(), zero.IsStringer())
 	}
 }
 

@@ -1,6 +1,7 @@
 package info
 
 import (
+	"go/token"
 	"go/types"
 	"strings"
 
@@ -35,6 +36,11 @@ func (t Type) IsRuntimeCtx() bool {
 	return isRuntimeCtx(t.checked.Type)
 }
 
+// IsStringer reports whether the type implements fmt.Stringer.
+func (t Type) IsStringer() bool {
+	return t.checked.Type != nil && types.Implements(t.checked.Type, stringer)
+}
+
 // Elem returns the type that a pointer points to. It reports false for a
 // type that is no pointer.
 func (t Type) Elem() (Type, bool) {
@@ -49,6 +55,13 @@ func (t Type) Elem() (Type, bool) {
 	}
 	return newType(typecheck.Type{Type: ptr.Elem(), Fragment: fragment}), true
 }
+
+// stringer is fmt.Stringer, built here because the check of a templ file
+// loads the package fmt only when the file imports it.
+var stringer = types.NewInterfaceType([]*types.Func{
+	types.NewFunc(token.NoPos, nil, "String", types.NewSignatureType(nil, nil, nil, nil,
+		types.NewTuple(types.NewVar(token.NoPos, nil, "", types.Typ[types.String])), false)),
+}, nil).Complete()
 
 // runtimePath is the import path of bennu's runtime.
 const runtimePath = "github.com/bilus/bennu"

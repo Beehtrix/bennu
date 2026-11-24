@@ -1,0 +1,85 @@
+# A dynamic value of a type with a String method.
+
+- name: a time
+  state: |
+    import "time"
+
+    var at = time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
+  body: <p>{ at }</p>
+  steps:
+    - want: <p>2026-11-24 10:00:00 +0000 UTC</p>
+
+- name: a struct with a String method
+  state: |
+    type Name struct{ First, Last string }
+
+    func (n Name) String() string { return n.First + " " + n.Last }
+
+    var name = Name{"Ann", "Lee"}
+  body: <p>{ name }</p>
+  steps:
+    - want: <p>Ann Lee</p>
+
+- name: a String method's result with characters that HTML reserves
+  state: |
+    type Rule struct{}
+
+    func (Rule) String() string { return `a < b & "c"` }
+
+    var rule Rule
+  body: <p>{ rule }</p>
+  steps:
+    - want: <p>a &lt; b &amp; &#34;c&#34;</p>
+
+- name: a pointer to a struct with a String method
+  state: |
+    type Name struct{ First string }
+
+    func (n Name) String() string { return n.First }
+
+    var name = &Name{"Ann"}
+  body: <p>{ name }</p>
+  steps:
+    - want: <p>Ann</p>
+
+- name: a pointer whose String method has a pointer receiver
+  state: |
+    type Name struct{ First string }
+
+    func (n *Name) String() string { return n.First }
+
+    var name = &Name{"Ann"}
+  body: <p>{ name }</p>
+  steps:
+    - want: <p>Ann</p>
+
+- name: a defined number with a String method
+  state: |
+    type Color int
+
+    func (c Color) String() string { return "red" }
+
+    var color Color = 1
+  body: <p>{ color }</p>
+  steps:
+    - want: <p>red</p>
+
+- name: a struct value whose String method has a pointer receiver
+  state: |
+    type Name struct{ First string }
+
+    func (n *Name) String() string { return n.First }
+
+    type State struct{ Name Name }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, s *State) {
+      <p>{ s.Name }</p>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() {}
+  build_error: "page.templ:6:8: Name does not satisfy tree.Stringable"

@@ -54,6 +54,39 @@ func Handlers(p *info.Package, f info.TemplFile) error {
 	return nil
 }
 
+// Stringers rewrites each text expression whose type has a String method
+// into the runtime's call of that method, in place. It changes an
+// expression's text and adds the runtime's import; it replaces no node.
+//
+//	<p>{ s.At }</p>
+//	<p>{ livegen.String(s.At) }</p>
+func Stringers(p *info.Package, f info.TemplFile) error {
+	tree := f.Tree()
+	rewritten := false
+	for _, n := range tree.Nodes {
+		node, ok := n.(*parser.HTMLTemplate)
+		if !ok {
+			continue
+		}
+		for _, e := range textExpressions(node.Children) {
+			checked, ok := p.LookupExpression(e)
+			if !ok || !checked.Type().IsStringer() {
+				continue
+			}
+			call, err := stringCall(*e, f.Path())
+			if err != nil {
+				return generr.WrapTemplateError(f.Path(), generr.NewSyntaxError(e.Range.From, "%w", err))
+			}
+			e.Value = call
+			rewritten = true
+		}
+	}
+	if rewritten {
+		addImport(tree, livegenPath)
+	}
+	return nil
+}
+
 // TemplateCalls rewrites each call that passes a field of the caller's
 // state, in place: the call's Ctx becomes the Ctx of that field. It changes
 // a call's text and replaces no node.
@@ -95,6 +128,21 @@ func templateCalls(nodes []parser.Node) []*parser.TemplElementExpression {
 			found = append(found, n)
 		case *parser.Element:
 			found = append(found, templateCalls(n.Children)...)
+		}
+	}
+	return found
+}
+
+// textExpressions returns the text expressions among the nodes and below
+// their elements.
+func textExpressions(nodes []parser.Node) []*parser.Expression {
+	var found []*parser.Expression
+	for _, n := range nodes {
+		switch n := n.(type) {
+		case *parser.StringExpression:
+			found = append(found, &n.Expression)
+		case *parser.Element:
+			found = append(found, textExpressions(n.Children)...)
 		}
 	}
 	return found

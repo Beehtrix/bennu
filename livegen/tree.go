@@ -3,6 +3,8 @@
 package livegen
 
 import (
+	"fmt"
+
 	"github.com/bilus/bennu/internal/tree"
 	"github.com/bilus/bennu/stream"
 )
@@ -12,6 +14,9 @@ type Tree = tree.Tree
 
 // Text escapes a template expression's value for a slot, as templ does.
 func Text[T tree.Stringable](v T) tree.Markup { return tree.Text(v) }
+
+// String returns the text of a template expression's value with a String method.
+func String[T fmt.Stringer](v T) string { return v.String() }
 
 // Raw puts markup a caller escaped itself into a slot.
 func Raw(s string) tree.Markup { return tree.Raw(s) }

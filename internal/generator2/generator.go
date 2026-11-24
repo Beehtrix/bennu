@@ -86,6 +86,9 @@ func write(sources []source) error {
 		if err := rewrite.TemplateCalls(s.pkg, s.file); err != nil {
 			return err
 		}
+		if err := rewrite.Stringers(s.pkg, s.file); err != nil {
+			return err
+		}
 		generated, err := emit.Emit(s.pkg, s.file)
 		if err != nil {
 			return err

@@ -8,9 +8,7 @@ import (
 )
 
 // witnessedHandler returns a handler's method inside the witness of its
-// signature. The method stands between two line markers, so the compiler
-// reports a method of another signature at the method's own place in the
-// templ file.
+// signature.
 //
 //	c.Inc    livegen.Method[func(bennu.Ctx)](/*line page.templ:6:23*/c.Inc/*line page_templ.go:41:95*/)
 func witnessedHandler(h info.Handler, method parser.Expression, templPath string) (string, error) {
@@ -20,4 +18,16 @@ func witnessedHandler(h info.Handler, method parser.Expression, templPath string
 		return "", err
 	}
 	return qudyCapture(func() { emitHandlerWitness(h, pinned) }), nil
+}
+
+// stringCall returns a value inside the runtime's call of its String method.
+//
+//	s.At    livegen.String(/*line page.templ:6:8*/s.At/*line page_templ.go:41:60*/)
+func stringCall(value parser.Expression, templPath string) (string, error) {
+	from := value.Range.From
+	pinned, err := gosrc.Marked(value.Value, templPath, int(from.Line)+1, int(from.Col)+1)
+	if err != nil {
+		return "", err
+	}
+	return qudyCapture(func() { emitStringCall(pinned) }), nil
 }

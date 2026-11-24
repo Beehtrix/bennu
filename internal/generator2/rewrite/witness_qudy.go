@@ -14,3 +14,11 @@ import "github.com/bilus/bennu/internal/generator2/info"
 func emitHandlerWitness(h info.Handler, method string) {
 	//`livegen.Method[func(~{h.Ctx().Type()})](~method)\
 }
+
+// emitStringCall writes the runtime's call of a value's String method,
+// with Stringer constraint.
+//
+//	livegen.String(s.At)
+func emitStringCall(value string) {
+	//`livegen.String(~value)\
+}
