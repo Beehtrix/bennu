@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"strings"
 
 	"github.com/bilus/bennu/internal/engine"
 	"github.com/bilus/bennu/internal/tree"
@@ -18,13 +19,15 @@ import (
 
 // App holds the shared configuration and view registry for live pages.
 type App struct {
-	engine   *engine.Engine // runs views and signs and verifies view tokens
-	devtools *view          // development view; nil outside development mode
+	engine     *engine.Engine // runs views and signs and verifies view tokens
+	devtools   *view          // development view; nil outside development mode
+	assetsPath string         // where Assets serves the client bundles, as the pages name it
+	socketPath string         // the socket's address, as the pages give it to the client
 }
 
 // NewApp creates an [App] and applies opts.
 func NewApp(opts ...AppOption) App {
-	var o appOptions
+	o := appOptions{assetsPath: "/assets", socketPath: "/live"}
 	for _, opt := range opts {
 		opt(&o)
 	}
@@ -35,8 +38,10 @@ func NewApp(opts ...AppOption) App {
 		_, _ = rand.Read(o.secret)
 	}
 	app := App{
-		engine:   engine.New(o.secret, sessionMaxAge),
-		devtools: o.devtools,
+		engine:     engine.New(o.secret, sessionMaxAge),
+		devtools:   o.devtools,
+		assetsPath: o.assetsPath,
+		socketPath: o.socketPath,
 	}
 	if app.devtools != nil {
 		app.engine.RegisterDevTools(app.devtools.name, app.devtools)
@@ -46,8 +51,10 @@ func NewApp(opts ...AppOption) App {
 
 // appOptions collects settings before NewApp constructs the application.
 type appOptions struct {
-	devtools *view
-	secret   []byte // nil without WithSessionSecret
+	devtools   *view
+	secret     []byte // nil without WithSessionSecret
+	assetsPath string
+	socketPath string
 }
 
 // minSecretLen is the output size of HMAC-SHA256, which signs the tokens.
@@ -78,16 +85,38 @@ func WithSessionSecret(secret []byte) AppOption {
 	return func(o *appOptions) { o.secret = secret }
 }
 
+// WithAssetsPath sets the path of the client bundles. It panics for a malformed path.
+func WithAssetsPath(path string) AppOption {
+	mustBeMountPath("assets", path)
+	return func(o *appOptions) { o.assetsPath = path }
+}
+
+// WithSocketPath sets the path of the pages' socket. It panics for a malformed path.
+func WithSocketPath(path string) AppOption {
+	mustBeMountPath("socket", path)
+	return func(o *appOptions) { o.socketPath = path }
+}
+
 // Assets serves the embedded client bundles and the pattern to mount
 // them under: mux.Handle(app.Assets()). A request for
-// /assets/phoenix.min.js returns the pinned phoenix build.
-func (App) Assets() (string, http.Handler) {
+// /assets/phoenix.min.js returns the pinned phoenix build, or for the
+// same file under the path of WithAssetsPath.
+func (app App) Assets() (string, http.Handler) {
 	sub, err := fs.Sub(assets, "assets")
 	if err != nil {
 		// the embedded tree always contains assets/
 		panic(err)
 	}
-	return "GET /assets/", http.StripPrefix("/assets/", http.FileServer(http.FS(sub)))
+	prefix := app.assetsPath + "/"
+	return "GET " + prefix, http.StripPrefix(prefix, http.FileServer(http.FS(sub)))
+}
+
+// mustBeMountPath panics unless the path starts with a slash and does not
+// end with one, so a pattern and an address can both be built from it.
+func mustBeMountPath(setting, path string) {
+	if !strings.HasPrefix(path, "/") || strings.HasSuffix(path, "/") {
+		panic(fmt.Sprintf("bennu: %s path %q must start with a slash and not end with one", setting, path))
+	}
 }
 
 // assets holds the two client bundles, compiled in from assets.

@@ -15,9 +15,11 @@ import (
 var upgrader websocket.Upgrader
 
 // Socket returns the live WebSocket route and its handler.
-// Register both with mux.Handle(app.Socket()).
+// Register both with mux.Handle(app.Socket()). The route stands under
+// "/live", or under the path of WithSocketPath.
 func (app App) Socket() (string, http.Handler) {
-	return "GET /live/websocket", http.HandlerFunc(app.serveSocket)
+	// The client adds the transport's name to the socket's address.
+	return "GET " + app.socketPath + "/websocket", http.HandlerFunc(app.serveSocket)
 }
 
 // serveSocket upgrades a request with the supported serializer version

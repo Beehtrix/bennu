@@ -31,14 +31,21 @@ func greetingServer(t *testing.T, secret []byte) *httptest.Server {
 // token, and returns the reply's status.
 func joinStatus(t *testing.T, srv *httptest.Server, id, session string) string {
 	t.Helper()
+	return joinStatusAt(t, srv, "/live", "/hello", id, session)
+}
+
+// joinStatusAt joins the page at pagePath over the socket at socketPath,
+// the path that the page gives its client, and returns the reply's status.
+func joinStatusAt(t *testing.T, srv *httptest.Server, socketPath, pagePath, id, session string) string {
+	t.Helper()
 	conn, _, err := websocket.DefaultDialer.Dial(
-		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+		"ws"+strings.TrimPrefix(srv.URL, "http")+socketPath+"/websocket?vsn=2.0.0", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
 	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
-		id, session, srv.URL+"/hello")
+		id, session, srv.URL+pagePath)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
 		t.Fatal(err)
 	}

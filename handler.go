@@ -45,7 +45,7 @@ func newViewHandler(
 			w.WriteHeader(http.StatusInternalServerError)
 		}
 		// write errors mean the client left
-		_, _ = io.WriteString(w, layout(body))
+		_, _ = io.WriteString(w, layout(body, app.assetsPath, app.socketPath))
 	})
 }
 
