@@ -12,6 +12,9 @@ type devProbe struct{ Left int }
 // Warn records a low-stock warning with the remaining item count.
 func (p *devProbe) Warn(lv bennu.Ctx) { lv.Warn("low stock", "left", p.Left) }
 
+// Take removes one item.
+func (p *devProbe) Take(lv bennu.Ctx) { p.Left-- }
+
 // Boom panics with the test value "boom".
 func (p *devProbe) Boom(lv bennu.Ctx) { panic("boom") }
 

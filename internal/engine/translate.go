@@ -84,9 +84,9 @@ func formValues(encoded string) (map[string][]string, error) {
 const liveviewVersion = "1.2.8"
 
 // framesOf turns a process's reply into the frames to write, in order.
-// With suppressJoinCrash, a failed join gets an empty page instead of an error.
-func framesOf(r message.Reply, suppressJoinCrash bool) ([]wire.Frame, error) {
-	t := newTranslator(wire.Frame{JoinRef: r.JoinRef, Ref: r.Ref, Topic: r.Topic}, suppressJoinCrash)
+// With suppressCrash, a crash gets an ok reply instead of an error.
+func framesOf(r message.Reply, suppressCrash bool) ([]wire.Frame, error) {
+	t := newTranslator(wire.Frame{JoinRef: r.JoinRef, Ref: r.Ref, Topic: r.Topic}, suppressCrash)
 	for _, e := range r.Effects {
 		e.Accept(t)
 	}
@@ -97,14 +97,15 @@ func framesOf(r message.Reply, suppressJoinCrash bool) ([]wire.Frame, error) {
 // first error.
 type translator struct {
 	request wire.Frame
-	// suppressJoinCrash answers a failed join with an empty page.
-	suppressJoinCrash bool
-	frames            []wire.Frame
-	err               error
+	// suppressCrash answers a crash with an ok reply, so the client neither
+	// reloads the page nor joins again.
+	suppressCrash bool
+	frames        []wire.Frame
+	err           error
 }
 
-func newTranslator(request wire.Frame, suppressJoinCrash bool) *translator {
-	return &translator{request: request, suppressJoinCrash: suppressJoinCrash}
+func newTranslator(request wire.Frame, suppressCrash bool) *translator {
+	return &translator{request: request, suppressCrash: suppressCrash}
 }
 
 // add appends a frame, unless an earlier output failed.
@@ -138,18 +139,23 @@ func (t *translator) VisitMorph(m effect.Morph) {
 }
 
 func (t *translator) VisitCrash(c effect.Crash) {
-	if c.Report.Phase == interpreter.PhaseJoin {
-		if t.suppressJoinCrash {
-			// An error reply would make the client reload the page and drop
-			// devtools, which shows this crash.
-			t.VisitRender(effect.NewRender(tree.New([]string{""})))
-			return
-		}
+	join := c.Report.Phase == interpreter.PhaseJoin
+	switch {
+	case t.suppressCrash && join:
+		// An error reply would make the client reload the page and drop
+		// devtools, which shows this crash.
+		t.VisitRender(effect.NewRender(tree.New([]string{""})))
+	case t.suppressCrash && t.request.Ref != "":
+		// The client keeps the page as it was, beside the crash in devtools.
+		t.add(wire.Reply(t.request, json.RawMessage(`{"diff":{}}`)))
+	case t.suppressCrash:
+		// Nothing awaits a reply, and any frame would change the page.
+	case join:
 		// A failed join receives an error reply with the reason.
 		t.add(wire.ErrorReply(t.request, "join crashed"))
-		return
+	default:
+		t.add(wire.Crashed(t.request.Topic, t.request.JoinRef))
 	}
-	t.add(wire.Crashed(t.request.Topic, t.request.JoinRef))
 }
 
 // VisitCast leaves frame delivery to the native engine's process routing.

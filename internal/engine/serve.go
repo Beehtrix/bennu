@@ -135,7 +135,7 @@ func (e *Engine) handleFrame(procs *native.Conn[[][]byte], out io.Writer, f wire
 }
 
 // crashTopic sends f's process a Failure with phase and err, so its normal
-// crash path replies phx_error and notifies its monitors. For a join or a
+// crash path replies and notifies its monitors. For a join or a
 // failed delivery, crashTopic closes the topic and writes the reply itself.
 // That direct reply produces no monitor report.
 func (e *Engine) crashTopic(procs *native.Conn[[][]byte], out io.Writer, f wire.Frame, phase string, err error) error {
@@ -147,7 +147,7 @@ func (e *Engine) crashTopic(procs *native.Conn[[][]byte], out io.Writer, f wire.
 		phase = interpreter.PhaseJoin
 	}
 	reply := message.NewReply(f.Topic, f.JoinRef, f.Ref, []effect.Effect{effect.NewCrashOf(phase, err)})
-	frames, err := framesOf(reply, e.suppressJoinCrash(f.Topic))
+	frames, err := framesOf(reply, e.suppressCrash(f.Topic))
 	if err != nil {
 		return err
 	}
@@ -172,7 +172,7 @@ func writeFrame(out io.Writer, f wire.Frame) error {
 // encodeReply translates and marshals each frame for one Write. The view's
 // worker calls it under recovery so an encoding panic crashes only that view.
 func (e *Engine) encodeReply(r message.Reply) ([][]byte, error) {
-	frames, err := framesOf(r, e.suppressJoinCrash(r.Topic))
+	frames, err := framesOf(r, e.suppressCrash(r.Topic))
 	if err != nil {
 		return nil, fmt.Errorf("reply on %s: %w", r.Topic, err)
 	}

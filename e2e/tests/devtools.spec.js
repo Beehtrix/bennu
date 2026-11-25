@@ -67,6 +67,23 @@ test('devtools: a panic opens the crash panel', async ({ page }) => {
   await expect(crash).toContainText('devprobe.go');
 });
 
+test('devtools: a panic leaves the page as it was until Refresh', async ({ page }) => {
+  await page.goto('/dev/probe');
+  await syncLV(page);
+  const left = page.locator('#probe-left');
+  await page.click('#probe-take');
+  await expect(left).toHaveText('1');
+  await page.click('#probe-boom');
+  const crash = page.locator('#bennu-devtools-crash');
+  await expect(crash).toBeVisible();
+  // A page that joined again is connected too, and shows 2.
+  await expect(page.locator('[data-phx-main]')).toHaveClass(/phx-connected/);
+  await expect(left).toHaveText('1');
+  await Promise.all([page.waitForEvent('load'), crash.locator('a', { hasText: 'Refresh' }).click()]);
+  await syncLV(page);
+  await expect(left).toHaveText('2');
+});
+
 test('devtools: Refresh reloads the page and clears the crash panel', async ({ page }) => {
   await page.goto('/dev/probe');
   await syncLV(page);

@@ -89,10 +89,9 @@ func (e *Engine) viewMonitors(name string) []string {
 	return []string{devToolsTopic}
 }
 
-// suppressJoinCrash reports whether a failed join on topic gets an empty
-// page instead of an error: in development mode, on every topic but
-// devtools' own.
-func (e *Engine) suppressJoinCrash(topic string) bool {
+// suppressCrash determines whether a crash on topic gets an ok reply instead of
+// an error, i.e. in development mode, on every topic but devtools' own.
+func (e *Engine) suppressCrash(topic string) bool {
 	devToolsTopic, devToolsEnabled := e.devtoolsTopic()
 	return devToolsEnabled && topic != devToolsTopic
 }

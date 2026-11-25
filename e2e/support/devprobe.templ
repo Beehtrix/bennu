@@ -6,5 +6,7 @@ import "github.com/bilus/bennu"
 
 templ devProbePage(lv bennu.Ctx, p *devProbe) {
 	<button id="probe-warn" phx-click={ p.Warn }>warn</button>
+	<span id="probe-left">{ p.Left }</span>
+	<button id="probe-take" phx-click={ p.Take }>take</button>
 	<button id="probe-boom" phx-click={ p.Boom }>boom</button>
 }

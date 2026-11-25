@@ -155,8 +155,8 @@ func TestNoDevtoolsWithoutDevelopmentMode(t *testing.T) {
 	}
 }
 
-// TestDevtoolsShowsACrash checks that a handler panic produces phx_error
-// for the page and a crash report diff for devtools.
+// TestDevtoolsShowsACrash checks that a handler panic produces an ok reply
+// for the page, so the client keeps it, and a crash report diff for devtools.
 func TestDevtoolsShowsACrash(t *testing.T) {
 	srv := devServer(t, false, devtool.Enable())
 	conn := dial(t, srv)
@@ -165,8 +165,8 @@ func TestDevtoolsShowsACrash(t *testing.T) {
 	topic := joinProbe(t, srv, conn)
 	next(t, conn, topic)
 	click(t, conn, topic, "Boom")
-	if f := next(t, conn, topic); f.Event != "phx_error" {
-		t.Fatalf("the crash answered %s, want phx_error", f.Event)
+	if f := next(t, conn, topic); f.Event != "phx_reply" || !strings.Contains(string(f.Payload), `"status":"ok"`) {
+		t.Fatalf("the crash answered %s %s, want an ok reply", f.Event, f.Payload)
 	}
 	f := next(t, conn, devTopic)
 	if p := string(f.Payload); f.Event != "diff" || !strings.Contains(p, "panic: boom") ||
@@ -245,8 +245,8 @@ func TestDevtoolsShowsAnInvalidEvent(t *testing.T) {
 	topic := joinProbe(t, srv, conn)
 	next(t, conn, topic)
 	send(t, conn, fmt.Sprintf(`["2","3",%q,"event",{"type":"form","event":"Warn","value":"%%zz"}]`, topic))
-	if f := next(t, conn, topic); f.Event != "phx_error" {
-		t.Fatalf("the invalid event answered %s, want phx_error", f.Event)
+	if f := next(t, conn, topic); f.Event != "phx_reply" || !strings.Contains(string(f.Payload), `"status":"ok"`) {
+		t.Fatalf("the invalid event answered %s %s, want an ok reply", f.Event, f.Payload)
 	}
 	f := next(t, conn, devTopic)
 	if p := string(f.Payload); f.Event != "diff" || !strings.Contains(p, "event form value") || !strings.Contains(p, "client event") {
