@@ -1,0 +1,161 @@
+# A dynamic value as an attribute's value.
+
+- name: one attribute
+  state: |
+    var title = "Home"
+  body: <p title={ title }>x</p>
+  steps:
+    - want: <p title="Home">x</p>
+
+- name: two attributes on one element
+  state: |
+    var title, lang = "Home", "en"
+  body: <p title={ title } lang={ lang }>x</p>
+  steps:
+    - want: <p title="Home" lang="en">x</p>
+
+- name: a value with characters that HTML reserves
+  state: |
+    var title = `a < b & "c"`
+  body: <p title={ title }>x</p>
+  steps:
+    - want: <p title="a &lt; b &amp; &#34;c&#34;">x</p>
+
+- name: a number
+  state: |
+    var width = 3
+  body: <td colspan={ width }>x</td>
+  steps:
+    - want: <td colspan="3">x</td>
+
+- name: a value that changes after a click
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Counter struct{ Count int }
+
+    func (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <div id="box"><p title={ c.Count }>x</p></div>
+      <button id="inc" phx-click={ c.Inc }>+</button>
+    }
+  new: "&Counter{}"
+  steps:
+    - want: <p title="0">x</p>
+      in: "#box"
+    - click: "#inc"
+    - want: <p title="1">x</p>
+      in: "#box"
+
+- name: an attribute beside a handler on one element
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Counter struct{ Count int }
+
+    func (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <button id="inc" title={ c.Count } phx-click={ c.Inc } lang={ "en" }>+</button>
+    }
+  new: "&Counter{}"
+  steps:
+    - click: "#inc"
+    - click: "#inc"
+    - want: <button id="inc" title="2" phx-click="Inc" lang="en">+</button>
+
+- name: a call with an error result that returns no error
+  state: |
+    func title() (string, error) { return "Home", nil }
+  body: <p title={ title() }>x</p>
+  steps:
+    - want: <p title="Home">x</p>
+
+- name: a call whose error fails the render
+  state: |
+    import "errors"
+
+    func title() (string, error) { return "", errors.New("no title") }
+  body: <p title={ title() }>x</p>
+  render_error: no title
+
+- name: an import that an attribute alone uses
+  state: |
+    type Counter struct{ Name string }
+  templ: |
+    import (
+    	"strings"
+
+    	"github.com/bilus/bennu"
+    )
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p id="name" title={ strings.ToUpper(c.Name) }>x</p>
+    }
+  new: '&Counter{Name: "clicks"}'
+  steps:
+    - want: <p id="name" title="CLICKS">x</p>
+
+- name: a struct
+  state: |
+    type Profile struct{ Name string }
+
+    type State struct{ Profile Profile }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, s *State) {
+      <p title={ s.Profile }>x</p>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() {}
+  build_error: "page.templ:6:14: Profile does not satisfy tree.Stringable"
+
+- name: a plain template with a list of classes
+  state: |
+    var on = true
+  templ: |
+    templ view() {
+      <p class={ "card", templ.KV("done", on) }>x</p>
+    }
+  plain: view()
+  steps:
+    - want: <p class="card done">x</p>
+
+- name: a plain template with a list of styles
+  state: |
+    var width = "width:1px"
+  templ: |
+    templ view() {
+      <p style={ "color:red", width }>x</p>
+    }
+  plain: view()
+  steps:
+    - want: <p style="color:red;width:1px;">x</p>
+
+- name: a plain template with a link
+  state: |
+    var link = "/about"
+  templ: |
+    templ view() {
+      <a href={ templ.URL(link) }>x</a>
+    }
+  plain: view()
+  steps:
+    - want: <a href="/about">x</a>
+
+- name: a mistake in an item of a list of classes
+  templ: |
+    templ view() {
+      <p class={ "card", missing }>x</p>
+    }
+  plain: view()
+  error: "page.templ:4:22: undefined: missing"

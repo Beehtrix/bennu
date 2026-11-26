@@ -9,7 +9,6 @@ import (
 	goparser "go/parser"
 	"slices"
 	"strconv"
-	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 
@@ -46,7 +45,7 @@ func Handlers(p *info.Package, f info.TemplFile) {
 		}
 	}
 	if rewritten {
-		addImport(tree, livegenPath)
+		addImport(f, livegenPath)
 	}
 }
 
@@ -81,7 +80,7 @@ func Values(p *info.Package, f info.TemplFile) {
 		}
 	}
 	if usesRuntime {
-		addImport(tree, livegenPath)
+		addImport(f, livegenPath)
 	}
 }
 
@@ -187,19 +186,18 @@ func expressionAttributes(nodes []parser.Node) []*parser.ExpressionAttribute {
 	return found
 }
 
-func addImport(tree *parser.TemplateFile, path string) {
-	if hasImport(tree, path) {
+// addImport adds the import of path to the templ file, unless the file
+// declares it already.
+func addImport(f info.TemplFile, path string) {
+	if hasImport(f, path) {
 		return
 	}
+	tree := f.Tree()
 	imp := &parser.TemplateFileGoExpression{Expression: parser.Expression{Value: "import " + strconv.Quote(path)}}
 	tree.Nodes = slices.Insert(tree.Nodes, 0, parser.TemplateFileNode(imp))
 }
 
-func hasImport(tree *parser.TemplateFile, path string) bool {
-	for _, n := range tree.Nodes {
-		if g, ok := n.(*parser.TemplateFileGoExpression); ok && strings.Contains(g.Expression.Value, strconv.Quote(path)) {
-			return true
-		}
-	}
-	return false
+// hasImport reports whether the templ file imports path, under any name.
+func hasImport(f info.TemplFile, path string) bool {
+	return slices.ContainsFunc(f.Imports(), func(i info.Import) bool { return i.Path() == path })
 }

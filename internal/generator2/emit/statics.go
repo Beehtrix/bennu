@@ -90,14 +90,44 @@ func attributeStatics(n *parser.Element, a parser.Attribute) ([]string, error) {
 		}
 		return []string{" " + a.Key.String() + "=" + quote + constantValue(a) + quote}, nil
 	case *parser.ExpressionAttribute:
-		// TODO(bilus): Add support for an expression as any attribute's value.
-		if !strings.HasPrefix(a.Key.String(), "phx-") {
+		// TODO(bilus): Add support for an expression in class, style, script
+		// and URL attributes.
+		if !strings.HasPrefix(a.Key.String(), "phx-") && !isValueAttribute(n, a) {
 			return nil, generr.NewSyntaxError(a.Expression.Range.From, "the attribute %s with an expression is not supported", a.Key.String())
 		}
 		return []string{" " + a.Key.String() + `="`, `"`}, nil
 	}
 	// TODO(bilus): Add support for boolean, conditional and spread attributes.
 	return nil, generr.NewSyntaxError(n.Range.From, "an attribute of the kind %T is not supported", a)
+}
+
+// isValueAttribute reports whether templ writes the attribute's expression as
+// escaped text between quotes.
+//
+//	<p title={ c.Title }>           true
+//	<button phx-click={ c.Inc }>    false, a handler
+//	<a href={ c.Link }>             false, templ sanitizes a URL
+//	<p class={ "a", "b" }>          false, a list of classes
+func isValueAttribute(el *parser.Element, a *parser.ExpressionAttribute) bool {
+	key := a.Key.String()
+	switch {
+	case strings.HasPrefix(key, "phx-"):
+		return false
+	case key == "class", key == "style":
+		return false
+	case strings.HasPrefix(key, "on"), strings.HasPrefix(key, "hx-on:"):
+		return false // templ's script attributes
+	}
+	// templ's URL attributes.
+	switch el.Name {
+	case "a", "link":
+		return key != "href"
+	case "form":
+		return key != "action"
+	case "object":
+		return key != "data"
+	}
+	return true
 }
 
 // joinStatics returns the static parts of one piece of markup followed by

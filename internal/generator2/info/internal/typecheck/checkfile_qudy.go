@@ -5,6 +5,7 @@ package typecheck
 import (
 	"fmt"
 	"go/ast"
+	"slices"
 
 	parser "github.com/a-h/templ/parser/v2"
 )
@@ -17,6 +18,8 @@ import (
 //
 //	package main
 //
+//	import "github.com/a-h/templ"
+//
 //	/*line page.templ:3:1*/import "github.com/bilus/bennu"
 //
 //	func /*line page.templ:5:7*/page(lv bennu.Ctx, c *Counter) {
@@ -24,12 +27,18 @@ import (
 //	}
 func emitCheckFile(s Source, definitions bool) {
 	//`~{s.Tree.Package.Expression.Value}
+	if !importsTempl(s) {
+		// templ always inserts the imports into the generated .go, so a templ file may
+		// use it without an implicit import.
+		//`
+		//`import "github.com/a-h/templ"
+	}
 	for _, n := range s.Tree.Nodes {
 		switch n := n.(type) {
 		case *parser.TemplateFileGoExpression:
 			at := locationOf(s.Path, n.Expression)
-			//`
-			//`~{at.lineDirective()}~{n.Expression.Value}
+		//`
+		//`~{at.lineDirective()}~{n.Expression.Value}
 		case *parser.HTMLTemplate:
 			at := locationOf(s.Path, n.Expression)
 			//`
@@ -39,9 +48,16 @@ func emitCheckFile(s Source, definitions bool) {
 					at := locationOf(s.Path, *e.expr)
 					switch {
 					case e.isStatement():
-						//`	~{at.lineDirective()}~{e.expr.Value}
-					case e.handler:
-						//`	_ = ~{at.lineDirective()}~{e.expr.Value}
+					//`	~{at.lineDirective()}~{e.expr.Value}
+					case e.kind == handlerExpression:
+					//`	_ = ~{at.lineDirective()}~{e.expr.Value}
+					case e.kind == classExpression:
+					// templ's own file holds the items in this form.
+					//`	_ = []any{~{at.lineDirective()}~{e.expr.Value}}
+					case e.kind == styleExpression:
+					// templ passes the values to a function with these
+					// parameters, SanitizeStyleAttributeValues.
+					//`	func(...any) {}(~{at.lineDirective()}~{e.expr.Value})
 					default:
 						// A call's arguments may be the results of one call, so
 						// this accepts a value alone and a value with an error.
@@ -57,16 +73,28 @@ func emitCheckFile(s Source, definitions bool) {
 	}
 }
 
+// importsTempl reports whether the templ file imports templ's package under
+// the name templ.
+func importsTempl(s Source) bool {
+	return slices.ContainsFunc(s.Imports(), func(i Import) bool {
+		return i.Path == "github.com/a-h/templ" && (i.Name == "" || i.Name == "templ")
+	})
+}
+
 // unwrapExpression returns the template's expression inside its statement
-// of the check file. emitCheckFile writes one of three forms:
+// of the check file. emitCheckFile writes one of five forms:
 //
 //	c.Inc(lv)                          a handler that is a call
 //	_ = c.Inc                          any other handler
 //	func(any, ...error) {}(c.Count)    a value
+//	_ = []any{"card", c.Class}         a list of classes
+//	func(...any) {}("color:red", m)    a list of styles
+//
+// For a list it returns the expression that holds the items.
 func unwrapExpression(stmt ast.Stmt, e bodyExpression) (ast.Expr, bool) {
 	switch stmt := stmt.(type) {
 	case *ast.ExprStmt:
-		if e.handler {
+		if e.kind == handlerExpression || e.kind == styleExpression {
 			return stmt.X, true
 		}
 		call, ok := stmt.X.(*ast.CallExpr)

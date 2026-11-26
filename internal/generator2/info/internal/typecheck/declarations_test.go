@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	parser "github.com/a-h/templ/parser/v2"
+
 	"github.com/bilus/bennu/internal/generator2/info/internal/typecheck"
 )
 
@@ -207,5 +209,41 @@ func TestParseDeclarations_NoSource(t *testing.T) {
 	}
 	if err := defs.Err(); err != nil {
 		t.Errorf("got the definitions' error %v, want none", err)
+	}
+}
+
+func TestSource_Imports(t *testing.T) {
+	const templ = `package page
+
+import "strings"
+
+import (
+	b "github.com/bilus/bennu"
+	. "fmt"
+	_ "embed"
+)
+
+var title = strings.ToUpper("hi")
+
+templ page(lv b.Ctx) {
+	<p>x</p>
+}
+`
+	tree, err := parser.ParseString(templ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := typecheck.Source{Path: "page.templ", Tree: tree}.Imports()
+	want := []typecheck.Import{
+		{Path: "strings"},
+		{Name: "b", Path: "github.com/bilus/bennu"},
+		{Name: ".", Path: "fmt"},
+		{Name: "_", Path: "embed"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got the imports %+v, want %+v", got, want)
+	}
+	if got := (typecheck.Source{}).Imports(); got != nil {
+		t.Errorf("a zero Source has the imports %+v, want none", got)
 	}
 }

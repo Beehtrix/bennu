@@ -4,6 +4,9 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
+
+	"github.com/bilus/bennu/internal/generator2/info/internal/typecheck"
+	xslices "github.com/bilus/bennu/pkg/slices"
 )
 
 // The suffixes of a templ file and of the two Go files generated for it.
@@ -39,4 +42,9 @@ func (f TemplFile) ComponentPath() string {
 // Tree returns templ's tree of the file.
 func (f TemplFile) Tree() *parser.TemplateFile {
 	return f.tree
+}
+
+// Imports returns the imports that the templ file declares, in its order.
+func (f TemplFile) Imports() []Import {
+	return xslices.Map(typecheck.Source{Path: f.path, Tree: f.tree}.Imports(), newImport)
 }

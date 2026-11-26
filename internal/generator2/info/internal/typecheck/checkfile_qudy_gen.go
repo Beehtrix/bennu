@@ -8,6 +8,7 @@ package typecheck
 import (
 	"fmt"
 	"go/ast"
+	"slices"
 
 	parser "github.com/a-h/templ/parser/v2"
 )
@@ -18,80 +19,116 @@ import (
 //
 //	package main
 //
+//	import "github.com/a-h/templ"
+//
 //	/*line page.templ:3:1*/import "github.com/bilus/bennu"
 //
 //	func /*line page.templ:5:7*/page(lv bennu.Ctx, c *Counter) {
 //		func(any, ...error) {}(/*line page.templ:6:8*/c.Count)
 //	}
 //
-//line checkfile_qudy.go:25
+//line checkfile_qudy.go:28
 func emitCheckFile(s Source, definitions bool) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { emitOutsideCapture(format, args...) })
-//line checkfile_qudy.go:25
+//line checkfile_qudy.go:28
 	qudyOut(`%v
 `, s.Tree.Package.Expression.Value)
-//line checkfile_qudy.go:27
+//line checkfile_qudy.go:30
+	if !importsTempl(s) {
+		// templ always inserts the imports into the generated .go, so a templ file may
+		// use it without an implicit import.
+//line checkfile_qudy.go:33
+		qudyOut(`
+import "github.com/a-h/templ"
+`)
+//line checkfile_qudy.go:35
+	}
 	for _, n := range s.Tree.Nodes {
 		switch n := n.(type) {
 		case *parser.TemplateFileGoExpression:
 			at := locationOf(s.Path, n.Expression)
-//line checkfile_qudy.go:31
+//line checkfile_qudy.go:40
 			qudyOut(`
 %v%v
-`, /*line checkfile_qudy.go:32*/ at.lineDirective(), n.Expression.Value)
-//line checkfile_qudy.go:33
+`, /*line checkfile_qudy.go:41*/ at.lineDirective(), n.Expression.Value)
+//line checkfile_qudy.go:42
 		case *parser.HTMLTemplate:
 			at := locationOf(s.Path, n.Expression)
-//line checkfile_qudy.go:35
+//line checkfile_qudy.go:44
 			qudyOut(`
 func %v%v {
-`, /*line checkfile_qudy.go:36*/ at.lineDirective(), n.Expression.Value)
-//line checkfile_qudy.go:37
+`, /*line checkfile_qudy.go:45*/ at.lineDirective(), n.Expression.Value)
+//line checkfile_qudy.go:46
 			if definitions {
 				for _, e := range collectExpressions(n) {
 					at := locationOf(s.Path, *e.expr)
 					switch {
 					case e.isStatement():
-//line checkfile_qudy.go:41
+//line checkfile_qudy.go:50
 						qudyOut(`	%v%v
 `, at.lineDirective(), e.expr.Value)
-//line checkfile_qudy.go:43
-					case e.handler:
-//line checkfile_qudy.go:43
+//line checkfile_qudy.go:52
+					case e.kind == handlerExpression:
+//line checkfile_qudy.go:52
 						qudyOut(`	_ = %v%v
 `, at.lineDirective(), e.expr.Value)
-//line checkfile_qudy.go:45
+//line checkfile_qudy.go:54
+					case e.kind == classExpression:
+						// templ's own file holds the items in this form.
+//line checkfile_qudy.go:55
+						qudyOut(`	_ = []any{%v%v}
+`, at.lineDirective(), e.expr.Value)
+//line checkfile_qudy.go:57
+					case e.kind == styleExpression:
+						// templ passes the values to a function with these
+						// parameters, SanitizeStyleAttributeValues.
+//line checkfile_qudy.go:59
+						qudyOut(`	func(...any) {}(%v%v)
+`, at.lineDirective(), e.expr.Value)
+//line checkfile_qudy.go:61
 					default:
 						// A call's arguments may be the results of one call, so
 						// this accepts a value alone and a value with an error.
 						// The parameters repeat those of the witness that the
 						// generated code passes the value to, such as
 						// templ.JoinStringErrs. The two must change together.
-//line checkfile_qudy.go:50
+//line checkfile_qudy.go:66
 						qudyOut(`	func(any, ...error) {}(%v%v)
 `, at.lineDirective(), e.expr.Value)
-//line checkfile_qudy.go:52
+//line checkfile_qudy.go:68
 					}
 				}
 			}
-//line checkfile_qudy.go:54
+//line checkfile_qudy.go:70
 			qudyOut(`}
 `)
-//line checkfile_qudy.go:56
+//line checkfile_qudy.go:72
 		}
 	}
 }
 
+// importsTempl reports whether the templ file imports templ's package under
+// the name templ.
+func importsTempl(s Source) bool {
+	return slices.ContainsFunc(s.Imports(), func(i Import) bool {
+		return i.Path == "github.com/a-h/templ" && (i.Name == "" || i.Name == "templ")
+	})
+}
+
 // unwrapExpression returns the template's expression inside its statement
-// of the check file. emitCheckFile writes one of three forms:
+// of the check file. emitCheckFile writes one of five forms:
 //
 //	c.Inc(lv)                          a handler that is a call
 //	_ = c.Inc                          any other handler
 //	func(any, ...error) {}(c.Count)    a value
+//	_ = []any{"card", c.Class}         a list of classes
+//	func(...any) {}("color:red", m)    a list of styles
+//
+// For a list it returns the expression that holds the items.
 func unwrapExpression(stmt ast.Stmt, e bodyExpression) (ast.Expr, bool) {
 	switch stmt := stmt.(type) {
 	case *ast.ExprStmt:
-		if e.handler {
+		if e.kind == handlerExpression || e.kind == styleExpression {
 			return stmt.X, true
 		}
 		call, ok := stmt.X.(*ast.CallExpr)

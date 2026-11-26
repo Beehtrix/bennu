@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	goparser "go/parser"
 	"go/printer"
 	"go/token"
 	"go/types"
@@ -12,6 +13,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
@@ -141,6 +143,37 @@ func ParseDeclarations(sources []Source) (*Declarations, error) {
 		}
 	}
 	return d, nil
+}
+
+// Imports returns the imports that the templ file declares, in its order.
+func (s Source) Imports() []Import {
+	if s.Tree == nil {
+		return nil
+	}
+	var imports []Import
+	for _, n := range s.Tree.Nodes {
+		block, ok := n.(*parser.TemplateFileGoExpression)
+		if !ok {
+			continue
+		}
+		// A block that fails to parse is the compiler's to report.
+		file, err := goparser.ParseFile(token.NewFileSet(), "", "package p\n"+block.Expression.Value, goparser.ImportsOnly)
+		if err != nil {
+			continue
+		}
+		for _, spec := range file.Imports {
+			path, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				continue
+			}
+			name := ""
+			if spec.Name != nil {
+				name = spec.Name.Name
+			}
+			imports = append(imports, Import{Name: name, Path: path})
+		}
+	}
+	return imports
 }
 
 // LookupFunctionDecl returns a template's checked declaration. It reports

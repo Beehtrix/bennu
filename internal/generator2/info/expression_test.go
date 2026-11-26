@@ -102,16 +102,66 @@ func TestPackage_LookupExpression(t *testing.T) {
 func TestPackage_LookupExpression_Unknown(t *testing.T) {
 	p := firstPackage(t, map[string]string{
 		"state.go":   "package page\n\ntype Counter struct{ Title string }\n",
-		"page.templ": "package page\n\nimport \"github.com/bilus/bennu\"\n\ntempl page(lv bennu.Ctx, c *Counter) {\n\t<p title={ c.Title }>Hi</p>\n}\n",
+		"page.templ": "package page\n\nimport \"github.com/bilus/bennu\"\n\ntempl page(lv bennu.Ctx, c *Counter) {\n\t<p>Hi</p>\n}\n",
 	})
-	attr := firstExpressionAttribute(firstTemplate(t, p).Children)
-	if attr == nil {
-		t.Fatal("the template has no attribute with an expression")
-	}
-	if _, ok := p.LookupExpression(&attr.Expression); ok {
-		t.Error("the package knows the expression of an attribute that is no handler, which the type check does not hold")
-	}
 	if _, ok := p.LookupExpression(&parser.Expression{Value: "c.Count"}); ok {
 		t.Error("the package knows an expression of no loaded file")
+	}
+}
+
+func TestPackage_LookupExpression_ListAttribute(t *testing.T) {
+	const state = "package page\n\ntype Counter struct{ Name string }\n"
+	cases := []struct {
+		name string
+		attr string
+	}{
+		{name: "a list of classes", attr: `class={ "card", strings.ToLower(c.Name) }`},
+		{name: "a list of styles", attr: `style={ "color:red", strings.ToLower(c.Name) }`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := firstPackage(t, map[string]string{
+				"state.go":   state,
+				"page.templ": "package page\n\nimport \"strings\"\n\ntempl view(c *Counter) {\n\t<p " + c.attr + ">x</p>\n}\n",
+			})
+			attr := firstExpressionAttribute(firstTemplate(t, p).Children)
+			got, ok := p.LookupExpression(&attr.Expression)
+			if !ok {
+				t.Fatal("the package does not know the attribute's expression")
+			}
+			if got.Type().String() != "" {
+				t.Errorf("got the type %q, want none for a list", got.Type())
+			}
+			var imports []string
+			for _, i := range got.Imports() {
+				imports = append(imports, i.Name()+" "+i.Path())
+			}
+			if want := []string{" strings"}; !slices.Equal(imports, want) {
+				t.Errorf("got the imports %q, want %q", imports, want)
+			}
+		})
+	}
+}
+
+func TestPackage_LookupExpression_AttributeValue(t *testing.T) {
+	const state = "package page\n\ntype Counter struct{ Name string }\n"
+	p := firstPackage(t, map[string]string{
+		"state.go":   state,
+		"page.templ": "package page\n\nimport (\n\t\"strings\"\n\n\t\"github.com/bilus/bennu\"\n)\n\ntempl page(lv bennu.Ctx, c *Counter) {\n\t<p title={ strings.ToUpper(c.Name) }>x</p>\n}\n",
+	})
+	attr := firstExpressionAttribute(firstTemplate(t, p).Children)
+	got, ok := p.LookupExpression(&attr.Expression)
+	if !ok {
+		t.Fatal("the package does not know the attribute's expression")
+	}
+	if got.Type().String() != "string" {
+		t.Errorf("got the type %q, want string", got.Type())
+	}
+	var imports []string
+	for _, i := range got.Imports() {
+		imports = append(imports, i.Name()+" "+i.Path())
+	}
+	if want := []string{" strings"}; !slices.Equal(imports, want) {
+		t.Errorf("got the imports %q, want %q", imports, want)
 	}
 }

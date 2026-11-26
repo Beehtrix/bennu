@@ -15,6 +15,7 @@ import (
 
 // Expression is an expression in a template's body.
 type Expression struct {
+	// Type is zero for a class or style attribute, which holds a list.
 	Type Type
 	// Imports are the imports that the expression uses, sorted by path, name.
 	Imports []Import
@@ -167,7 +168,7 @@ func collectExpressionsInNodes(nodes []parser.Node) ([]bodyExpression, bool) {
 		case *parser.StringExpression:
 			exprs = append(exprs, bodyExpression{expr: &n.Expression})
 		case *parser.Element:
-			exprs = append(exprs, handlerExpressions(n)...)
+			exprs = append(exprs, attributeExpressions(n)...)
 			below, flat := collectExpressionsInNodes(n.Children)
 			if !flat {
 				return nil, false
@@ -180,16 +181,27 @@ func collectExpressionsInNodes(nodes []parser.Node) ([]bodyExpression, bool) {
 	return exprs, true
 }
 
-// handlerExpressions returns the expressions of an element's phx-
-// attributes, in the order of the markup.
+// attributeExpressions returns the expressions of an element's attributes,
+// in the order of the markup.
 //
-//	<button phx-click={ c.Inc }>+</button>    c.Inc
-func handlerExpressions(el *parser.Element) []bodyExpression {
+//	<button title={ c.Label } phx-click={ c.Inc }>+</button>    c.Label, c.Inc
+func attributeExpressions(el *parser.Element) []bodyExpression {
 	var exprs []bodyExpression
 	for _, a := range el.Attributes {
-		if ea, ok := a.(*parser.ExpressionAttribute); ok && strings.HasPrefix(ea.Key.String(), "phx-") {
-			exprs = append(exprs, bodyExpression{expr: &ea.Expression, handler: true})
+		ea, ok := a.(*parser.ExpressionAttribute)
+		if !ok {
+			continue
 		}
+		kind := valueExpression
+		switch key := ea.Key.String(); {
+		case strings.HasPrefix(key, "phx-"):
+			kind = handlerExpression
+		case key == "class":
+			kind = classExpression
+		case key == "style":
+			kind = styleExpression
+		}
+		exprs = append(exprs, bodyExpression{expr: &ea.Expression, kind: kind})
 	}
 	return exprs
 }
@@ -197,8 +209,29 @@ func handlerExpressions(el *parser.Element) []bodyExpression {
 // bodyExpression is an expression that the type check file holds in a
 // template's body.
 type bodyExpression struct {
-	expr    *parser.Expression
-	handler bool // the expression of a phx- attribute
+	expr *parser.Expression
+	kind expressionKind
+}
+
+// expressionKind decides the statement that holds an expression in the
+// check file.
+type expressionKind int
+
+const (
+	// valueExpression is one value, alone or with an error.
+	valueExpression expressionKind = iota
+	// handlerExpression is the expression of a phx- attribute.
+	handlerExpression
+	// classExpression is a class attribute's list of items.
+	classExpression
+	// styleExpression is a style attribute's list of values.
+	styleExpression
+)
+
+// isList reports whether the expression is a list, which has no type of
+// its own.
+func (e bodyExpression) isList() bool {
+	return e.kind == classExpression || e.kind == styleExpression
 }
 
 // isStatement reports whether the body holds the expression as a statement
@@ -208,7 +241,7 @@ type bodyExpression struct {
 //	c.Inc(lv)      c.Inc(lv)
 //	c.Inc          _ = c.Inc
 func (e bodyExpression) isStatement() bool {
-	if !e.handler {
+	if e.kind != handlerExpression {
 		return false
 	}
 	parsed, err := goparser.ParseExpr(e.expr.Value)
@@ -226,19 +259,23 @@ func (d *Definitions) addExpressions(pkg *packages.Package, declared declaringPa
 		return
 	}
 	for i, stmt := range fn.Body.List {
-		written, ok := unwrapExpression(stmt, exprs[i])
+		expr, ok := unwrapExpression(stmt, exprs[i])
 		if !ok {
 			continue
 		}
-		checked, ok := pkg.TypesInfo.Types[written]
+		checked, ok := pkg.TypesInfo.Types[expr]
 		if !ok || checked.Type == nil {
 			continue
 		}
+		typ := typeOf(pkg, checked.Type)
+		if exprs[i].isList() {
+			typ = Type{}
+		}
 		e := exprs[i].expr
 		d.expressions[e] = Expression{
-			Type:    typeOf(pkg, checked.Type),
-			Imports: collectImportsInNodes(pkg, written),
-			Func:    declared.lookupNamed(pkg, written),
+			Type:    typ,
+			Imports: collectImportsInNodes(pkg, expr),
+			Func:    declared.lookupNamed(pkg, expr),
 		}
 	}
 }
