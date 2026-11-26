@@ -127,8 +127,8 @@ func validateTemplDecl(decl FunctionDecl[Templ]) error {
 		return nil
 	}
 	first := decl.params[0].Type()
-	if elem, ok := first.Elem(); ok && elem.IsRuntimeCtx() {
-		return fmt.Errorf("the first parameter of the template %s is a pointer to the Ctx (%s); use %s", decl.Name(), first, elem)
+	if ptr, ok := first.(Pointer); ok && ptr.Elem().IsRuntimeCtx() {
+		return fmt.Errorf("the first parameter of the template %s is a pointer to the Ctx (%s); use %s", decl.Name(), first, ptr.Elem())
 	}
 	if decl.IsGeneric() && first.IsRuntimeCtx() {
 		// TODO(bilus): Add support for generic state types.

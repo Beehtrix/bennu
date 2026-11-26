@@ -21,7 +21,7 @@ func newExpression(e typecheck.Expression) Expression {
 
 // Type returns the expression's inferred type.
 func (e Expression) Type() Type {
-	return e.typ
+	return typeOrZero(e.typ)
 }
 
 // Imports returns the imports that the expression uses, sorted by path.

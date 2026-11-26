@@ -109,15 +109,15 @@ func (p Param) Name() string {
 
 // Type returns the parameter's type, named as the templ file writes it.
 func (p Param) Type() Type {
-	return p.typ
+	return typeOrZero(p.typ)
 }
 
 // String returns the parameter as Go writes it, such as "c *Counter".
 func (p Param) String() string {
 	if p.name == "" {
-		return p.typ.String()
+		return p.Type().String()
 	}
-	return p.name + " " + p.typ.String()
+	return p.name + " " + p.Type().String()
 }
 
 // liftPtr lifts f to pointers. The result gives nil for nil, and

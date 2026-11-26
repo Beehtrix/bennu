@@ -1,10 +1,16 @@
 package info_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/bilus/bennu/internal/generator2/info"
 )
+
+// kindOf names the variant of the type, example: info.Pointer.
+func kindOf(t info.Type) string {
+	return fmt.Sprintf("%T", t)
+}
 
 func TestType(t *testing.T) {
 	const state = "package page\n\ntype Counter struct {\n\tCount int\n\tNext  *Counter\n}\n\ntype Ptr = *Counter\n"
@@ -13,18 +19,19 @@ func TestType(t *testing.T) {
 	}
 	const bennu = `"github.com/bilus/bennu"`
 	cases := []struct {
-		name    string
-		templ   string
-		param   int // the index of the parameter whose type the case reads
-		text    string
-		pointer bool
-		ctx     bool
+		name  string
+		templ string
+		param int // the index of the parameter whose type the case reads
+		text  string
+		kind  string
+		ctx   bool
 	}{
-		{name: "the runtime's Ctx", templ: page(bennu, "lv bennu.Ctx, c *Counter"), param: 0, text: "bennu.Ctx", ctx: true},
-		{name: "the runtime's Ctx under another import name", templ: page("b "+bennu, "lv b.Ctx, c *Counter"), param: 0, text: "b.Ctx", ctx: true},
-		{name: "a pointer to a type of the package", templ: page(bennu, "lv bennu.Ctx, c *Counter"), param: 1, text: "*Counter", pointer: true},
-		{name: "an alias of a pointer", templ: page(bennu, "lv bennu.Ctx, c Ptr"), param: 1, text: "Ptr", pointer: true},
-		{name: "a basic type", templ: page(bennu, "lv bennu.Ctx, c *Counter, n int"), param: 2, text: "int"},
+		{name: "the runtime's Ctx", templ: page(bennu, "lv bennu.Ctx, c *Counter"), param: 0, text: "bennu.Ctx", kind: "info.NonPointer", ctx: true},
+		{name: "the runtime's Ctx under another import name", templ: page("b "+bennu, "lv b.Ctx, c *Counter"), param: 0, text: "b.Ctx", kind: "info.NonPointer", ctx: true},
+		{name: "a pointer to a type of the package", templ: page(bennu, "lv bennu.Ctx, c *Counter"), param: 1, text: "*Counter", kind: "info.Pointer"},
+		{name: "an alias of a pointer", templ: page(bennu, "lv bennu.Ctx, c Ptr"), param: 1, text: "Ptr", kind: "info.Pointer"},
+		{name: "a basic type", templ: page(bennu, "lv bennu.Ctx, c *Counter, n int"), param: 2, text: "int", kind: "info.NonPointer"},
+		{name: "a slice", templ: page(bennu, "lv bennu.Ctx, c *Counter, n []int"), param: 2, text: "[]int", kind: "info.NonPointer"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -34,8 +41,8 @@ func TestType(t *testing.T) {
 				t.Fatal("the package does not know the template")
 			}
 			got := tmpl.Decl().Params()[c.param].Type()
-			if got.String() != c.text || got.IsPointer() != c.pointer || got.IsRuntimeCtx() != c.ctx {
-				t.Errorf("got %q, pointer %v, Ctx %v; want %q, pointer %v, Ctx %v", got.String(), got.IsPointer(), got.IsRuntimeCtx(), c.text, c.pointer, c.ctx)
+			if got.String() != c.text || kindOf(got) != c.kind || got.IsRuntimeCtx() != c.ctx {
+				t.Errorf("got %q, %s, Ctx %v; want %q, %s, Ctx %v", got.String(), kindOf(got), got.IsRuntimeCtx(), c.text, c.kind, c.ctx)
 			}
 		})
 	}
@@ -50,8 +57,37 @@ func TestType_OfAnExpression(t *testing.T) {
 	if !ok {
 		t.Fatal("the package does not know the expression")
 	}
-	if got := e.Type(); got.String() != "*Counter" || !got.IsPointer() || got.IsRuntimeCtx() {
-		t.Errorf("got %q, pointer %v, Ctx %v; want *Counter, a pointer, no Ctx", got.String(), got.IsPointer(), got.IsRuntimeCtx())
+	if got := e.Type(); got.String() != "*Counter" || kindOf(got) != "info.Pointer" || got.IsRuntimeCtx() {
+		t.Errorf("got %q, %s, Ctx %v; want *Counter, info.Pointer, no Ctx", got.String(), kindOf(got), got.IsRuntimeCtx())
+	}
+}
+
+func TestType_OfAHandler(t *testing.T) {
+	const state = "package page\n\nimport \"github.com/bilus/bennu\"\n\ntype Counter struct{ Count int }\n\nfunc (c *Counter) Inc(lv bennu.Ctx) {}\n"
+	cases := []struct {
+		name    string
+		handler string
+		text    string
+		kind    string
+	}{
+		{name: "a call without a value", handler: "c.Inc(lv)", text: "()", kind: "info.Void"},
+		{name: "a method", handler: "c.Inc", text: "func(lv github.com/bilus/bennu.Ctx)", kind: "info.NonPointer"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := firstPackage(t, map[string]string{
+				"state.go":   state,
+				"page.templ": "package page\n\nimport \"github.com/bilus/bennu\"\n\ntempl page(lv bennu.Ctx, c *Counter) {\n\t<button phx-click={ " + c.handler + " }>+</button>\n}\n",
+			})
+			attr := firstExpressionAttribute(firstTemplate(t, p).Children)
+			e, ok := p.LookupExpression(&attr.Expression)
+			if !ok {
+				t.Fatal("the package does not know the expression")
+			}
+			if got := e.Type(); got.String() != c.text || kindOf(got) != c.kind {
+				t.Errorf("got %q, %s; want %q, %s", got.String(), kindOf(got), c.text, c.kind)
+			}
+		})
 	}
 }
 
@@ -123,23 +159,42 @@ type State struct {
 }
 
 func TestType_Zero(t *testing.T) {
-	var zero info.Type
-	if zero.String() != "" || zero.IsPointer() || zero.IsRuntimeCtx() || zero.IsStringer() {
-		t.Errorf("the zero Type is %q, pointer %v, Ctx %v, Stringer %v", zero.String(), zero.IsPointer(), zero.IsRuntimeCtx(), zero.IsStringer())
+	cases := []struct {
+		name string
+		typ  info.Type
+		text string
+		kind string
+	}{
+		{name: "a zero Param's type", typ: info.Param{}.Type(), kind: "info.NonPointer"},
+		{name: "a zero Expression's type", typ: info.Expression{}.Type(), kind: "info.NonPointer"},
+		{name: "a zero NonPointer", typ: info.NonPointer{}, kind: "info.NonPointer"},
+		{name: "a zero Pointer", typ: info.Pointer{}, kind: "info.Pointer"},
+		{name: "a zero Pointer's element", typ: info.Pointer{}.Elem(), kind: "info.NonPointer"},
+		{name: "a Void", typ: info.Void{}, text: "()", kind: "info.Void"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.typ == nil {
+				t.Fatal("the type is nil")
+			}
+			if c.typ.String() != c.text || kindOf(c.typ) != c.kind || c.typ.IsRuntimeCtx() || c.typ.IsStringer() {
+				t.Errorf("got %q, %s, Ctx %v, Stringer %v; want %q, %s, neither", c.typ.String(), kindOf(c.typ), c.typ.IsRuntimeCtx(), c.typ.IsStringer(), c.text, c.kind)
+			}
+		})
 	}
 }
 
-func TestType_Elem(t *testing.T) {
+func TestPointer_Elem(t *testing.T) {
 	const state = "package page\n\ntype Counter struct{ Count int }\n\ntype Ptr = *Counter\n"
 	cases := []struct {
 		name   string
 		params string
-		elem   string // empty for a type that is no pointer
+		elem   string
+		kind   string // the variant of the element
 	}{
-		{name: "a pointer", params: "c *Counter", elem: "Counter"},
-		{name: "a pointer to a pointer", params: "c **Counter", elem: "*Counter"},
-		{name: "an alias of a pointer", params: "c Ptr", elem: "page.Counter"},
-		{name: "a type that is no pointer", params: "c Counter"},
+		{name: "a pointer", params: "c *Counter", elem: "Counter", kind: "info.NonPointer"},
+		{name: "a pointer to a pointer", params: "c **Counter", elem: "*Counter", kind: "info.Pointer"},
+		{name: "an alias of a pointer", params: "c Ptr", elem: "page.Counter", kind: "info.NonPointer"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -151,9 +206,12 @@ func TestType_Elem(t *testing.T) {
 			if !ok {
 				t.Fatal("the package does not know the template")
 			}
-			elem, ok := tmpl.Decl().Params()[0].Type().Elem()
-			if ok != (c.elem != "") || elem.String() != c.elem {
-				t.Errorf("got the element %q, %v; want %q", elem.String(), ok, c.elem)
+			ptr, ok := tmpl.Decl().Params()[0].Type().(info.Pointer)
+			if !ok {
+				t.Fatalf("the type %s is no Pointer", tmpl.Decl().Params()[0].Type())
+			}
+			if elem := ptr.Elem(); elem.String() != c.elem || kindOf(elem) != c.kind {
+				t.Errorf("got the element %q, %s; want %q, %s", elem.String(), kindOf(elem), c.elem, c.kind)
 			}
 		})
 	}

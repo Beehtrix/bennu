@@ -17,7 +17,7 @@ func (t Template) Decl() FunctionDecl[Templ] {
 // IsLive reports whether the template's first parameter is the runtime's
 // Ctx, under any name or alias.
 func (t Template) IsLive() bool {
-	return len(t.decl.params) > 0 && t.decl.params[0].typ.IsRuntimeCtx()
+	return len(t.decl.params) > 0 && t.decl.params[0].Type().IsRuntimeCtx()
 }
 
 // Ctx returns a live template's Ctx parameter. It reports false for a
@@ -37,7 +37,7 @@ func (t Template) State() (Param, bool) {
 		return Param{}, false
 	}
 	state := t.decl.params[1]
-	if !state.typ.IsPointer() || !isName(state.name) {
+	if _, pointer := state.Type().(Pointer); !pointer || !isName(state.name) {
 		return Param{}, false
 	}
 	return state, true
