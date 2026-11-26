@@ -27,6 +27,8 @@ type slot interface {
 type valueSlot struct {
 	expr *parser.Expression
 	info info.Expression
+	// url is true for the value of one of templ's URL attributes.
+	url bool
 }
 
 // handlerSlot is a handler attribute's value after the rewrite, example:
@@ -69,7 +71,9 @@ func collectSlots(p *info.Package, nodes []parser.Node) ([]slot, error) {
 					slots = append(slots, handlerSlot{expr: &ea.Expression})
 					continue
 				}
-				slots = append(slots, newValueSlot(p, &ea.Expression))
+				value := newValueSlot(p, &ea.Expression)
+				value.url = isURLAttribute(n, ea.Key.String())
+				slots = append(slots, value)
 			}
 			below, err := collectSlots(p, n.Children)
 			if err != nil {
@@ -119,6 +123,18 @@ func (s liveTemplateCallSlot) args() (parser.Expression, error) {
 	from := e.Range.From
 	from.Col += uint32(len(open))
 	return parser.Expression{Value: args, Range: parser.Range{From: from, To: e.Range.To}}, nil
+}
+
+// call returns a function that writes the call of fn on an argument. The
+// compiler reports a value that breaks fn's constraint at the call's
+// parenthesis, so the parenthesis has the expression's place in the templ
+// file.
+//
+//	call("livegen.Text", "page.templ", at)("c.Count")    livegen.Text/*line page.templ:6:8*/(/*line page_live.go:12:52*/c.Count)
+func call(fn, templPath string, at parser.Range) func(arg string) string {
+	return func(arg string) string {
+		return fn + marked("(", templPath, at) + arg + ")"
+	}
 }
 
 // marked returns a fragment of Go code between two markers, which become line

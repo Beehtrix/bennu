@@ -90,9 +90,10 @@ func attributeStatics(n *parser.Element, a parser.Attribute) ([]string, error) {
 		}
 		return []string{" " + a.Key.String() + "=" + quote + constantValue(a) + quote}, nil
 	case *parser.ExpressionAttribute:
-		// TODO(bilus): Add support for an expression in class, style, script
-		// and URL attributes.
-		if !strings.HasPrefix(a.Key.String(), "phx-") && !isValueAttribute(n, a) {
+		// TODO(bilus): Add support for an expression in class, style and
+		// script attributes.
+		key := a.Key.String()
+		if !strings.HasPrefix(key, "phx-") && !isValueAttribute(n, a) && !isURLAttribute(n, key) {
 			return nil, generr.NewSyntaxError(a.Expression.Range.From, "the attribute %s with an expression is not supported", a.Key.String())
 		}
 		return []string{" " + a.Key.String() + `="`, `"`}, nil
@@ -118,16 +119,24 @@ func isValueAttribute(el *parser.Element, a *parser.ExpressionAttribute) bool {
 	case strings.HasPrefix(key, "on"), strings.HasPrefix(key, "hx-on:"):
 		return false // templ's script attributes
 	}
-	// templ's URL attributes.
+	return !isURLAttribute(el, key)
+}
+
+// isURLAttribute reports whether templ passes the attribute's value through
+// its URL sanitizer. The list is templ's own.
+//
+//	<a href={ c.Link }>       true
+//	<img src={ c.Picture }>   false
+func isURLAttribute(el *parser.Element, key string) bool {
 	switch el.Name {
 	case "a", "link":
-		return key != "href"
+		return key == "href"
 	case "form":
-		return key != "action"
+		return key == "action"
 	case "object":
-		return key != "data"
+		return key == "data"
 	}
-	return true
+	return false
 }
 
 // joinStatics returns the static parts of one piece of markup followed by

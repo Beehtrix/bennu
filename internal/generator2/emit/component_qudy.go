@@ -5,7 +5,6 @@ package emit
 import (
 	"bytes"
 	"fmt"
-	"strconv"
 
 	"github.com/bilus/bennu/internal/generator2/info"
 )
@@ -82,10 +81,11 @@ func (w *codeEmitter) emitTreeFunc(t info.Template, statics []string, slots []sl
 	return nil
 }
 
-// emitSet writes the statement that sets the slot to the value's text.
+// emitSet writes the statements that set the slot to the value's text.
 // The rewrite has already given the value its place in the templ file.
 //
-//	tree_qd1.Set(0, livegen.Text(c.Count))
+//	value_qd2 := c.Count
+//	tree_qd1.Set(0, livegen.Text(value_qd2))
 //
 // A value with an error result returns the error with the value's place,
 // as templ's own file does.
@@ -95,28 +95,38 @@ func (w *codeEmitter) emitTreeFunc(t info.Template, statics []string, slots []sl
 //		return nil, templ.Error{Err: err_qd3, FileName: "page.templ", Line: 6, Col: 19}
 //	}
 //	tree_qd1.Set(0, livegen.Text(value_qd2))
+//
+// The value of a URL attribute passes templ's sanitizer first. The rewrite
+// cannot add this call, because templ's own file sanitizes the value too,
+// and would refuse a templ.SafeURL that came back as a string.
+//
+//	tree_qd1.Set(0, livegen.Text(livegen.URL(value_qd2)))
 func (s valueSlot) emitSet(w *codeEmitter, tree string, i int) error {
-	// The compiler reports a value that breaks the constraint of livegen.Text
-	// at the call's parenthesis, which stands before the value's own marker.
-	openParen := marked("(", w.templPath, s.expr.Range)
-	closeParen := ")"
 	w.useImport(s.info.Imports()...)
+	// qudy accepts no generated name inside a call, so the name comes
+	// from its runtime.
+	value := qudyGensym("value")
 	if _, results := s.info.Type().(info.Tuple); !results {
-		//`	~{tree}.Set(~i, livegen.Text~{openParen}~{s.expr.Value}~{closeParen})
-		return nil
+		//`	~value := ~{s.expr.Value}
+	} else {
+		w.useImport(templImport)
+		// templ's generator writes the end of the expression, with the line
+		// counted from 1 and the column from 0. A plain template's file holds
+		// those numbers, so this repeats them.
+		end := s.expr.Range.To
+		line, col := int(end.Line)+1, int(end.Col)
+		//`	~value, err# := ~{s.expr.Value}
+		//`	if err# != nil {
+		//`		return nil, templ.Error{Err: err#, FileName: ~"{w.templPath}, Line: ~line, Col: ~col}
+		//`	}
 	}
-	w.useImport(templImport)
-	// templ's generator writes the end of the expression, with the line
-	// counted from 1 and the column from 0. A plain template's file holds
-	// those numbers, so this repeats them.
-	end := s.expr.Range.To
-	line, col := int(end.Line)+1, int(end.Col)
-	file := strconv.Quote(w.templPath)
-	//`	value#, err# := ~{s.expr.Value}
-	//`	if err# != nil {
-	//`		return nil, templ.Error{Err: err#, FileName: ~file, Line: ~line, Col: ~col}
-	//`	}
-	//`	~{tree}.Set(~i, livegen.Text~{openParen}value#~{closeParen})
+	livegenText := call("livegen.Text", w.templPath, s.expr.Range)
+	if s.url {
+		livegenURL := call("livegen.URL", w.templPath, s.expr.Range)
+		//`	~{tree}.Set(~i, ~{livegenText(livegenURL(value))})
+	} else {
+		//`	~{tree}.Set(~i, ~{livegenText(value)})
+	}
 	return nil
 }
 

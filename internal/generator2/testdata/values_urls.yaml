@@ -1,0 +1,113 @@
+# A dynamic value as a URL attribute's value.
+
+- name: a link with a protocol that templ allows
+  state: |
+    var link = "https://example.com/a?b=1&c=2"
+  body: <a href={ link }>x</a>
+  steps:
+    - want: <a href="https://example.com/a?b=1&amp;c=2">x</a>
+
+- name: a link with a protocol that templ refuses
+  state: |
+    var link = "javascript:alert(1)"
+  body: <a href={ link }>x</a>
+  steps:
+    - want: <a href="about:invalid#TemplFailedSanitizationURL">x</a>
+
+- name: a link that the code marks as safe
+  state: |
+    import "github.com/a-h/templ"
+
+    var link = templ.SafeURL("javascript:safe()")
+  body: <a href={ link }>x</a>
+  steps:
+    - want: <a href="javascript:safe()">x</a>
+
+- name: a form's action
+  state: |
+    var target = "javascript:alert(1)"
+  body: <form action={ target }></form>
+  steps:
+    - want: <form action="about:invalid#TemplFailedSanitizationURL"></form>
+
+- name: a link element's href
+  state: |
+    var sheet = "javascript:alert(1)"
+  body: <link href={ sheet }/>
+  steps:
+    - want: <link href="about:invalid#TemplFailedSanitizationURL">
+
+- name: an object's data
+  state: |
+    var movie = "javascript:alert(1)"
+  body: <object data={ movie }></object>
+  steps:
+    - want: <object data="about:invalid#TemplFailedSanitizationURL"></object>
+
+- name: an image's source is no URL attribute of templ
+  state: |
+    var picture = "javascript:alert(1)"
+  body: <img src={ picture }/>
+  steps:
+    - want: <img src="javascript:alert(1)">
+
+- name: a link that changes after a click
+  state: |
+    import (
+    	"fmt"
+
+    	"github.com/bilus/bennu"
+    )
+
+    type Pager struct{ Page int }
+
+    func (p *Pager) Next(lv bennu.Ctx) { p.Page++ }
+
+    func (p *Pager) Link() string { return fmt.Sprintf("/page/%d", p.Page) }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, p *Pager) {
+      <div id="box"><a href={ p.Link() }>x</a></div>
+      <button id="next" phx-click={ p.Next }>+</button>
+    }
+  new: "&Pager{}"
+  steps:
+    - want: <a href="/page/0">x</a>
+      in: "#box"
+    - click: "#next"
+    - want: <a href="/page/1">x</a>
+      in: "#box"
+
+- name: a call with an error result that returns no error
+  state: |
+    func link() (string, error) { return "/about", nil }
+  body: <a href={ link() }>x</a>
+  steps:
+    - want: <a href="/about">x</a>
+
+- name: a call whose error fails the render
+  state: |
+    import "errors"
+
+    func link() (string, error) { return "", errors.New("no link") }
+  body: <a href={ link() }>x</a>
+  render_error: no link
+
+- name: a struct
+  state: |
+    type Profile struct{ Name string }
+
+    type State struct{ Profile Profile }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, s *State) {
+      <a href={ s.Profile }>x</a>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() {}
+  build_error: "page.templ:6:13: in call to livegen.URL, T (type Profile) does not satisfy ~string"
