@@ -6,9 +6,10 @@ import (
 	"strings"
 
 	"github.com/bilus/bennu/internal/generator2/info/internal/typecheck"
+	xslices "github.com/bilus/bennu/pkg/slices"
 )
 
-// Type describes a Go type.
+// Type represents a Go type.
 type Type interface {
 	// String returns the type as Go code names it.
 	String() string
@@ -21,15 +22,21 @@ type Type interface {
 	isType()
 }
 
-// Pointer is a pointer type, under any alias.
+// Pointer represents a pointer type, under any alias.
 type Pointer struct {
 	checkedType
 }
 
-// Void is the type of a call that returns no value.
+// Tuple represents a result of a call to multi-valued function.
+type Tuple struct {
+	values []Type
+	text   string
+}
+
+// Void represents a result of a call to a function that returns no value.
 type Void struct{}
 
-// NonPointer is a single value's type that is no pointer.
+// NonPointer represents a single value's type that is no pointer.
 type NonPointer struct {
 	checkedType
 }
@@ -48,6 +55,21 @@ func (p Pointer) Elem() Type {
 	return newType(typecheck.Type{Type: ptr.Elem(), Fragment: fragment})
 }
 
+// Len returns the number of the call's results.
+func (t Tuple) Len() int { return len(t.values) }
+
+// At returns the type of the result i. It panics outside 0 to Len()-1.
+func (t Tuple) At(i int) Type { return t.values[i] }
+
+// String returns the results' types as Go prints them, such as "(string, error)".
+func (t Tuple) String() string { return t.text }
+
+// IsRuntimeCtx reports false: a call's results are no single value.
+func (Tuple) IsRuntimeCtx() bool { return false }
+
+// IsStringer reports false: a call's results are no single value.
+func (Tuple) IsStringer() bool { return false }
+
 // String returns the text that Go prints for a call without a value.
 func (Void) String() string { return "()" }
 
@@ -58,6 +80,7 @@ func (Void) IsRuntimeCtx() bool { return false }
 func (Void) IsStringer() bool { return false }
 
 func (Pointer) isType()    {}
+func (Tuple) isType()      {}
 func (Void) isType()       {}
 func (NonPointer) isType() {}
 
@@ -86,6 +109,7 @@ func newType(checked typecheck.Type) Type {
 		if t.Len() == 0 {
 			return Void{}
 		}
+		return Tuple{values: xslices.Map(checked.Results, newType), text: checked.Fragment}
 	}
 	return NonPointer{checkedType{checked}}
 }

@@ -79,7 +79,20 @@
     templ page(lv bennu.Ctx, s *State) {
       <p>{ 1 << 100 }</p>
     }
-  error: "page.templ:6:8: cannot use 1 << 100 (untyped int constant 1267650600228229401496703205376) as int value in assignment to _ identifier (overflows)"
+  error: "page.templ:6:8: cannot use 1 << 100 (untyped int constant 1267650600228229401496703205376) as int value in argument to (func(any, ...error) literal) (overflows)"
   absent:
     - page_templ.go
     - page_live.go
+
+- name: a call whose second result is no error
+  state: |
+    type State struct{}
+
+    func title() (string, int) { return "Home", 0 }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, s *State) {
+      <p>{ title() }</p>
+    }
+  error: "page.templ:6:8: cannot use title() (value of type int) as error value in argument to (func(any, ...error) literal): int does not implement error (missing method Error)"

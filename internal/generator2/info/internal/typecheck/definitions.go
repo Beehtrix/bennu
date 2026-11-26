@@ -226,16 +226,8 @@ func (d *Definitions) addExpressions(pkg *packages.Package, declared declaringPa
 		return
 	}
 	for i, stmt := range fn.Body.List {
-		var written ast.Expr
-		switch stmt := stmt.(type) {
-		case *ast.AssignStmt:
-			if len(stmt.Rhs) != 1 {
-				continue
-			}
-			written = stmt.Rhs[0]
-		case *ast.ExprStmt:
-			written = stmt.X
-		default:
+		written, ok := unwrapExpression(stmt, exprs[i])
+		if !ok {
 			continue
 		}
 		checked, ok := pkg.TypesInfo.Types[written]
@@ -244,11 +236,23 @@ func (d *Definitions) addExpressions(pkg *packages.Package, declared declaringPa
 		}
 		e := exprs[i].expr
 		d.expressions[e] = Expression{
-			Type:    Type{Type: checked.Type, Fragment: types.TypeString(checked.Type, types.RelativeTo(pkg.Types))},
+			Type:    typeOf(pkg, checked.Type),
 			Imports: collectImportsInNodes(pkg, written),
 			Func:    declared.lookupNamed(pkg, written),
 		}
 	}
+}
+
+// typeOf returns the type with its text in the package's own code, and
+// with the parts of a call's results.
+func typeOf(pkg *packages.Package, t types.Type) Type {
+	typ := Type{Type: t, Fragment: types.TypeString(t, types.RelativeTo(pkg.Types))}
+	if results, ok := t.(*types.Tuple); ok {
+		for v := range results.Variables() {
+			typ.Results = append(typ.Results, typeOf(pkg, v.Type()))
+		}
+	}
+	return typ
 }
 
 // declaringPackages finds a function's declaration by the package that

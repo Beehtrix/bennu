@@ -67,6 +67,8 @@ type Type struct {
 	types.Type
 	// Fragment contains the original source code.
 	Fragment string
+	// Results are the parts of a call's results, for a types.Tuple alone.
+	Results []Type
 }
 
 // Import is an import declaration in a templ file. The type check file copies
@@ -357,6 +359,7 @@ func compileErrors(pkg *packages.Package, sources []Source) []error {
 		}
 		group := pkg.TypeErrors[i:end]
 		i = end
+		// TODO(bilus): This is a hack.
 		if isUnusedImport(group[0].Msg) {
 			continue
 		}

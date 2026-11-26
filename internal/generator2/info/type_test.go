@@ -2,6 +2,7 @@ package info_test
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/bilus/bennu/internal/generator2/info"
@@ -126,17 +127,17 @@ type State struct {
 }
 `
 	cases := []struct {
-		name string
-		expr string
-		want bool
+		name     string
+		expr     string
+		stringer bool
 	}{
-		{name: "a type of another package with String", expr: "s.At", want: true},
-		{name: "a pointer to it", expr: "s.AtPtr", want: true},
-		{name: "a struct with String", expr: "s.Value", want: true},
-		{name: "a pointer to a struct with String", expr: "s.ValuePtr", want: true},
+		{name: "a type of another package with String", expr: "s.At", stringer: true},
+		{name: "a pointer to it", expr: "s.AtPtr", stringer: true},
+		{name: "a struct with String", expr: "s.Value", stringer: true},
+		{name: "a pointer to a struct with String", expr: "s.ValuePtr", stringer: true},
 		{name: "a struct whose String has a pointer receiver", expr: "s.Ptr"},
-		{name: "a pointer whose String has a pointer receiver", expr: "s.PtrPtr", want: true},
-		{name: "a defined number with String", expr: "s.Color", want: true},
+		{name: "a pointer whose String has a pointer receiver", expr: "s.PtrPtr", stringer: true},
+		{name: "a defined number with String", expr: "s.Color", stringer: true},
 		{name: "a String method with another result", expr: "s.Other"},
 		{name: "a basic type", expr: "s.Count"},
 		{name: "a pointer to a basic type", expr: "s.CountPtr"},
@@ -151,8 +152,8 @@ type State struct {
 			if !ok {
 				t.Fatal("the package does not know the expression")
 			}
-			if got := e.Type().IsStringer(); got != c.want {
-				t.Errorf("IsStringer is %v for %s of the type %s, want %v", got, c.expr, e.Type(), c.want)
+			if got := e.Type().IsStringer(); got != c.stringer {
+				t.Errorf("IsStringer is %v for %s of the type %s, want %v", got, c.expr, e.Type(), c.stringer)
 			}
 		})
 	}
@@ -171,6 +172,7 @@ func TestType_Zero(t *testing.T) {
 		{name: "a zero Pointer", typ: info.Pointer{}, kind: "info.Pointer"},
 		{name: "a zero Pointer's element", typ: info.Pointer{}.Elem(), kind: "info.NonPointer"},
 		{name: "a Void", typ: info.Void{}, text: "()", kind: "info.Void"},
+		{name: "a zero Tuple", typ: info.Tuple{}, kind: "info.Tuple"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -215,4 +217,65 @@ func TestPointer_Elem(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTuple(t *testing.T) {
+	const state = `package page
+
+type Name struct{}
+
+func title() string { return "" }
+
+func titleOrError() (string, error) { return "", nil }
+
+func nameOrError() (*Name, error) { return nil, nil }
+
+func three() (int, error, error) { return 0, nil, nil }
+`
+	cases := []struct {
+		name  string
+		expr  string
+		text  string
+		kind  string
+		parts []string // each part's variant and text, empty for a type that is no Tuple
+	}{
+		{name: "a call with one result", expr: "title()", text: "string", kind: "info.NonPointer"},
+		{name: "a value and an error", expr: "titleOrError()", text: "(string, error)", kind: "info.Tuple", parts: []string{"info.NonPointer string", "info.NonPointer error"}},
+		{name: "a pointer and an error", expr: "nameOrError()", text: "(*Name, error)", kind: "info.Tuple", parts: []string{"info.Pointer *Name", "info.NonPointer error"}},
+		{name: "three results", expr: "three()", text: "(int, error, error)", kind: "info.Tuple", parts: []string{"info.NonPointer int", "info.NonPointer error", "info.NonPointer error"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := firstPackage(t, map[string]string{
+				"state.go":   state,
+				"page.templ": "package page\n\ntempl view() {\n\t<p>{ " + c.expr + " }</p>\n}\n",
+			})
+			e, ok := p.LookupExpression(firstTextExpression(firstTemplate(t, p).Children))
+			if !ok {
+				t.Fatal("the package does not know the expression")
+			}
+			got := e.Type()
+			if got.String() != c.text || kindOf(got) != c.kind || got.IsStringer() || got.IsRuntimeCtx() {
+				t.Fatalf("got %q, %s, Stringer %v, Ctx %v; want %q, %s, neither", got.String(), kindOf(got), got.IsStringer(), got.IsRuntimeCtx(), c.text, c.kind)
+			}
+			var parts []string
+			if tuple, ok := got.(info.Tuple); ok {
+				for i := range tuple.Len() {
+					parts = append(parts, kindOf(tuple.At(i))+" "+tuple.At(i).String())
+				}
+			}
+			if !slices.Equal(parts, c.parts) {
+				t.Errorf("got the parts %q, want %q", parts, c.parts)
+			}
+		})
+	}
+}
+
+func TestTuple_At_OutOfRange(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("At(0) of a zero Tuple did not panic")
+		}
+	}()
+	info.Tuple{}.At(0)
 }
