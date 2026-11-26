@@ -59,6 +59,9 @@ type Case struct {
 	// BuildError is a part of go build's output for a module that must not
 	// build. A case with it does not run any steps.
 	BuildError string `yaml:"build_error"`
+	// RenderError is a part of the error of the page's first render, which
+	// must fail. A case with it does not run any steps.
+	RenderError string `yaml:"render_error"`
 	// Steps run in order on the page.
 	Steps []Step `yaml:"steps"`
 	// Error is the generator's whole error message, with path relative to the
@@ -224,6 +227,9 @@ func run(t *testing.T, generate Generator, c Case) {
 		}
 		return
 	}
+	if c.RenderError != "" {
+		c.Steps = []Step{WantPage("")} // the first step reports the render's error
+	}
 	steps := make([]test.Step, len(c.Steps))
 	for i, s := range c.Steps {
 		steps[i] = s.step
@@ -236,6 +242,12 @@ func run(t *testing.T, generate Generator, c Case) {
 	var results []test.Result
 	if err := json.Unmarshal(out, &results); err != nil || len(results) != len(steps) {
 		t.Fatalf("the driver printed\n%s", out)
+	}
+	if c.RenderError != "" {
+		if got := results[0].Err; !strings.Contains(got, c.RenderError) {
+			t.Errorf("the render reports %q, want a failure with %q", got, c.RenderError)
+		}
+		return
 	}
 	for i, r := range results {
 		s := c.Steps[i]

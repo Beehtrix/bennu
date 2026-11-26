@@ -1,0 +1,32 @@
+# A dynamic value from a call that also returns an error.
+
+- name: a call with an error result that returns no error
+  state: |
+    func title() (string, error) { return "Home", nil }
+  body: <p>{ title() }</p>
+  steps:
+    - want: <p>Home</p>
+
+- name: a call whose error fails the render
+  state: |
+    import "errors"
+
+    func title() (string, error) { return "", errors.New("no title") }
+  body: <p>{ title() }</p>
+  render_error: no title
+
+- name: a method of the state with an error result
+  state: |
+    type Page struct{ Name string }
+
+    func (p *Page) Title() (string, error) { return "About " + p.Name, nil }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, p *Page) {
+      <h1 id="title">{ p.Title() }</h1>
+    }
+  new: '&Page{Name: "us"}'
+  steps:
+    - want: About us
+      in: "#title"

@@ -28,6 +28,9 @@ type Output struct {
 // livegenImport is the import of the runtime's package for generated code.
 var livegenImport = info.NewImport("", "github.com/bilus/bennu/livegen")
 
+// templImport is the import of templ's runtime for generated code.
+var templImport = info.NewImport("", "github.com/a-h/templ")
+
 // Emit returns the Go files generated based on a .templ file.
 func Emit(p *info.Package, f info.TemplFile) ([]Output, error) {
 	templGo, err := templCode(f)

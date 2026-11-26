@@ -5,6 +5,7 @@ package emit
 import (
 	"bytes"
 	"fmt"
+	"strconv"
 
 	"github.com/bilus/bennu/internal/generator2/info"
 )
@@ -85,13 +86,34 @@ func (w *codeEmitter) emitTreeFunc(t info.Template, statics []string, slots []sl
 // The rewrite has already given the value its place in the templ file.
 //
 //	tree_qd1.Set(0, livegen.Text(c.Count))
+//
+// A value with an error result returns the error with the value's place,
+// as templ's own file does.
+//
+//	value_qd2, err_qd3 := c.Title()
+//	if err_qd3 != nil {
+//		return nil, templ.Error{Err: err_qd3, FileName: "page.templ", Line: 6, Col: 19}
+//	}
+//	tree_qd1.Set(0, livegen.Text(value_qd2))
 func (s valueSlot) emitSet(w *codeEmitter, tree string, i int) error {
 	// The compiler reports a value that breaks the constraint of livegen.Text
 	// at the call's parenthesis, which stands before the value's own marker.
 	openParen := marked("(", w.templPath, s.expr.Range)
 	closeParen := ")"
 	w.useImport(s.info.Imports()...)
-	//`	~{tree}.Set(~i, livegen.Text~{openParen}~{s.expr.Value}~{closeParen})
+	if _, results := s.info.Type().(info.Tuple); !results {
+		//`	~{tree}.Set(~i, livegen.Text~{openParen}~{s.expr.Value}~{closeParen})
+		return nil
+	}
+	w.useImport(templImport)
+	end := s.expr.Range.To
+	line, col := int(end.Line)+1, int(end.Col)
+	file := strconv.Quote(w.templPath)
+	//`	value#, err# := ~{s.expr.Value}
+	//`	if err# != nil {
+	//`		return nil, templ.Error{Err: err#, FileName: ~file, Line: ~line, Col: ~col}
+	//`	}
+	//`	~{tree}.Set(~i, livegen.Text~{openParen}value#~{closeParen})
 	return nil
 }
 
