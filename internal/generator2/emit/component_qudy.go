@@ -106,6 +106,9 @@ func (s valueSlot) emitSet(w *codeEmitter, tree string, i int) error {
 		return nil
 	}
 	w.useImport(templImport)
+	// templ's generator writes the end of the expression, with the line
+	// counted from 1 and the column from 0. A plain template's file holds
+	// those numbers, so this repeats them.
 	end := s.expr.Range.To
 	line, col := int(end.Line)+1, int(end.Col)
 	file := strconv.Quote(w.templPath)

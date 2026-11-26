@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/a-h/templ"
+
 	"github.com/bilus/bennu/internal/effect"
 	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/interpreter"
@@ -57,6 +59,42 @@ func TestCrashReportDescribesAPanic(t *testing.T) {
 	}
 	if !app {
 		t.Fatalf("no app frame in this file: %+v", r.Frames)
+	}
+}
+
+// titlePage fails its render with the error of a template's value.
+type titlePage struct{}
+
+func (p *titlePage) Mount(livectx.Ctx) (any, error) { return p, nil }
+
+func (p *titlePage) Render(livectx.Ctx, any) (*tree.Tree, error) {
+	return nil, templ.Error{Err: errors.New("no title"), FileName: "page.templ", Line: 6, Col: 29}
+}
+
+func (p *titlePage) HandleClientEvent(_ livectx.Ctx, state any, _ event.ClientEvent) (any, error) {
+	return state, nil
+}
+
+func (p *titlePage) HandleServerEvent(_ livectx.Ctx, state any, _ event.ServerEvent) (any, error) {
+	return state, nil
+}
+
+// TestCrashReportNamesTheTemplateOfAValuesError checks that the place of a
+// templ.Error is the report's one frame, an application frame.
+func TestCrashReportNamesTheTemplateOfAValuesError(t *testing.T) {
+	s := interpreter.New(&titlePage{})
+	effects, _ := s.Handle(event.Join{URL: "/p", ClientURL: "/p"})
+	c, ok := effects[0].(effect.Crash)
+	if !ok {
+		t.Fatalf("the join replied %#v, want a crash", effects)
+	}
+	r := c.Report
+	if !strings.Contains(r.Message, "no title") {
+		t.Fatalf("the message is %q, want the value's error", r.Message)
+	}
+	want := effect.StackFrame{File: "page.templ", Line: 6, Column: 29}
+	if len(r.Frames) != 1 || r.Frames[0] != want {
+		t.Fatalf("the frames are %+v, want %+v alone", r.Frames, want)
 	}
 }
 

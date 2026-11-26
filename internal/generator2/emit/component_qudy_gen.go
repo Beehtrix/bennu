@@ -156,19 +156,22 @@ func (s valueSlot) emitSet(w *codeEmitter, tree string, i int) error {
 		return nil
 	}
 	w.useImport(templImport)
+	// templ's generator writes the end of the expression, with the line
+	// counted from 1 and the column from 0. A plain template's file holds
+	// those numbers, so this repeats them.
 	end := s.expr.Range.To
 	line, col := int(end.Line)+1, int(end.Col)
 	file := strconv.Quote(w.templPath)
 	value_qd := qudyGensym("value")
 	err_qd := qudyGensym("err")
-//line component_qudy.go:112
+//line component_qudy.go:115
 	qudyOut(`	%v, %v := %v
 	if %v != nil {
 		return nil, templ.Error{Err: %v, FileName: %v, Line: %v, Col: %v}
 	}
 	%v.Set(%v, livegen.Text%v%v%v)
-`, /*line component_qudy.go:112*/ value_qd, err_qd, s.expr.Value /*line component_qudy.go:113*/, err_qd /*line component_qudy.go:114*/, err_qd, file, line, col /*line component_qudy.go:116*/, tree, i, openParen, value_qd, closeParen)
-//line component_qudy.go:117
+`, /*line component_qudy.go:115*/ value_qd, err_qd, s.expr.Value /*line component_qudy.go:116*/, err_qd /*line component_qudy.go:117*/, err_qd, file, line, col /*line component_qudy.go:119*/, tree, i, openParen, value_qd, closeParen)
+//line component_qudy.go:120
 	return nil
 }
 
@@ -179,10 +182,10 @@ func (s valueSlot) emitSet(w *codeEmitter, tree string, i int) error {
 //	tree_qd1.Set(0, livegen.Text(livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](c.Inc))))
 func (s handlerSlot) emitSet(w *codeEmitter, tree string, i int) error {
 	qudyOut := qudyDispatch(func(format string, args ...any) { w.emit(format, args...) })
-//line component_qudy.go:125
+//line component_qudy.go:128
 	qudyOut(`	%v.Set(%v, livegen.Text(%v))
 `, tree, i, s.expr.Value)
-//line component_qudy.go:127
+//line component_qudy.go:130
 	return nil
 }
 
@@ -196,7 +199,7 @@ func (s handlerSlot) emitSet(w *codeEmitter, tree string, i int) error {
 //	tree_qd1.Set(0, child_qd2)
 func (s liveTemplateCallSlot) emitSet(w *codeEmitter, tree string, i int) error {
 	qudyOut := qudyDispatch(func(format string, args ...any) { w.emit(format, args...) })
-//line component_qudy.go:139
+//line component_qudy.go:142
 	args, err := s.args()
 	if err != nil {
 		return err
@@ -204,14 +207,14 @@ func (s liveTemplateCallSlot) emitSet(w *codeEmitter, tree string, i int) error 
 	code := marked(args.Value, w.templPath, args.Range)
 	child_qd := qudyGensym("child")
 	err_qd := qudyGensym("err")
-//line component_qudy.go:144
+//line component_qudy.go:147
 	qudyOut(`	%v, %v := %v(%v)
 	if %v != nil {
 		return nil, %v
 	}
 	%v.Set(%v, %v)
-`, /*line component_qudy.go:144*/ child_qd, err_qd, treeFuncName(s.call.Callee().Decl().Name()), code /*line component_qudy.go:145*/, err_qd /*line component_qudy.go:146*/, err_qd /*line component_qudy.go:148*/, tree, i, child_qd)
-//line component_qudy.go:149
+`, /*line component_qudy.go:147*/ child_qd, err_qd, treeFuncName(s.call.Callee().Decl().Name()), code /*line component_qudy.go:148*/, err_qd /*line component_qudy.go:149*/, err_qd /*line component_qudy.go:151*/, tree, i, child_qd)
+//line component_qudy.go:152
 	return nil
 }
 
@@ -228,28 +231,28 @@ func (s liveTemplateCallSlot) emitSet(w *codeEmitter, tree string, i int) error 
 //	}
 func (w *codeEmitter) emitDispatchTable(table dispatchTable) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { w.emit(format, args...) })
-//line component_qudy.go:164
+//line component_qudy.go:167
 	w.useImport(livegenImport)
 	ctx, state := table.ctx.Name(), table.receiver.Name()
-//line component_qudy.go:166
+//line component_qudy.go:169
 	qudyOut(`
 // DispatchTable maps the events of %v to the calls of its methods.
 func (%v) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-`, /*line component_qudy.go:167*/ table.receiver.Type() /*line component_qudy.go:168*/, table.receiver.String())
-//line component_qudy.go:170
+`, /*line component_qudy.go:170*/ table.receiver.Type() /*line component_qudy.go:171*/, table.receiver.String())
+//line component_qudy.go:173
 	for _, method := range table.methods {
-//line component_qudy.go:171
+//line component_qudy.go:174
 		qudyOut(`		%q: func(%v, _ livegen.Event) error {
 			%v.%v(%v)
 			return nil
 		},
-`, /*line component_qudy.go:171*/ fmt.Sprint(method), table.ctx.String() /*line component_qudy.go:172*/, state, method, ctx)
-//line component_qudy.go:175
+`, /*line component_qudy.go:174*/ fmt.Sprint(method), table.ctx.String() /*line component_qudy.go:175*/, state, method, ctx)
+//line component_qudy.go:178
 	}
-//line component_qudy.go:176
+//line component_qudy.go:179
 	qudyOut(`	}
 }
 `)
-//line component_qudy.go:178
+//line component_qudy.go:181
 }

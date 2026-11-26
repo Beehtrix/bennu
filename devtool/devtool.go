@@ -126,7 +126,18 @@ func framesWhere(r bennu.CrashReport, library bool) []bennu.StackFrame {
 	return frames
 }
 
-// frameText formats a stack frame as function file:line.
+// frameText formats a stack frame as function file:line:column, without the
+// parts that the frame lacks.
 func frameText(f bennu.StackFrame) string {
-	return fmt.Sprintf("%s %s:%d", f.Function, f.File, f.Line)
+	at := fmt.Sprintf("%s:%d", f.File, f.Line)
+	// Lines are 1-based but columns are 0-based (because templ counts them that
+	// way). A frame with a column of 0 is therefore ambiguous. We decide to
+	// treat it as a lack of column information, and omit it from the text.
+	if f.Column != 0 {
+		at = fmt.Sprintf("%s:%d", at, f.Column)
+	}
+	if f.Function == "" {
+		return at
+	}
+	return f.Function + " " + at
 }

@@ -9,6 +9,8 @@ import (
 	"runtime/debug"
 	"strings"
 
+	"github.com/a-h/templ"
+
 	"github.com/bilus/bennu/internal/safe"
 )
 
@@ -26,8 +28,11 @@ type CrashReport struct {
 type StackFrame struct {
 	Function string
 	File     string
-	Line     int
-	Library  bool // function outside the main module
+	// Line is 1-based.
+	Line int
+	// Column is 0-based because that's how templ reports it.
+	Column  int
+	Library bool // function outside the main module
 }
 
 // NewCrashReport records a failure in phase, with Describe's reading of err.
@@ -39,6 +44,7 @@ func NewCrashReport(phase, event string, values map[string]string, err error, st
 // Describe returns err's report message and recovered panic frames.
 // A Panicked error supplies its own frames. For safe.Run panics, it uses
 // the program counters and an internal error message without the log stack.
+// A templ.Error supplies one frame, the place of the template's expression.
 // Other errors supply their text and no frames.
 func Describe(err error) (string, []StackFrame) {
 	var p Panicked
@@ -48,6 +54,18 @@ func Describe(err error) (string, []StackFrame) {
 	var library *safe.PanicError
 	if errors.As(err, &library) {
 		return fmt.Sprintf("internal error: %v", library.Value), framesOf(library.PCs)
+	}
+	var value templ.Error
+	if errors.As(err, &value) {
+		// templ counts a line from 1 and a column from 0, and both name
+		// the end of the expression. Its generator writes them so:
+		//
+		//	line := int(expression.Range.To.Line + 1)
+		//	col := int(expression.Range.To.Col)
+		//
+		// The frame keeps both numbers as the error holds them, so it agrees
+		// with the error's own text.
+		return err.Error(), []StackFrame{{File: value.FileName, Line: value.Line, Column: value.Col}}
 	}
 	return err.Error(), nil
 }

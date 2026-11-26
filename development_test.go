@@ -9,15 +9,18 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/a-h/templ"
 	"github.com/gorilla/websocket"
 
 	"github.com/bilus/bennu"
 	"github.com/bilus/bennu/devtool"
 	"github.com/bilus/bennu/internal/fixtures"
+	"github.com/bilus/bennu/internal/tree"
 	"github.com/bilus/bennu/internal/wire"
 )
 
@@ -173,6 +176,10 @@ func TestDevtoolsShowsACrash(t *testing.T) {
 		!strings.Contains(p, "Boom") || !strings.Contains(p, "fixtures.go") {
 		t.Fatalf("devtools got %s %s, want a diff with the crash report", f.Event, f.Payload)
 	}
+	// A panic's frames have no column.
+	if at := regexp.MustCompile(`fixtures\.go:\d+:\d`).FindString(string(f.Payload)); at != "" {
+		t.Fatalf("devtools shows the frame %s, want a line without a column", at)
+	}
 }
 
 // TestDevtoolsJoinKeepsADeadRenderCrash requires the join reply to contain
@@ -232,6 +239,33 @@ func TestDevtoolsShowsAJoinCrash(t *testing.T) {
 	}
 	if f := next(t, conn, devTopic); f.Event != "diff" || !strings.Contains(string(f.Payload), "mount: no database") {
 		t.Fatalf("devtools got %s %s, want a diff with the join's crash", f.Event, f.Payload)
+	}
+}
+
+// TestDevtoolsShowsThePlaceOfAValuesError checks that devtools lists the
+// place of a templ.Error from a failed render, with its column.
+func TestDevtoolsShowsThePlaceOfAValuesError(t *testing.T) {
+	app := bennu.NewApp(devtool.Enable())
+	mux := http.NewServeMux()
+	page := func(lv bennu.Ctx, p *fixtures.DevProbe) (*tree.Tree, error) {
+		if lv.Connected() {
+			return nil, templ.Error{Err: errors.New("no title"), FileName: "page.templ", Line: 6, Col: 29}
+		}
+		return fixtures.DevProbePage(lv, p)
+	}
+	mux.Handle(app.Handler("/probe", page, func(lv bennu.Ctx) (*fixtures.DevProbe, error) {
+		return fixtures.NewDevProbe(), nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	conn := dial(t, srv)
+	devTopic := joinDevtools(t, srv, conn, fetch(t, srv.URL+"/probe"))
+	next(t, conn, devTopic)
+	joinProbe(t, srv, conn)
+	f := next(t, conn, devTopic)
+	if p := string(f.Payload); f.Event != "diff" || !strings.Contains(p, "no title") || !strings.Contains(p, "page.templ:6:29") {
+		t.Fatalf("devtools got %s %s, want a diff with the error and page.templ:6:29", f.Event, f.Payload)
 	}
 }
 
