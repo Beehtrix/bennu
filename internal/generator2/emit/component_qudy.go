@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"fmt"
 
+	parser "github.com/a-h/templ/parser/v2"
+
 	"github.com/bilus/bennu/internal/generator2/info"
 )
 
@@ -86,6 +88,32 @@ func (w *codeEmitter) emitTreeFunc(t info.Template, statics []string, slots []sl
 //
 //	value_qd2 := c.Count
 //	tree_qd1.Set(0, livegen.Text(value_qd2))
+func (s valueSlot) emitSet(w *codeEmitter, tree string, i int) error {
+	value := w.emitValue(s.expr, s.info)
+	livegenText := call("livegen.Text", w.templPath, s.expr.Range)
+	//`	~{tree}.Set(~i, ~{livegenText(value)})
+	return nil
+}
+
+// emitSet writes the statements that set the slot to the URL's text, after
+// templ's sanitizer. The rewrite cannot add this call, because templ's own
+// file sanitizes the value too, and would refuse a templ.SafeURL that came
+// back as a string.
+//
+//	value_qd2 := c.Link
+//	tree_qd1.Set(0, livegen.Text(livegen.URL(value_qd2)))
+func (s urlSlot) emitSet(w *codeEmitter, tree string, i int) error {
+	value := w.emitValue(s.expr, s.info)
+	livegenText := call("livegen.Text", w.templPath, s.expr.Range)
+	livegenURL := call("livegen.URL", w.templPath, s.expr.Range)
+	//`	~{tree}.Set(~i, ~{livegenText(livegenURL(value))})
+	return nil
+}
+
+// emitValue writes the statements that give the expression's value a name,
+// and returns the name.
+//
+//	value_qd2 := c.Count
 //
 // A value with an error result returns the error with the value's place,
 // as templ's own file does.
@@ -94,40 +122,26 @@ func (w *codeEmitter) emitTreeFunc(t info.Template, statics []string, slots []sl
 //	if err_qd3 != nil {
 //		return nil, templ.Error{Err: err_qd3, FileName: "page.templ", Line: 6, Col: 19}
 //	}
-//	tree_qd1.Set(0, livegen.Text(value_qd2))
-//
-// The value of a URL attribute passes templ's sanitizer first. The rewrite
-// cannot add this call, because templ's own file sanitizes the value too,
-// and would refuse a templ.SafeURL that came back as a string.
-//
-//	tree_qd1.Set(0, livegen.Text(livegen.URL(value_qd2)))
-func (s valueSlot) emitSet(w *codeEmitter, tree string, i int) error {
-	w.useImport(s.info.Imports()...)
+func (w *codeEmitter) emitValue(expr *parser.Expression, checked info.Expression) string {
+	w.useImport(checked.Imports()...)
 	// qudy accepts no generated name inside a call, so the name comes
 	// from its runtime.
 	value := qudyGensym("value")
-	if _, results := s.info.Type().(info.Tuple); !results {
-		//`	~value := ~{s.expr.Value}
+	if _, results := checked.Type().(info.Tuple); !results {
+		//`	~value := ~{expr.Value}
 	} else {
 		w.useImport(templImport)
 		// templ's generator writes the end of the expression, with the line
 		// counted from 1 and the column from 0. A plain template's file holds
 		// those numbers, so this repeats them.
-		end := s.expr.Range.To
+		end := expr.Range.To
 		line, col := int(end.Line)+1, int(end.Col)
-		//`	~value, err# := ~{s.expr.Value}
+		//`	~value, err# := ~{expr.Value}
 		//`	if err# != nil {
 		//`		return nil, templ.Error{Err: err#, FileName: ~"{w.templPath}, Line: ~line, Col: ~col}
 		//`	}
 	}
-	livegenText := call("livegen.Text", w.templPath, s.expr.Range)
-	if s.url {
-		livegenURL := call("livegen.URL", w.templPath, s.expr.Range)
-		//`	~{tree}.Set(~i, ~{livegenText(livegenURL(value))})
-	} else {
-		//`	~{tree}.Set(~i, ~{livegenText(value)})
-	}
-	return nil
+	return value
 }
 
 // emitSet writes the statement that sets the slot to the event's name.

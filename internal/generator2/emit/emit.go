@@ -86,7 +86,7 @@ func componentCode(p *info.Package, f info.TemplFile) ([]byte, error) {
 		if !ok || !t.IsLive() {
 			continue
 		}
-		statics, err := collectStatics(node.Children)
+		statics, err := collectStatics(p, node.Children)
 		if err != nil {
 			return nil, err
 		}

@@ -6,6 +6,7 @@ import (
 
 	parser "github.com/a-h/templ/parser/v2"
 
+	"github.com/bilus/bennu/internal/generator2/info"
 	"github.com/bilus/bennu/internal/generator2/internal/generr"
 )
 
@@ -14,11 +15,11 @@ import (
 // that the emitter does not support.
 //
 //	<p id="count">{ c.Count }</p>    "<p id=\"count\">", "</p>"
-func collectStatics(nodes []parser.Node) ([]string, error) {
+func collectStatics(p *info.Package, nodes []parser.Node) ([]string, error) {
 	nodes = withoutWhitespace(nodes)
 	statics := []string{""}
 	for i, n := range nodes {
-		parts, err := nodeStatics(n)
+		parts, err := nodeStatics(p, n)
 		if err != nil {
 			return nil, err
 		}
@@ -33,7 +34,7 @@ func collectStatics(nodes []parser.Node) ([]string, error) {
 // nodeStatics returns the static parts of one node: one part for static
 // markup, two empty parts for an expression or a call, which is a slot
 // alone.
-func nodeStatics(n parser.Node) ([]string, error) {
+func nodeStatics(p *info.Package, n parser.Node) ([]string, error) {
 	switch n := n.(type) {
 	case *parser.Text:
 		return []string{n.Value}, nil
@@ -44,7 +45,7 @@ func nodeStatics(n parser.Node) ([]string, error) {
 	case *parser.StringExpression, *parser.TemplElementExpression:
 		return []string{"", ""}, nil
 	case *parser.Element:
-		return elementStatics(n)
+		return elementStatics(p, n)
 	}
 	// TODO(bilus): Add support for branches, loops, Go code and raw elements.
 	return nil, fmt.Errorf("a node of the kind %T is not supported", n)
@@ -57,10 +58,10 @@ func nodeStatics(n parser.Node) ([]string, error) {
 //	<button id="inc" phx-click={ c.Inc }>+</button>
 //
 //	"<button id=\"inc\" phx-click=\"", "\">+</button>"
-func elementStatics(n *parser.Element) ([]string, error) {
+func elementStatics(p *info.Package, n *parser.Element) ([]string, error) {
 	statics := []string{"<" + n.Name}
 	for _, a := range n.Attributes {
-		parts, err := attributeStatics(n, a)
+		parts, err := attributeStatics(p, n, a)
 		if err != nil {
 			return nil, err
 		}
@@ -70,7 +71,7 @@ func elementStatics(n *parser.Element) ([]string, error) {
 	if n.IsVoidElement() && len(n.Children) == 0 {
 		return statics, nil
 	}
-	children, err := collectStatics(n.Children)
+	children, err := collectStatics(p, n.Children)
 	if err != nil {
 		return nil, err
 	}
@@ -78,8 +79,8 @@ func elementStatics(n *parser.Element) ([]string, error) {
 }
 
 // attributeStatics returns the static parts of one attribute of an
-// element.
-func attributeStatics(n *parser.Element, a parser.Attribute) ([]string, error) {
+// element. An expression's value is a slot.
+func attributeStatics(p *info.Package, n *parser.Element, a parser.Attribute) ([]string, error) {
 	switch a := a.(type) {
 	case *parser.BoolConstantAttribute:
 		return []string{" " + a.Key.String()}, nil
@@ -90,53 +91,13 @@ func attributeStatics(n *parser.Element, a parser.Attribute) ([]string, error) {
 		}
 		return []string{" " + a.Key.String() + "=" + quote + constantValue(a) + quote}, nil
 	case *parser.ExpressionAttribute:
-		// TODO(bilus): Add support for an expression in class, style and
-		// script attributes.
-		key := a.Key.String()
-		if !strings.HasPrefix(key, "phx-") && !isValueAttribute(n, a) && !isURLAttribute(n, key) {
-			return nil, generr.NewSyntaxError(a.Expression.Range.From, "the attribute %s with an expression is not supported", a.Key.String())
+		if _, err := newAttributeSlot(p, a); err != nil {
+			return nil, err
 		}
 		return []string{" " + a.Key.String() + `="`, `"`}, nil
 	}
 	// TODO(bilus): Add support for boolean, conditional and spread attributes.
 	return nil, generr.NewSyntaxError(n.Range.From, "an attribute of the kind %T is not supported", a)
-}
-
-// isValueAttribute reports whether templ writes the attribute's expression as
-// escaped text between quotes.
-//
-//	<p title={ c.Title }>           true
-//	<button phx-click={ c.Inc }>    false, a handler
-//	<a href={ c.Link }>             false, templ sanitizes a URL
-//	<p class={ "a", "b" }>          false, a list of classes
-func isValueAttribute(el *parser.Element, a *parser.ExpressionAttribute) bool {
-	key := a.Key.String()
-	switch {
-	case strings.HasPrefix(key, "phx-"):
-		return false
-	case key == "class", key == "style":
-		return false
-	case strings.HasPrefix(key, "on"), strings.HasPrefix(key, "hx-on:"):
-		return false // templ's script attributes
-	}
-	return !isURLAttribute(el, key)
-}
-
-// isURLAttribute reports whether templ passes the attribute's value through
-// its URL sanitizer. The list is templ's own.
-//
-//	<a href={ c.Link }>       true
-//	<img src={ c.Picture }>   false
-func isURLAttribute(el *parser.Element, key string) bool {
-	switch el.Name {
-	case "a", "link":
-		return key == "href"
-	case "form":
-		return key == "action"
-	case "object":
-		return key == "data"
-	}
-	return false
 }
 
 // joinStatics returns the static parts of one piece of markup followed by

@@ -27,8 +27,14 @@ type slot interface {
 type valueSlot struct {
 	expr *parser.Expression
 	info info.Expression
-	// url is true for the value of one of templ's URL attributes.
-	url bool
+}
+
+// urlSlot is the value of one of templ's URL attributes, example:
+//
+//	<a href={ c.Link }>
+type urlSlot struct {
+	expr *parser.Expression
+	info info.Expression
 }
 
 // handlerSlot is a handler attribute's value after the rewrite, example:
@@ -67,13 +73,11 @@ func collectSlots(p *info.Package, nodes []parser.Node) ([]slot, error) {
 				if !ok {
 					continue
 				}
-				if _, ok := p.LookupHandler(ea); ok {
-					slots = append(slots, handlerSlot{expr: &ea.Expression})
-					continue
+				s, err := newAttributeSlot(p, ea)
+				if err != nil {
+					return nil, err
 				}
-				value := newValueSlot(p, &ea.Expression)
-				value.url = isURLAttribute(n, ea.Key.String())
-				slots = append(slots, value)
+				slots = append(slots, s)
 			}
 			below, err := collectSlots(p, n.Children)
 			if err != nil {
@@ -89,6 +93,23 @@ func collectSlots(p *info.Package, nodes []parser.Node) ([]slot, error) {
 func newValueSlot(p *info.Package, e *parser.Expression) valueSlot {
 	checked, _ := p.LookupExpression(e)
 	return valueSlot{expr: e, info: checked}
+}
+
+// newAttributeSlot creates the slot for an attribute's expression. It
+// returns an error for an attribute that the emitter does not support.
+func newAttributeSlot(p *info.Package, a *parser.ExpressionAttribute) (slot, error) {
+	found, _ := p.LookupAttribute(a)
+	switch found := found.(type) {
+	case info.HandlerAttribute:
+		return handlerSlot{expr: &a.Expression}, nil
+	case info.ValueAttribute:
+		return valueSlot{expr: &a.Expression, info: found.Expression()}, nil
+	case info.URLAttribute:
+		return urlSlot{expr: &a.Expression, info: found.Expression()}, nil
+	}
+	// TODO(bilus): Add support for an expression in class, style and script
+	// attributes.
+	return nil, generr.NewSyntaxError(a.Expression.Range.From, "the attribute %s with an expression is not supported", a.Key.String())
 }
 
 // newLiveTemplateCallSlot creates the slot for a live template call. It returns
