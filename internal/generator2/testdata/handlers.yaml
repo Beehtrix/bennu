@@ -146,3 +146,39 @@
     - click: "#b"
     - want: "2"
       in: "#count"
+
+- name: a phx- attribute with a name that LiveView does not have
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Counter struct{ Count int }
+
+    func (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <button phx-clck={ c.Inc }>+</button>
+    }
+  error: "page.templ:6:11: the attribute phx-clck is not a LiveView binding"
+  absent:
+    - page_templ.go
+    - page_live.go
+
+- name: a phx-window- attribute with an event that LiveView does not bind to the window
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Counter struct{ Count int }
+
+    func (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <button phx-window-click={ c.Inc }>+</button>
+    }
+  error: "page.templ:6:11: the attribute phx-window-click is not a LiveView binding"
+  absent:
+    - page_templ.go
+    - page_live.go

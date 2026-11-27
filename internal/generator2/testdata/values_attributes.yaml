@@ -69,6 +69,35 @@
     - click: "#inc"
     - want: <button id="inc" title="2" phx-click="Inc" lang="en">+</button>
 
+- name: a phx-value attribute with a field of the state
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Counter struct{ Count int }
+
+    func (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <div id="box"><span phx-value-id={ c.Count }>x</span></div>
+      <button id="inc" phx-click={ c.Inc }>+</button>
+    }
+  new: "&Counter{}"
+  steps:
+    - want: <span phx-value-id="0">x</span>
+      in: "#box"
+    - click: "#inc"
+    - want: <span phx-value-id="1">x</span>
+      in: "#box"
+
+- name: a phx-value attribute with a constant
+  state: |
+    var _ = 0
+  body: <span phx-value-id={ "7" }>x</span>
+  steps:
+    - want: <span phx-value-id="7">x</span>
+
 - name: a call with an error result that returns no error
   state: |
     func title() (string, error) { return "Home", nil }

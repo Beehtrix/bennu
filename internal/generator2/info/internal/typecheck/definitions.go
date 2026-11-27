@@ -7,7 +7,6 @@ import (
 	goparser "go/parser"
 	"go/types"
 	"slices"
-	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"golang.org/x/tools/go/packages"
@@ -192,13 +191,16 @@ func attributeExpressions(el *parser.Element) []bodyExpression {
 		if !ok {
 			continue
 		}
+		// A URL and a script hold one value each, as any other value does.
 		kind := valueExpression
-		switch key := ea.Key.String(); {
-		case strings.HasPrefix(key, "phx-"):
+		// A name that bennu refuses holds a value here; the caller
+		// reports it.
+		switch written, _ := KindOfAttribute(el, ea); written {
+		case EventAttribute:
 			kind = handlerExpression
-		case key == "class":
+		case ClassAttribute:
 			kind = classExpression
-		case key == "style":
+		case StyleAttribute:
 			kind = styleExpression
 		}
 		exprs = append(exprs, bodyExpression{expr: &ea.Expression, kind: kind})

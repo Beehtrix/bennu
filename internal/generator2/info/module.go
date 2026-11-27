@@ -37,11 +37,14 @@ func Load(dir string) (*Module, error) {
 	if err := validateTemplDecls(files, decls); err != nil {
 		return nil, err
 	}
+	if err := validateAttributes(files); err != nil {
+		return nil, err
+	}
 	defs, err := parseDefinitions(decls)
 	if err != nil {
 		return nil, err
 	}
-	return &Module{pkgs: newPackages(files, decls, defs, collectHandlers(files, decls, defs), collectTemplateCalls(files, decls))}, nil
+	return &Module{pkgs: newPackages(files, decls, defs, collectAttributes(files, decls, defs), collectTemplateCalls(files, decls))}, nil
 }
 
 // Packages returns the module's packages.
@@ -137,7 +140,7 @@ func validateTemplDecl(decl FunctionDecl[Templ]) error {
 	return nil
 }
 
-func newPackages(files []TemplFile, decls *typecheck.Declarations, defs *typecheck.Definitions, handlers handlers, calls map[*parser.TemplElementExpression]TemplateCall) []*Package {
+func newPackages(files []TemplFile, decls *typecheck.Declarations, defs *typecheck.Definitions, attributes attributes, calls map[*parser.TemplElementExpression]TemplateCall) []*Package {
 	byDir := map[string][]TemplFile{}
 	for _, f := range files {
 		dir := filepath.Dir(f.path)
@@ -147,7 +150,7 @@ func newPackages(files []TemplFile, decls *typecheck.Declarations, defs *typeche
 	for _, dir := range slices.Sorted(maps.Keys(byDir)) {
 		inDir := byDir[dir]
 		slices.SortFunc(inDir, func(a, b TemplFile) int { return strings.Compare(a.path, b.path) })
-		pkgs = append(pkgs, &Package{dir: dir, files: inDir, decls: decls, defs: defs, handlers: handlers, calls: calls})
+		pkgs = append(pkgs, &Package{dir: dir, files: inDir, decls: decls, defs: defs, attributes: attributes, calls: calls})
 	}
 	return pkgs
 }

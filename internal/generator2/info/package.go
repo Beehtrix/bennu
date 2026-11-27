@@ -10,12 +10,12 @@ import (
 
 // Package contains the information about a single package containing .templ files.
 type Package struct {
-	dir      string
-	files    []TemplFile
-	decls    *typecheck.Declarations
-	defs     *typecheck.Definitions
-	handlers handlers
-	calls    map[*parser.TemplElementExpression]TemplateCall
+	dir        string
+	files      []TemplFile
+	decls      *typecheck.Declarations
+	defs       *typecheck.Definitions
+	attributes attributes
+	calls      map[*parser.TemplElementExpression]TemplateCall
 }
 
 // Dir returns the package's directory.
@@ -44,16 +44,22 @@ func (p *Package) LookupTemplate(n *parser.HTMLTemplate) (Template, bool) {
 	return newTemplate(templ), true
 }
 
+// LookupAttribute returns information about an attribute whose value is an expression.
+func (p *Package) LookupAttribute(a *parser.ExpressionAttribute) (Attribute, bool) {
+	found, ok := p.attributes.byAttribute[a]
+	return found, ok
+}
+
 // LookupHandler returns information about an event handler attribute, such as phx-click.
 func (p *Package) LookupHandler(a *parser.ExpressionAttribute) (Handler, bool) {
-	h, ok := p.handlers.byAttribute[a]
-	return h, ok
+	h, ok := p.attributes.byAttribute[a].(HandlerAttribute)
+	return h.handler, ok
 }
 
 // LookupHandlers returns all event handlers found in a template, in the same
 // order they appear in the template's source code.
 func (p *Package) LookupHandlers(t *parser.HTMLTemplate) []Handler {
-	return slices.Clone(p.handlers.byTemplate[t])
+	return slices.Clone(p.attributes.handlers[t])
 }
 
 // LookupExpression returns information about a type-checked expression.
