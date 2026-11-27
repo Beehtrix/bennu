@@ -5,7 +5,17 @@ import (
 	"testing"
 
 	parser "github.com/a-h/templ/parser/v2"
+
+	"github.com/bilus/bennu/internal/generator2/info"
 )
+
+// lookupHandler returns the handler of an attribute that binds an event to
+// a method, and false for every other attribute.
+func lookupHandler(p *info.Package, a *parser.ExpressionAttribute) (info.Handler, bool) {
+	found, _ := p.LookupAttribute(a)
+	handler, ok := found.(info.HandlerAttribute)
+	return handler.Handler(), ok
+}
 
 // firstExpressionAttribute returns the first attribute with an expression
 // among the nodes and the elements below them.
@@ -27,7 +37,7 @@ func firstExpressionAttribute(nodes []parser.Node) *parser.ExpressionAttribute {
 	return nil
 }
 
-func TestPackage_LookupHandler(t *testing.T) {
+func TestHandlerAttribute_Handler(t *testing.T) {
 	const (
 		head  = "package page\n\nimport \"github.com/bilus/bennu\"\n\n"
 		state = head + "type Counter struct{ Count int }\n\nfunc (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }\n\nfunc (c *Counter) Label() string { return \"inc\" }\n\nvar other = &Counter{}\n"
@@ -85,7 +95,7 @@ func TestPackage_LookupHandler(t *testing.T) {
 				t.Fatal("the template has no attribute with an expression")
 			}
 			written := attr.Expression.Value
-			h, ok := p.LookupHandler(attr)
+			h, ok := lookupHandler(p, attr)
 			if ok != c.ok {
 				t.Fatalf("got a handler: %v, want %v", ok, c.ok)
 			}
@@ -97,7 +107,7 @@ func TestPackage_LookupHandler(t *testing.T) {
 					h.Receiver(), h.Method(), h.Ctx(), c.receiver, c.method, c.ctx)
 			}
 			attr.Expression.Value = "changed"
-			if again, ok := p.LookupHandler(attr); !ok || again.Method() != c.method {
+			if again, ok := lookupHandler(p, attr); !ok || again.Method() != c.method {
 				t.Errorf("after a change of the attribute's text %q the handler is %v, %q; want the same handler", written, ok, again.Method())
 			}
 		})
@@ -188,7 +198,7 @@ func TestHandler_Decl(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			p := firstPackage(t, map[string]string{"state.go": head + c.state, "page.templ": templ})
-			h, ok := p.LookupHandler(firstExpressionAttribute(firstTemplate(t, p).Children))
+			h, ok := lookupHandler(p, firstExpressionAttribute(firstTemplate(t, p).Children))
 			if !ok {
 				t.Fatal("the package has no handler for the attribute")
 			}

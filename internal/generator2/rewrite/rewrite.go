@@ -35,10 +35,12 @@ func Handlers(p *info.Package, f info.TemplFile) {
 			continue
 		}
 		for _, a := range expressionAttributes(node.Children) {
-			h, ok := p.LookupHandler(a)
+			found, _ := p.LookupAttribute(a)
+			handler, ok := found.(info.HandlerAttribute)
 			if !ok {
 				continue
 			}
+			h := handler.Handler()
 			witnessed := witnessedHandler(h, a.Expression, f.Path())
 			a.Expression.Value = qudyCapture(func() { emitHandlerCall(h, witnessed) })
 			rewritten = true
@@ -73,7 +75,8 @@ func Values(p *info.Package, f info.TemplFile) {
 			}
 		}
 		for _, a := range expressionAttributes(node.Children) {
-			if _, ok := p.LookupHandler(a); ok {
+			found, _ := p.LookupAttribute(a)
+			if _, ok := found.(info.HandlerAttribute); ok {
 				continue // Handlers has marked the handler's method.
 			}
 			a.Expression.Value = marked(a.Expression, f.Path())

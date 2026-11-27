@@ -50,12 +50,6 @@ func (p *Package) LookupAttribute(a *parser.ExpressionAttribute) (Attribute, boo
 	return found, ok
 }
 
-// LookupHandler returns information about an event handler attribute, such as phx-click.
-func (p *Package) LookupHandler(a *parser.ExpressionAttribute) (Handler, bool) {
-	h, ok := p.attributes.byAttribute[a].(HandlerAttribute)
-	return h.handler, ok
-}
-
 // LookupHandlers returns all event handlers found in a template, in the same
 // order they appear in the template's source code.
 func (p *Package) LookupHandlers(t *parser.HTMLTemplate) []Handler {
