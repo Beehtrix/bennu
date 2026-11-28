@@ -10,6 +10,7 @@
     "mermaid-cli@latest",
     "nodejs@latest",
     "librsvg@latest",
-    "path:./flakes/qudy#qudy"
+    "path:./flakes/qudy#qudy",
+    "golangci-lint@latest"
   ]
 }

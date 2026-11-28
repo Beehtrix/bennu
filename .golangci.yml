@@ -1,0 +1,12 @@
+version: "2"
+linters:
+  enable:
+    - wrapcheck
+    - revive
+    - nilerr
+    - gosec
+    - gochecksumtype
+    - exhaustruct
+    - exhaustive
+run:
+  modules-download-mode: readonly

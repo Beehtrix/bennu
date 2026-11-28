@@ -28,17 +28,20 @@ generate:
 	GOFLAGS='$(GOFLAGS) -mod=mod' go run ./cmd/bennu .
 	GOFLAGS='$(GOFLAGS) -mod=mod' go run ./internal/generator2/cmd/generator2 $$(grep -v '^#' internal/generator2/files.txt)
 
-# test runs the examples' tests too: each example is a module of its own,
-# which go test ./... leaves out. A directory that starts with _ holds a
-# sketch outside the book, with no generated files in the tree.
-test: generate
+# test lints, runs tests, including the examples' tests, except those in
+# directories starting with _, and runs the end-to-end tests.
+test: lint
 	go test ./...
 	@for d in examples/[!_]*/; do echo "go test: $$d"; ( cd "$$d" && go test ./... ) || exit 1; done
 	cd e2e && npx playwright test
 
+# lint reads its linters from .golangci.yml. Note: it generates code.
+.PHONY: lint
+lint: generate
+	golangci-lint run ./...
+
 # bench compares the dashboard's benchmarks with the baseline in
-# examples/dashboard/testdata/bench.txt, which bench-baseline records. Run
-# both on one machine: a baseline from another machine compares nothing.
+# examples/dashboard/testdata/bench.txt, which bench-baseline records.
 BENCHSTAT = go run golang.org/x/perf/cmd/benchstat@v0.0.0-20260929162123-406019bb8b68
 BENCH = go test -run '^$$' -bench . -count 10
 
