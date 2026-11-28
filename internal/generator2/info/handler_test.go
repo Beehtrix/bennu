@@ -10,16 +10,32 @@ import (
 )
 
 // lookupHandler returns the handler of an attribute that binds an event to
-// a method, and false for every other attribute.
-func lookupHandler(p *info.Package, a *parser.ExpressionAttribute) (info.Handler, bool) {
+// a method. It fails the test for every other attribute.
+func lookupHandler(t *testing.T, p *info.Package, a *parser.ExpressionAttribute) info.Handler {
+	t.Helper()
 	found, _ := p.LookupAttribute(a)
 	handler, ok := found.(info.HandlerAttribute)
-	return handler.Handler(), ok
+	if !ok {
+		t.Fatalf("the attribute %s is %T, want a handler attribute", a.Key.String(), found)
+	}
+	return handler.Handler()
 }
 
 // firstExpressionAttribute returns the first attribute with an expression
-// among the nodes and the elements below them.
-func firstExpressionAttribute(nodes []parser.Node) *parser.ExpressionAttribute {
+// among the nodes and the elements below them. It fails the test when the
+// nodes hold none.
+func firstExpressionAttribute(t *testing.T, nodes []parser.Node) *parser.ExpressionAttribute {
+	t.Helper()
+	found := findExpressionAttribute(nodes)
+	if found == nil {
+		t.Fatal("the template has no attribute with an expression")
+	}
+	return found
+}
+
+// findExpressionAttribute returns the first attribute with an expression
+// among the nodes and the elements below them, and nil when they hold none.
+func findExpressionAttribute(nodes []parser.Node) *parser.ExpressionAttribute {
 	for _, n := range nodes {
 		el, ok := n.(*parser.Element)
 		if !ok {
@@ -30,7 +46,7 @@ func firstExpressionAttribute(nodes []parser.Node) *parser.ExpressionAttribute {
 				return ea
 			}
 		}
-		if ea := firstExpressionAttribute(el.Children); ea != nil {
+		if ea := findExpressionAttribute(el.Children); ea != nil {
 			return ea
 		}
 	}
@@ -90,25 +106,23 @@ func TestHandlerAttribute_Handler(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			p := firstPackage(t, map[string]string{"state.go": state, "page.templ": head + c.templ})
-			attr := firstExpressionAttribute(firstTemplate(t, p).Children)
-			if attr == nil {
-				t.Fatal("the template has no attribute with an expression")
-			}
+			attr := firstExpressionAttribute(t, firstTemplate(t, p).Children)
 			written := attr.Expression.Value
-			h, ok := lookupHandler(p, attr)
-			if ok != c.ok {
+			found, _ := p.LookupAttribute(attr)
+			if _, ok := found.(info.HandlerAttribute); ok != c.ok {
 				t.Fatalf("got a handler: %v, want %v", ok, c.ok)
 			}
-			if !ok {
+			if !c.ok {
 				return
 			}
+			h := lookupHandler(t, p, attr)
 			if h.Receiver().String() != c.receiver || h.Method() != c.method || h.Ctx().String() != c.ctx {
 				t.Errorf("got the receiver %q, the method %q and the Ctx %q; want %q, %q and %q",
 					h.Receiver(), h.Method(), h.Ctx(), c.receiver, c.method, c.ctx)
 			}
 			attr.Expression.Value = "changed"
-			if again, ok := lookupHandler(p, attr); !ok || again.Method() != c.method {
-				t.Errorf("after a change of the attribute's text %q the handler is %v, %q; want the same handler", written, ok, again.Method())
+			if again := lookupHandler(t, p, attr); again.Method() != c.method {
+				t.Errorf("after a change of the attribute's text %q the handler is %q; want the same handler", written, again.Method())
 			}
 		})
 	}
@@ -198,10 +212,7 @@ func TestHandler_Decl(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			p := firstPackage(t, map[string]string{"state.go": head + c.state, "page.templ": templ})
-			h, ok := lookupHandler(p, firstExpressionAttribute(firstTemplate(t, p).Children))
-			if !ok {
-				t.Fatal("the package has no handler for the attribute")
-			}
+			h := lookupHandler(t, p, firstExpressionAttribute(t, firstTemplate(t, p).Children))
 			decl, ok := h.Decl()
 			if ok != c.ok {
 				t.Fatalf("got a declaration: %v, want %v", ok, c.ok)

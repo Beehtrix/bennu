@@ -7,16 +7,28 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 )
 
-// firstTextExpression returns the first expression in the nodes, example:
+// firstTextExpression returns the first expression in the nodes. It fails
+// the test when the nodes hold none. Example:
 //
 //	<p>{ c.Count }</p>
-func firstTextExpression(nodes []parser.Node) *parser.Expression {
+func firstTextExpression(t *testing.T, nodes []parser.Node) *parser.Expression {
+	t.Helper()
+	found := findTextExpression(nodes)
+	if found == nil {
+		t.Fatal("the template has no text expression")
+	}
+	return found
+}
+
+// findTextExpression returns the first expression in the nodes, and nil
+// when they hold none.
+func findTextExpression(nodes []parser.Node) *parser.Expression {
 	for _, n := range nodes {
 		switch n := n.(type) {
 		case *parser.StringExpression:
 			return &n.Expression
 		case *parser.Element:
-			if e := firstTextExpression(n.Children); e != nil {
+			if e := findTextExpression(n.Children); e != nil {
 				return e
 			}
 		}
@@ -77,10 +89,7 @@ func TestPackage_LookupExpression(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			p := firstPackage(t, map[string]string{"state.go": state, "page.templ": c.templ})
-			e := firstTextExpression(firstTemplate(t, p).Children)
-			if e == nil {
-				t.Fatal("the template has no text expression")
-			}
+			e := firstTextExpression(t, firstTemplate(t, p).Children)
 			got, ok := p.LookupExpression(e)
 			if !ok {
 				t.Fatal("the package does not know the expression")
@@ -124,7 +133,7 @@ func TestPackage_LookupExpression_ListAttribute(t *testing.T) {
 				"state.go":   state,
 				"page.templ": "package page\n\nimport \"strings\"\n\ntempl view(c *Counter) {\n\t<p " + c.attr + ">x</p>\n}\n",
 			})
-			attr := firstExpressionAttribute(firstTemplate(t, p).Children)
+			attr := firstExpressionAttribute(t, firstTemplate(t, p).Children)
 			got, ok := p.LookupExpression(&attr.Expression)
 			if !ok {
 				t.Fatal("the package does not know the attribute's expression")
@@ -149,7 +158,7 @@ func TestPackage_LookupExpression_AttributeValue(t *testing.T) {
 		"state.go":   state,
 		"page.templ": "package page\n\nimport (\n\t\"strings\"\n\n\t\"github.com/bilus/bennu\"\n)\n\ntempl page(lv bennu.Ctx, c *Counter) {\n\t<p title={ strings.ToUpper(c.Name) }>x</p>\n}\n",
 	})
-	attr := firstExpressionAttribute(firstTemplate(t, p).Children)
+	attr := firstExpressionAttribute(t, firstTemplate(t, p).Children)
 	got, ok := p.LookupExpression(&attr.Expression)
 	if !ok {
 		t.Fatal("the package does not know the attribute's expression")

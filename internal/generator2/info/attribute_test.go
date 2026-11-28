@@ -86,10 +86,7 @@ func (c *Card) Open(lv bennu.Ctx) {}
 				"state.go":   state,
 				"page.templ": head + "templ page(" + c.params + ") {\n\t" + c.element + "\n}\n",
 			})
-			attr := firstExpressionAttribute(firstTemplate(t, p).Children)
-			if attr == nil {
-				t.Fatal("the template has no attribute with an expression")
-			}
+			attr := firstExpressionAttribute(t, firstTemplate(t, p).Children)
 			got, ok := p.LookupAttribute(attr)
 			if !ok {
 				t.Fatal("the package does not know the attribute")
