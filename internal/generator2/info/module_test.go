@@ -115,20 +115,8 @@ func TestLoad_PointerToCtx(t *testing.T) {
 }
 
 func TestLoad_RelativeDir(t *testing.T) {
-	dir := gentest.WriteModule(t, "info.test", map[string]string{
-		"ui/page.templ": "package ui\n\nimport \"github.com/bilus/bennu\"\n\ntempl page(lv bennu.Ctx) {\n\t<h1>Hi</h1>\n}\n",
-	})
-	t.Chdir(dir)
 	m, err := info.Load("ui")
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := m.Packages()[0]
-	tmpl, ok := p.LookupTemplate(firstTemplate(t, p))
-	if !ok || !tmpl.IsLive() {
-		t.Errorf("got a template %v, live %v; want a live one", ok, tmpl.IsLive())
-	}
-	if want := filepath.Join(dir, "ui", "page.templ"); p.Files()[0].Path() != want {
-		t.Errorf("got the path %s, want the absolute path %s", p.Files()[0].Path(), want)
+	if want := "internal error: the path ui is not absolute"; m != nil || err == nil || err.Error() != want {
+		t.Errorf("got the module %v and the error %v; want none and %s", m, err, want)
 	}
 }

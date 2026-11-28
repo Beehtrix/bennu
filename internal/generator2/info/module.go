@@ -20,11 +20,11 @@ type Module struct {
 	pkgs []*Package
 }
 
-// Load recursively parses and type checks .templ and .go files in a directory.
+// Load recursively parses and type checks .templ and .go files in an absolute directory.
 func Load(dir string) (*Module, error) {
-	dir, err := filepath.Abs(dir)
-	if err != nil {
-		return nil, fmt.Errorf("resolve %s: %w", dir, err)
+	// A relative path would depend on the working directory, which can change.
+	if !filepath.IsAbs(dir) {
+		return nil, fmt.Errorf("internal error: the path %s is not absolute", dir)
 	}
 	files, err := parseFiles(dir)
 	if err != nil {

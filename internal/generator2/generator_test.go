@@ -78,3 +78,14 @@ func TestGenerateFiles_RelativePaths(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestGenerate_RelativeDir(t *testing.T) {
+	dir := gentest.WriteModule(t, "generate.test", map[string]string{"hello.templ": selective["hello.templ"]})
+	t.Chdir(dir)
+	if err := generator2.Generate("."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "hello_live.go")); err != nil {
+		t.Error(err)
+	}
+}

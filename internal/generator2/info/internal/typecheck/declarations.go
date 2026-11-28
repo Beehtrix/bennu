@@ -82,8 +82,11 @@ type Import struct {
 	Path string
 }
 
-// ParseDeclarations type checks the declarations of the templ files.
+// ParseDeclarations type checks the declarations of templ files.
 func ParseDeclarations(sources []Source) (*Declarations, error) {
+	if err := checkAbsolute(sources); err != nil {
+		return nil, err
+	}
 	d := &Declarations{
 		sources:   sources,
 		templates: collectTemplates(sources),
@@ -97,21 +100,9 @@ func ParseDeclarations(sources []Source) (*Declarations, error) {
 	overlay := map[string][]byte{}
 	var dirs []string
 	for _, s := range sources {
-		absSourcePath, err := absolute(s.Path)
-		if err != nil {
-			return nil, err
-		}
-		absTemplGoPath, err := absolute(s.TemplGoPath)
-		if err != nil {
-			return nil, err
-		}
-		absComponentPath, err := absolute(s.ComponentPath)
-		if err != nil {
-			return nil, err
-		}
-		overlay[absTemplGoPath] = buildCheckFileSource(s, false /* declarations only */)
-		overlay[absComponentPath] = []byte(s.Tree.Package.Expression.Value + "\n")
-		if dir := filepath.Dir(absSourcePath); !slices.Contains(dirs, dir) {
+		overlay[s.TemplGoPath] = buildCheckFileSource(s, false /* declarations only */)
+		overlay[s.ComponentPath] = []byte(s.Tree.Package.Expression.Value + "\n")
+		if dir := filepath.Dir(s.Path); !slices.Contains(dirs, dir) {
 			dirs = append(dirs, dir)
 		}
 	}
@@ -202,9 +193,7 @@ func (d *Declarations) Err() error {
 func (d *Declarations) findSource(absPath string) (Source, bool) {
 	for _, s := range d.sources {
 		// The type check file stands at the path of templ's own Go file.
-		// absolute fails only for a relative path without a working
-		// directory, and that path matches no file.
-		if abs, err := absolute(s.TemplGoPath); err == nil && abs == absPath {
+		if s.TemplGoPath == absPath {
 			return s, true
 		}
 	}
@@ -212,13 +201,18 @@ func (d *Declarations) findSource(absPath string) (Source, bool) {
 	return zero, false
 }
 
-// absolute returns an absolute form of the path.
-func absolute(path string) (string, error) {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return "", fmt.Errorf("resolve %s: %w", path, err)
+// checkAbsolute returns an error for the first relative path of the
+// sources. A relative path would depend on the working directory, which
+// can change.
+func checkAbsolute(sources []Source) error {
+	for _, s := range sources {
+		for _, path := range []string{s.Path, s.TemplGoPath, s.ComponentPath} {
+			if !filepath.IsAbs(path) {
+				return fmt.Errorf("internal error: the path %s is not absolute", path)
+			}
+		}
 	}
-	return abs, nil
+	return nil
 }
 
 // location is a position in a templ file, with the line and the column

@@ -13,23 +13,26 @@ import (
 	"github.com/bilus/bennu/internal/generator2/rewrite"
 )
 
-// Generate generates the Go files of every templ file under dir. It
-// writes no file when it returns an error.
+// Generate generates the Go files of every templ file under dir. It writes no
+// file when it returns an error. The path is absolute or relative to the
+// working directory.
 func Generate(dir string) error {
-	m, err := info.Load(dir)
+	m, err := load(dir)
 	if err != nil {
 		return err
 	}
 	return write(allFiles(m))
 }
 
-// GenerateFiles generates the Go files of the named templ files alone. It
-// still reads and type checks every templ file under dir, and it writes no
-// file when it returns an error.
+// GenerateFiles generates the Go files of the named templ files alone. It still
+// reads and type checks every templ file under dir, and it writes no file when
+// it returns an error. All paths are absolute or relative to the working
+// directory.
 //
-// TODO(bilus): It exists to facilitate testing during development of the new generator.
+// TODO(bilus): It exists to facilitate testing during development of the new
+// generator.
 func GenerateFiles(dir string, paths ...string) error {
-	m, err := info.Load(dir)
+	m, err := load(dir)
 	if err != nil {
 		return err
 	}
@@ -38,6 +41,17 @@ func GenerateFiles(dir string, paths ...string) error {
 		return err
 	}
 	return write(chosen)
+}
+
+// load reads and type checks the module under dir. This package alone
+// resolves a relative path against the working directory; the packages
+// below it take absolute paths.
+func load(dir string) (*info.Module, error) {
+	root, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve %s: %w", dir, err)
+	}
+	return info.Load(root)
 }
 
 // source is a templ file with its package.
