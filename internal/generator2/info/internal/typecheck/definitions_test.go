@@ -1,13 +1,12 @@
 package typecheck_test
 
 import (
-	"path/filepath"
-	"strings"
 	"testing"
 
 	parser "github.com/a-h/templ/parser/v2"
 
 	"github.com/bilus/bennu/internal/generator2/info/internal/typecheck"
+	"github.com/bilus/bennu/internal/generator2/internal/generr"
 )
 
 func TestDefinitions_LookupExpression(t *testing.T) {
@@ -64,7 +63,7 @@ func TestDefinitions_Err(t *testing.T) {
 			}
 			got := ""
 			if err := defs.Err(); err != nil {
-				got = strings.ReplaceAll(err.Error(), dir+string(filepath.Separator), "")
+				got = generr.RelativePaths(dir, err).Error()
 			}
 			if got != c.want {
 				t.Errorf("got the error\n%s\nwant\n%s", got, c.want)

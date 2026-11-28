@@ -18,6 +18,8 @@ import (
 
 	parser "github.com/a-h/templ/parser/v2"
 	"golang.org/x/tools/go/packages"
+
+	"github.com/bilus/bennu/internal/generator2/internal/generr"
 )
 
 // Declarations holds type-checked declarations of .templ files.
@@ -402,7 +404,7 @@ func compileErrors(pkg *packages.Package, sources []Source) []error {
 	var errs []error
 	for _, e := range pkg.Errors {
 		if e.Kind == packages.ParseError && slices.ContainsFunc(sources, func(s Source) bool { return strings.HasPrefix(e.Pos, s.Path+":") }) {
-			errs = append(errs, fmt.Errorf("%s: %s", e.Pos, e.Msg))
+			errs = append(errs, packageError(e))
 		}
 	}
 	for i := 0; i < len(pkg.TypeErrors); {
@@ -420,10 +422,39 @@ func compileErrors(pkg *packages.Package, sources []Source) []error {
 			continue
 		}
 		for _, e := range group {
-			errs = append(errs, e)
+			errs = append(errs, generr.NewGoError(e.Fset.Position(e.Pos), "%s", e.Msg))
 		}
 	}
 	return errs
+}
+
+// packageError returns a parse error of go/packages, whose position is
+// text, as an error at its position.
+//
+//	/abs/page.templ:6:8
+func packageError(e packages.Error) error {
+	rest, col, ok := cutNumber(e.Pos)
+	if !ok {
+		return fmt.Errorf("%s: %s", e.Pos, e.Msg)
+	}
+	file, line, ok := cutNumber(rest)
+	if !ok {
+		return fmt.Errorf("%s: %s", e.Pos, e.Msg)
+	}
+	return generr.NewGoError(token.Position{Filename: file, Offset: 0, Line: line, Column: col}, "%s", e.Msg)
+}
+
+// cutNumber splits text:N into text and N.
+func cutNumber(s string) (string, int, bool) {
+	i := strings.LastIndex(s, ":")
+	if i < 0 {
+		return s, 0, false
+	}
+	n, err := strconv.Atoi(s[i+1:])
+	if err != nil {
+		return s, 0, false
+	}
+	return s[:i], n, true
 }
 
 // isUnusedImport reports whether a compile error's text is the one for an

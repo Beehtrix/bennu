@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/bilus/bennu/internal/generator2/info"
+	"github.com/bilus/bennu/internal/generator2/internal/generr"
 	"github.com/bilus/bennu/internal/gentest"
 )
 
@@ -67,10 +68,8 @@ func TestLoad_CompileError(t *testing.T) {
 	if m != nil {
 		t.Error("got a module beside the error")
 	}
-	for _, part := range []string{filepath.Join(dir, "page.templ") + ":5", "undefined: Missing"} {
-		if !strings.Contains(err.Error(), part) {
-			t.Errorf("the error %q lacks %q", err, part)
-		}
+	if got := generr.RelativePaths(dir, err).Error(); !strings.HasPrefix(got, "page.templ:5:") || !strings.Contains(got, "undefined: Missing") {
+		t.Errorf("got the error %q, want one at page.templ:5 for undefined: Missing", got)
 	}
 }
 
@@ -80,19 +79,19 @@ func TestLoad_PointerToCtx(t *testing.T) {
 		name  string
 		templ string // page.templ after its package clause
 		state string // state.go after its package clause, when not empty
-		want  string // the error after the templ file's path
+		want  string
 	}{
 		{
 			name:  "a pointer to the Ctx",
 			templ: bennu + "templ page(lv *bennu.Ctx) {\n\t<h1>Hi</h1>\n}\n",
-			want:  ":5:7: the first parameter of the template page is a pointer to the Ctx (*bennu.Ctx); use bennu.Ctx",
+			want:  "page.templ:5:7: the first parameter of the template page is a pointer to the Ctx (*bennu.Ctx); use bennu.Ctx",
 			state: "",
 		},
 		{
 			name:  "a pointer to an alias of the Ctx",
 			templ: "templ page(lv *Ctx) {\n\t<h1>Hi</h1>\n}\n",
 			state: bennu + "type Ctx = bennu.Ctx\n",
-			want:  ":3:7: the first parameter of the template page is a pointer to the Ctx (*Ctx); use Ctx",
+			want:  "page.templ:3:7: the first parameter of the template page is a pointer to the Ctx (*Ctx); use Ctx",
 		},
 	}
 	for _, c := range cases {
@@ -106,9 +105,11 @@ func TestLoad_PointerToCtx(t *testing.T) {
 			if m != nil {
 				t.Error("got a module beside the error")
 			}
-			want := filepath.Join(dir, "page.templ") + c.want
-			if err == nil || err.Error() != want {
-				t.Errorf("got the error %v, want %s", err, want)
+			if err == nil {
+				t.Fatalf("got no error, want %s", c.want)
+			}
+			if got := generr.RelativePaths(dir, err).Error(); got != c.want {
+				t.Errorf("got the error %s, want %s", got, c.want)
 			}
 		})
 	}

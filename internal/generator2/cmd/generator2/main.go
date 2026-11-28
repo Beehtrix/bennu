@@ -18,7 +18,7 @@ func main() {
 		byDir[dir] = append(byDir[dir], path)
 	}
 	for dir, paths := range byDir {
-		if err := generator2.GenerateFiles(dir, paths...); err != nil {
+		if err := generator2.GenerateFiles(dir, paths); err != nil {
 			log.Fatalf("generator2: %v", err)
 		}
 	}

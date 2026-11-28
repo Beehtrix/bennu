@@ -160,3 +160,35 @@
   absent:
     - page_templ.go
     - page_live.go
+
+- name: a compile error in a templ file below the root
+  templ: |
+    templ hello() {
+      <h1>Hi</h1>
+    }
+  files:
+    ui/state.go: |
+      package ui
+
+      type Card struct{ Title string }
+    ui/card.templ: |
+      package ui
+
+      templ card(c Card) {
+        <p>{ c.Missing }</p>
+      }
+  error: "ui/card.templ:4:10: c.Missing undefined (type Card has no field or method Missing)"
+
+- name: templ's syntax error in a templ file below the root
+  templ: |
+    templ hello() {
+      <h1>Hi</h1>
+    }
+  files:
+    ui/card.templ: |
+      package ui
+
+      templ card() {
+        <div>
+      }
+  error: "ui/card.templ:5:1: <div>: close tag not found"

@@ -19,7 +19,12 @@ type Counter struct{ Count int }
 func (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }
 
 func (c *Counter) Set(lv bennu.Ctx, count int) { c.Count = count }`
-	generate := func(path string) error { return generator.Generate(path, transform.Default()...) }
+	// The old generator names a file by the path it was given, so it runs
+	// from the module's directory to name page.templ alone.
+	generate := func(path string) error {
+		t.Chdir(path)
+		return generator.Generate(".", transform.Default()...)
+	}
 	gentest.Run(t, generate, []gentest.Case{
 		{
 			Name:  "a method value increments the count",

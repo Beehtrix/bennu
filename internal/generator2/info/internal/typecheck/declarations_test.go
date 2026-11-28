@@ -4,12 +4,12 @@ import (
 	"go/types"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	parser "github.com/a-h/templ/parser/v2"
 
 	"github.com/bilus/bennu/internal/generator2/info/internal/typecheck"
+	"github.com/bilus/bennu/internal/generator2/internal/generr"
 	"github.com/bilus/bennu/internal/gentest"
 )
 
@@ -191,7 +191,7 @@ func TestDeclarations_Err(t *testing.T) {
 			decls, dir, _ := runTypeCheck(t, c.files)
 			got := ""
 			if err := decls.Err(); err != nil {
-				got = strings.ReplaceAll(err.Error(), dir+string(filepath.Separator), "")
+				got = generr.RelativePaths(dir, err).Error()
 			}
 			if got != c.want {
 				t.Errorf("got the error\n%s\nwant\n%s", got, c.want)

@@ -10,48 +10,99 @@ import (
 
 	"github.com/bilus/bennu/internal/generator2/emit"
 	"github.com/bilus/bennu/internal/generator2/info"
+	"github.com/bilus/bennu/internal/generator2/internal/generr"
 	"github.com/bilus/bennu/internal/generator2/rewrite"
 )
 
+// Option changes how Generate and GenerateFiles run.
+type Option func(*options)
+
+// WithCWD makes dir, an absolute path, the working directory of a call.
+func WithCWD(dir string) Option {
+	return func(o *options) { o.cwd = dir }
+}
+
 // Generate generates the Go files of every templ file under dir. It writes no
 // file when it returns an error. The path is absolute or relative to the
-// working directory.
-func Generate(dir string) error {
-	m, err := load(dir)
+// working directory, and an error names a templ file relative to it.
+func Generate(dir string, opts ...Option) error {
+	cwd, err := workingDir(opts)
+	if err != nil {
+		return err
+	}
+	return generr.RelativePaths(cwd, generateAll(absolute(cwd, dir)))
+}
+
+// GenerateFiles generates the Go files of the named templ files alone. It still
+// reads and type checks every templ file under dir, and it writes no file when
+// it returns an error. All paths are absolute or relative to the working
+// directory, and an error names a templ file relative to it.
+//
+// TODO(bilus): It exists to facilitate testing during development of the new
+// generator.
+func GenerateFiles(dir string, paths []string, opts ...Option) error {
+	cwd, err := workingDir(opts)
+	if err != nil {
+		return err
+	}
+	return generr.RelativePaths(cwd, generateChosen(cwd, absolute(cwd, dir), dir, paths))
+}
+
+// options holds what the options of a call set.
+type options struct {
+	cwd string // empty for the process's working directory
+}
+
+// workingDir returns the directory of a call's relative paths: the one of
+// WithCWD, or the process's working directory at the call. The process's
+// is read here alone, at the boundary of the library.
+func workingDir(opts []Option) (string, error) {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
+	if o.cwd == "" {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", fmt.Errorf("read the working directory: %w", err)
+		}
+		return cwd, nil
+	}
+	if !filepath.IsAbs(o.cwd) {
+		return "", fmt.Errorf("the working directory %s is not absolute", o.cwd)
+	}
+	return o.cwd, nil
+}
+
+// absolute returns path, joined to cwd when it is relative.
+func absolute(cwd, path string) string {
+	if filepath.IsAbs(path) {
+		return filepath.Clean(path)
+	}
+	return filepath.Join(cwd, path)
+}
+
+// generateAll writes the Go files of every templ file under root.
+func generateAll(root string) error {
+	m, err := info.Load(root)
 	if err != nil {
 		return err
 	}
 	return write(allFiles(m))
 }
 
-// GenerateFiles generates the Go files of the named templ files alone. It still
-// reads and type checks every templ file under dir, and it writes no file when
-// it returns an error. All paths are absolute or relative to the working
-// directory.
-//
-// TODO(bilus): It exists to facilitate testing during development of the new
-// generator.
-func GenerateFiles(dir string, paths ...string) error {
-	m, err := load(dir)
+// generateChosen writes the Go files of the templ files at the paths, which
+// stand under root. A relative path is relative to cwd.
+func generateChosen(cwd, root, dir string, paths []string) error {
+	m, err := info.Load(root)
 	if err != nil {
 		return err
 	}
-	chosen, err := chooseFiles(dir, allFiles(m), paths)
+	chosen, err := chooseFiles(cwd, dir, allFiles(m), paths)
 	if err != nil {
 		return err
 	}
 	return write(chosen)
-}
-
-// load reads and type checks the module under dir. This package alone
-// resolves a relative path against the working directory; the packages
-// below it take absolute paths.
-func load(dir string) (*info.Module, error) {
-	root, err := filepath.Abs(dir)
-	if err != nil {
-		return nil, fmt.Errorf("resolve %s: %w", dir, err)
-	}
-	return info.Load(root)
 }
 
 // source is a templ file with its package.
@@ -72,14 +123,12 @@ func allFiles(m *info.Module) []source {
 }
 
 // chooseFiles returns the sources at the paths, or an error for a path
-// without a templ file among the sources.
-func chooseFiles(dir string, all []source, paths []string) ([]source, error) {
+// without a templ file among the sources. A relative path is relative to
+// cwd.
+func chooseFiles(cwd, dir string, all []source, paths []string) ([]source, error) {
 	var chosen []source
 	for _, path := range paths {
-		abs, err := filepath.Abs(path)
-		if err != nil {
-			return nil, fmt.Errorf("resolve %s: %w", path, err)
-		}
+		abs := absolute(cwd, path)
 		i := slices.IndexFunc(all, func(s source) bool { return s.file.Path() == abs })
 		if i < 0 {
 			return nil, fmt.Errorf("%s: no templ file of this name under %s", path, dir)

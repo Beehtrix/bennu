@@ -202,7 +202,7 @@ func run(t *testing.T, generate Generator, c Case) {
 	if c.Error != "" {
 		got := "no error"
 		if err != nil {
-			got = strings.ReplaceAll(err.Error(), dir+string(filepath.Separator), "")
+			got = err.Error()
 		}
 		if got != c.Error {
 			t.Errorf("the generator reports\n%s\nwant\n%s", got, c.Error)

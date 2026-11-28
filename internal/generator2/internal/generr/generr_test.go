@@ -2,6 +2,7 @@ package generr_test
 
 import (
 	"errors"
+	"go/token"
 	"testing"
 
 	"github.com/a-h/parse"
@@ -58,5 +59,35 @@ func TestWrapTemplateError_ErrorOfTemplsParser(t *testing.T) {
 				t.Errorf("got %q, want %q; templ's own text is %q", got, c.want, err)
 			}
 		})
+	}
+}
+
+func TestRelative(t *testing.T) {
+	const root = "/work/app"
+	at := parser.Position{Line: 4, Col: 2, Index: 0}
+	templErr := generr.WrapTemplateError("/work/app/ui/card.templ", generr.NewSyntaxError(at, "the call x.y() is not supported"))
+	goErr := generr.NewGoError(token.Position{Filename: "/work/app/page.templ", Offset: 0, Line: 6, Column: 10}, "c.Missing undefined")
+	other := errors.New("write /work/app/page_templ.go: permission denied")
+	cases := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "a templ file under the root", err: generr.WrapTemplateError("/work/app/page.templ", generr.NewSyntaxError(at, "x")), want: "page.templ:5:3: x"},
+		{name: "a templ file in a directory below the root", err: templErr, want: "ui/card.templ:5:3: the call x.y() is not supported"},
+		{name: "a templ file outside the root", err: generr.WrapTemplateError("/work/lib/page.templ", generr.NewSyntaxError(at, "x")), want: "/work/lib/page.templ:5:3: x"},
+		{name: "a position of the compiler", err: goErr, want: "page.templ:6:10: c.Missing undefined"},
+		{name: "two errors joined", err: errors.Join(goErr, templErr), want: "page.templ:6:10: c.Missing undefined\nui/card.templ:5:3: the call x.y() is not supported"},
+		{name: "an error that names no templ file", err: other, want: "write /work/app/page_templ.go: permission denied"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := generr.RelativePaths(root, c.err).Error(); got != c.want {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+	if err := generr.RelativePaths(root, nil); err != nil {
+		t.Errorf("got %v for no error, want nil", err)
 	}
 }

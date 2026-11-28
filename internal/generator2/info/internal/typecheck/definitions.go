@@ -13,6 +13,8 @@ import (
 
 	parser "github.com/a-h/templ/parser/v2"
 	"golang.org/x/tools/go/packages"
+
+	"github.com/bilus/bennu/internal/generator2/internal/generr"
 )
 
 // Expression is an expression in a template's body.
@@ -303,12 +305,12 @@ func (e uncheckedExpression) textError(path string) error {
 	src := at.lineDirective() + e.expr.Value
 	last, ok := lastToken(src)
 	if !ok {
-		return fmt.Errorf("%s: an expression in braces is empty", at)
+		return generr.NewGoError(token.Position{Filename: at.path, Offset: 0, Line: at.line, Column: at.col}, "an expression in braces is empty")
 	}
 	// Go ends a // comment at the line's end, so the code that the check
 	// file and templ write after the value becomes part of the comment.
 	if last.tok == token.COMMENT && strings.HasPrefix(last.lit, "//") {
-		return fmt.Errorf("%s: a // comment after a value breaks the expression: move it before the value", last.pos)
+		return generr.NewGoError(last.pos, "a // comment after a value breaks the expression: move it before the value")
 	}
 	_, err := goparser.ParseExprFrom(token.NewFileSet(), "", src, goparser.SkipObjectResolution)
 	if err == nil {
@@ -321,7 +323,7 @@ func (e uncheckedExpression) textError(path string) error {
 	// Go's parser reaches the end of the text where templ's closing brace
 	// stands.
 	first := list[0]
-	return fmt.Errorf("%s: %s", first.Pos, strings.ReplaceAll(first.Msg, "'EOF'", "the closing brace"))
+	return generr.NewGoError(first.Pos, "%s", strings.ReplaceAll(first.Msg, "'EOF'", "the closing brace"))
 }
 
 // scannedToken is a token of an expression's text, at its place in the
