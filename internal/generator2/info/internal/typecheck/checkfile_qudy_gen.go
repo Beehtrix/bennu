@@ -132,21 +132,19 @@ func %v%v templ.CSSClass {
 `, /*line checkfile_qudy.go:91*/ at.lineDirective(), n.Expression.Value)
 //line checkfile_qudy.go:92
 	if definitions {
-		for _, p := range n.Properties {
-			if e, ok := p.(*parser.ExpressionCSSProperty); ok && e.Value != nil {
-				at := locationOf(path, e.Value.Expression)
-//line checkfile_qudy.go:95
-				qudyOut(`	func(any, ...error) {}(%v%v)
-`, at.lineDirective(), e.Value.Expression.Value)
-//line checkfile_qudy.go:97
-			}
+		for _, e := range cssExpressions(n) {
+			at := locationOf(path, *e.expr)
+//line checkfile_qudy.go:94
+			qudyOut(`	func(any, ...error) {}(%v%v)
+`, at.lineDirective(), e.expr.Value)
+//line checkfile_qudy.go:96
 		}
 	}
-//line checkfile_qudy.go:100
+//line checkfile_qudy.go:98
 	qudyOut(`	return nil
 }
 `)
-//line checkfile_qudy.go:102
+//line checkfile_qudy.go:100
 }
 
 // importsTempl reports whether the templ file imports templ's package under

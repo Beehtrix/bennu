@@ -90,11 +90,9 @@ func emitCSSDecl(path string, n *parser.CSSTemplate, definitions bool) {
 	//`
 	//`func ~{at.lineDirective()}~{n.Expression.Value} templ.CSSClass {
 	if definitions {
-		for _, p := range n.Properties {
-			if e, ok := p.(*parser.ExpressionCSSProperty); ok && e.Value != nil {
-				at := locationOf(path, e.Value.Expression)
-				//`	func(any, ...error) {}(~{at.lineDirective()}~{e.Value.Expression.Value})
-			}
+		for _, e := range cssExpressions(n) {
+			at := locationOf(path, *e.expr)
+			//`	func(any, ...error) {}(~{at.lineDirective()}~{e.expr.Value})
 		}
 	}
 	//`	return nil

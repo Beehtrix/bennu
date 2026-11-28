@@ -144,17 +144,20 @@ func (l loadedImporter) Import(path string) (*types.Package, error) {
 	return pkg.Types, nil
 }
 
-// validateSyntax returns an error for each expression of the sources' templates
-// whose text the check file cannot hold, in the order of the markup.
+// validateSyntax validates the syntax of expressions of each .templ source
+// file.
 func validateSyntax(sources []Source) []error {
 	var errs []error
 	for _, s := range sources {
 		for _, n := range s.Tree.Nodes {
-			t, ok := n.(*parser.HTMLTemplate)
-			if !ok {
-				continue
+			var exprs []uncheckedExpression
+			switch n := n.(type) {
+			case *parser.HTMLTemplate:
+				exprs = collectExpressions(n)
+			case *parser.CSSTemplate:
+				exprs = cssExpressions(n)
 			}
-			for _, e := range collectExpressions(t) {
+			for _, e := range exprs {
 				if err := e.validateSyntax(s.Path); err != nil {
 					errs = append(errs, err)
 				}
@@ -230,6 +233,20 @@ func attributeExpressions(el *parser.Element) []uncheckedExpression {
 	return exprs
 }
 
+// cssExpressions returns the expressions of a css declaration's properties,
+// which the check file holds as values.
+//
+//	css bar(px int) { width: { fmt.Sprintf("%dpx", px) }; }    fmt.Sprintf("%dpx", px)
+func cssExpressions(n *parser.CSSTemplate) []uncheckedExpression {
+	var exprs []uncheckedExpression
+	for _, p := range n.Properties {
+		if e, ok := p.(*parser.ExpressionCSSProperty); ok && e.Value != nil {
+			exprs = append(exprs, uncheckedExpression{expr: &e.Value.Expression, kind: valueExpression})
+		}
+	}
+	return exprs
+}
+
 // uncheckedExpression is an expression in a template's source, before the type check.
 type uncheckedExpression struct {
 	expr *parser.Expression
@@ -276,30 +293,31 @@ func (e uncheckedExpression) isStatement() bool {
 }
 
 // validateSyntax returns an error for an expression that is empty, that is no
-// Go, or that ends in a // comment, and nil for any other.
+// Go, or that ends in a // comment, and nil for any other. A list of classes
+// or styles gets the last check alone.
 //
 //	{ }                  an expression in braces is empty
 //	{ c. }               expected selector or type assertion, found the closing brace
 //	{ c.Count // note    a // comment after a value breaks the expression
 //	}
 func (e uncheckedExpression) validateSyntax(path string) error {
-	// A list of classes or styles holds several items, so it is no single
-	// expression.
-	if e.isList() {
-		return nil
-	}
 	at := locationOf(path, *e.expr)
 	// The line directive gives each position in the templ file's terms, as
 	// the check file does.
 	src := at.lineDirective() + e.expr.Value
-	last, ok := lastToken(src)
-	if !ok {
-		return generr.NewGoError(token.Position{Filename: at.path, Offset: 0, Line: at.line, Column: at.col}, "an expression in braces is empty")
-	}
+	last, hasValue := lastToken(src)
 	// Go ends a // comment at the line's end, so the code that the check
 	// file and templ write after the value becomes part of the comment.
-	if last.tok == token.COMMENT && strings.HasPrefix(last.lit, "//") {
+	if hasValue && last.tok == token.COMMENT && strings.HasPrefix(last.lit, "//") {
 		return generr.NewGoError(last.pos, "a // comment after a value breaks the expression: move it before the value")
+	}
+	// A list of classes or styles holds several items, or none, so it is no
+	// single expression.
+	if e.isList() {
+		return nil
+	}
+	if !hasValue {
+		return generr.NewGoError(token.Position{Filename: at.path, Offset: 0, Line: at.line, Column: at.col}, "an expression in braces is empty")
 	}
 	_, err := goparser.ParseExprFrom(token.NewFileSet(), "", src, goparser.SkipObjectResolution)
 	if err == nil {
