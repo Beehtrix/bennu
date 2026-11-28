@@ -8,10 +8,11 @@ import (
 	xslices "github.com/bilus/bennu/pkg/slices"
 )
 
-// Templ and Func tell a template's FunctionDecl from a Go function's.
 type (
+	// Templ marks the FunctionDecl of a template.
 	Templ struct{}
-	Func  struct{}
+	// Func marks the FunctionDecl of a Go function.
+	Func struct{}
 )
 
 // FunctionDecl describes the declaration of a template or of a Go function.
@@ -27,7 +28,8 @@ type FunctionDecl[Kind Templ | Func] struct {
 // for a Go function).
 func newTemplDecl(d typecheck.FunctionDecl) (FunctionDecl[Templ], bool) {
 	if !d.IsTempl {
-		return FunctionDecl[Templ]{}, false
+		var zero FunctionDecl[Templ]
+		return zero, false
 	}
 	return newDecl[Templ](d), true
 }
@@ -36,7 +38,8 @@ func newTemplDecl(d typecheck.FunctionDecl) (FunctionDecl[Templ], bool) {
 // (false for a template).
 func newFuncDecl(d typecheck.FunctionDecl) (FunctionDecl[Func], bool) {
 	if d.IsTempl {
-		return FunctionDecl[Func]{}, false
+		var zero FunctionDecl[Func]
+		return zero, false
 	}
 	return newDecl[Func](d), true
 }
@@ -60,7 +63,7 @@ func (d FunctionDecl[Kind]) Name() string {
 // function without one.
 func (d FunctionDecl[Kind]) Receiver() (Param, bool) {
 	if d.receiver == nil {
-		return Param{}, false
+		return zeroParam, false
 	}
 	return *d.receiver, true
 }
@@ -131,3 +134,6 @@ func liftPtr[T, R any](f func(T) R) func(*T) *R {
 		return &r
 	}
 }
+
+// zeroParam is the result beside false: the declaration has no such parameter.
+var zeroParam Param

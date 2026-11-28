@@ -28,6 +28,7 @@ func TestDeclarations_LookupFunctionDecl(t *testing.T) {
 			files: map[string]string{"page.templ": "package main\n\ntempl hello() {\n\t<h1>Hi</h1>\n}\n"},
 			file:  "page.templ",
 			tmpl:  "hello",
+			want:  nil,
 		},
 		{
 			name:  "a parameter of a basic type",
@@ -171,14 +172,17 @@ func TestDeclarations_Err(t *testing.T) {
 				"page.templ": head + "templ page()" + body,
 				"main.go":    head + "func main() { _ = pageTree }\n",
 			},
+			want: "",
 		},
 		{
 			name:  "an import that the signatures leave out",
 			files: map[string]string{"page.templ": head + "import \"time\"\n\ntempl page()" + body},
+			want:  "",
 		},
 		{
 			name:  "an import with a name that the signatures leave out",
 			files: map[string]string{"page.templ": head + "import str \"strings\"\n\ntempl page()" + body},
+			want:  "",
 		},
 	}
 	for _, c := range cases {
@@ -233,9 +237,9 @@ templ page(lv b.Ctx) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := typecheck.Source{Path: "page.templ", Tree: tree}.Imports()
+	got := typecheck.Source{Path: "page.templ", Tree: tree, TemplGoPath: "", ComponentPath: ""}.Imports()
 	want := []typecheck.Import{
-		{Path: "strings"},
+		{Path: "strings", Name: ""},
 		{Name: "b", Path: "github.com/bilus/bennu"},
 		{Name: ".", Path: "fmt"},
 		{Name: "_", Path: "embed"},
@@ -243,7 +247,8 @@ templ page(lv b.Ctx) {
 	if !slices.Equal(got, want) {
 		t.Errorf("got the imports %+v, want %+v", got, want)
 	}
-	if got := (typecheck.Source{}).Imports(); got != nil {
+	var zero typecheck.Source
+	if got := zero.Imports(); got != nil {
 		t.Errorf("a zero Source has the imports %+v, want none", got)
 	}
 }

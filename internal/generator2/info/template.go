@@ -24,7 +24,7 @@ func (t Template) IsLive() bool {
 // plain template and for a Ctx without a name.
 func (t Template) Ctx() (Param, bool) {
 	if !t.IsLive() || !isName(t.decl.params[0].name) {
-		return Param{}, false
+		return zeroParam, false
 	}
 	return t.decl.params[0], true
 }
@@ -34,11 +34,11 @@ func (t Template) Ctx() (Param, bool) {
 // and for one without a Ctx to name.
 func (t Template) State() (Param, bool) {
 	if _, ok := t.Ctx(); !ok || len(t.decl.params) < 2 {
-		return Param{}, false
+		return zeroParam, false
 	}
 	state := t.decl.params[1]
 	if _, pointer := state.Type().(Pointer); !pointer || !isName(state.name) {
-		return Param{}, false
+		return zeroParam, false
 	}
 	return state, true
 }
@@ -47,3 +47,6 @@ func (t Template) State() (Param, bool) {
 func isName(name string) bool {
 	return name != "" && name != "_"
 }
+
+// zeroTemplate is the result beside false: the package knows no such template.
+var zeroTemplate Template

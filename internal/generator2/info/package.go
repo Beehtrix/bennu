@@ -31,15 +31,15 @@ func (p *Package) Files() []TemplFile {
 // LookupTemplate returns information about a type-checked template.
 func (p *Package) LookupTemplate(n *parser.HTMLTemplate) (Template, bool) {
 	if p.decls == nil {
-		return Template{}, false
+		return zeroTemplate, false
 	}
 	decl, ok := p.decls.LookupFunctionDecl(n)
 	if !ok {
-		return Template{}, false
+		return zeroTemplate, false
 	}
 	templ, ok := newTemplDecl(decl)
 	if !ok {
-		return Template{}, false
+		return zeroTemplate, false
 	}
 	return newTemplate(templ), true
 }
@@ -59,11 +59,11 @@ func (p *Package) LookupHandlers(t *parser.HTMLTemplate) []Handler {
 // LookupExpression returns information about a type-checked expression.
 func (p *Package) LookupExpression(e *parser.Expression) (Expression, bool) {
 	if p.defs == nil {
-		return Expression{}, false
+		return zeroExpression, false
 	}
 	checked, ok := p.defs.LookupExpression(e)
 	if !ok {
-		return Expression{}, false
+		return zeroExpression, false
 	}
 	return newExpression(checked), true
 }

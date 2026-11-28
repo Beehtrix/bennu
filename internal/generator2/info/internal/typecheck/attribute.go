@@ -48,6 +48,7 @@ func KindOfAttribute(el *parser.Element, a *parser.ExpressionAttribute) (Attribu
 		return ValueAttribute, fmt.Errorf("the attribute %s is not supported", key)
 	case phoenix.UnknownBinding:
 		return ValueAttribute, fmt.Errorf("the attribute %s is not a LiveView binding", key)
+	case phoenix.NoBinding:
 	}
 	switch {
 	case key == "class":

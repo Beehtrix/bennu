@@ -20,14 +20,17 @@ func TestFunctionDecl_Imports(t *testing.T) {
 		{
 			name:  "no parameter",
 			templ: "templ hello()" + body,
+			want:  nil,
 		},
 		{
 			name:  "types without a package",
 			templ: "templ hello(name string, n []int)" + body,
+			want:  nil,
 		},
 		{
 			name:  "an import used only outside of a signature",
 			templ: "import \"time\"\n\nvar start time.Time\n\ntempl hello(name string)" + body,
+			want:  nil,
 		},
 		{
 			name:  "the runtime",

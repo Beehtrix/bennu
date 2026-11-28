@@ -24,7 +24,7 @@ type Module struct {
 func Load(dir string) (*Module, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("resolve %s: %w", dir, err)
 	}
 	files, err := parseFiles(dir)
 	if err != nil {
@@ -66,7 +66,7 @@ func parseFiles(dir string) ([]TemplFile, error) {
 		files = append(files, TemplFile{path: path, tree: tree})
 		return nil
 	})
-	return files, err
+	return files, err //nolint:wrapcheck // WalkDir returns the error of the function above.
 }
 
 // parseDeclarations type checks the declarations of the templ files, and

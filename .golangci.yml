@@ -8,5 +8,15 @@ linters:
     - gochecksumtype
     - exhaustruct
     - exhaustive
+  settings:
+    exhaustruct:
+      # A field left out of these library types keeps the library's default.
+      exclude:
+        - ^golang\.org/x/tools/go/packages\.(Config|Package)$
+        - ^go/types\.(Config|Info)$
+    wrapcheck:
+      # generator2's own errors have the form path:line:col: message already.
+      ignore-package-globs:
+        - github.com/bilus/bennu/internal/generator2/*
 run:
   modules-download-mode: readonly

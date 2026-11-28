@@ -45,7 +45,7 @@ func (p Path) Steps() []Step {
 //
 //	Left, then Inner    Left.Inner
 func (p Path) ID() (bennu.ComponentID, bool) {
-	ctx := bennu.Ctx{}
+	var ctx bennu.Ctx
 	for _, s := range p.steps {
 		next, ok := s.extend(ctx)
 		if !ok {

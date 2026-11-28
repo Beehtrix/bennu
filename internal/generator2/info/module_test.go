@@ -86,6 +86,7 @@ func TestLoad_PointerToCtx(t *testing.T) {
 			name:  "a pointer to the Ctx",
 			templ: bennu + "templ page(lv *bennu.Ctx) {\n\t<h1>Hi</h1>\n}\n",
 			want:  ":5:7: the first parameter of the template page is a pointer to the Ctx (*bennu.Ctx); use bennu.Ctx",
+			state: "",
 		},
 		{
 			name:  "a pointer to an alias of the Ctx",

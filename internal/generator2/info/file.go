@@ -46,5 +46,5 @@ func (f TemplFile) Tree() *parser.TemplateFile {
 
 // Imports returns the imports that the templ file declares, in its order.
 func (f TemplFile) Imports() []Import {
-	return xslices.Map(typecheck.Source{Path: f.path, Tree: f.tree}.Imports(), newImport)
+	return xslices.Map(typecheck.Source{Path: f.path, Tree: f.tree, TemplGoPath: "", ComponentPath: ""}.Imports(), newImport)
 }

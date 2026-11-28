@@ -45,14 +45,14 @@ type NonPointer struct {
 func (p Pointer) Elem() Type {
 	ptr, ok := types.Unalias(p.checked.Type).(*types.Pointer)
 	if !ok {
-		return NonPointer{}
+		return zeroNonPointer
 	}
 	fragment, written := strings.CutPrefix(p.checked.Fragment, "*")
 	if !written {
 		// An alias of a pointer names no target, so Go's own name stands in.
 		fragment = types.TypeString(ptr.Elem(), func(p *types.Package) string { return p.Name() })
 	}
-	return newType(typecheck.Type{Type: ptr.Elem(), Fragment: fragment})
+	return newType(typecheck.Type{Type: ptr.Elem(), Fragment: fragment, Results: nil})
 }
 
 // Len returns the number of the call's results.
@@ -117,7 +117,7 @@ func newType(checked typecheck.Type) Type {
 // typeOrZero returns t, or a zero NonPointer for the nil of a zero value.
 func typeOrZero(t Type) Type {
 	if t == nil {
-		return NonPointer{}
+		return zeroNonPointer
 	}
 	return t
 }
@@ -149,3 +149,6 @@ func isRuntimeCtx(t types.Type) bool {
 		t = alias.Rhs()
 	}
 }
+
+// zeroNonPointer is the type of a zero value, which holds no checked type.
+var zeroNonPointer NonPointer

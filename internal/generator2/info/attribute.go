@@ -153,6 +153,7 @@ func newAttribute(defs *typecheck.Definitions, written elementAttribute, livePar
 		return StyleAttribute{}
 	case typecheck.ScriptAttribute:
 		return ScriptAttribute{}
+	case typecheck.ValueAttribute:
 	}
 	return ValueAttribute{expr: checkedExpression(defs, a)}
 }
@@ -162,7 +163,7 @@ func newAttribute(defs *typecheck.Definitions, written elementAttribute, livePar
 func checkedExpression(defs *typecheck.Definitions, a *parser.ExpressionAttribute) Expression {
 	checked, ok := defs.LookupExpression(&a.Expression)
 	if !ok {
-		return Expression{}
+		return zeroExpression
 	}
 	return newExpression(checked)
 }

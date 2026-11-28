@@ -200,11 +200,18 @@ func addImport(f info.TemplFile, path string) {
 		return
 	}
 	tree := f.Tree()
-	imp := &parser.TemplateFileGoExpression{Expression: parser.Expression{Value: "import " + strconv.Quote(path)}}
+	imp := &parser.TemplateFileGoExpression{Expression: newExpression("import " + strconv.Quote(path)), BeforePackage: false}
 	tree.Nodes = slices.Insert(tree.Nodes, 0, parser.TemplateFileNode(imp))
 }
 
 // hasImport reports whether the templ file imports path, under any name.
 func hasImport(f info.TemplFile, path string) bool {
 	return slices.ContainsFunc(f.Imports(), func(i info.Import) bool { return i.Path() == path })
+}
+
+// newExpression creates an expression with the text and no place in a file.
+func newExpression(text string) parser.Expression {
+	var e parser.Expression
+	e.Value = text
+	return e
 }

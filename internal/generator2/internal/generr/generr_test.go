@@ -12,7 +12,7 @@ import (
 
 func TestWrapTemplateError(t *testing.T) {
 	cause := errors.New("cause")
-	at := parser.Position{Line: 4, Col: 2}
+	at := parser.Position{Line: 4, Col: 2, Index: 0}
 	cases := []struct {
 		name string
 		err  error
@@ -20,7 +20,7 @@ func TestWrapTemplateError(t *testing.T) {
 	}{
 		{name: "an error with a position", err: generr.NewSyntaxError(at, "the call %s is not supported", "x.y()"), want: "page.templ:5:3: the call x.y() is not supported"},
 		{name: "an error without a position", err: cause, want: "page.templ: cause"},
-		{name: "an error of templ's parser", err: parse.Error("<div>: close tag not found", parse.Position{Line: 4, Col: 0}), want: "page.templ:5:1: <div>: close tag not found"},
+		{name: "an error of templ's parser", err: parse.Error("<div>: close tag not found", parse.Position{Line: 4, Col: 0, Index: 0}), want: "page.templ:5:1: <div>: close tag not found"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

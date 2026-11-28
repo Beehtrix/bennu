@@ -52,7 +52,7 @@ func (e templateError) Error() string {
 		// templ's own text puts the place at the end, with the column
 		// counted from zero.
 		return fmt.Sprintf("%s:%d:%d: %s", e.path, parseErr.Pos.Line+1, parseErr.Pos.Col+1, parseErr.Msg)
-	case errors.As(e.err, &syntaxError{}):
+	case errors.As(e.err, new(syntaxError)):
 		return fmt.Sprintf("%s:%v", e.path, e.err)
 	}
 	return fmt.Sprintf("%s: %v", e.path, e.err)

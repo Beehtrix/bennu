@@ -29,24 +29,31 @@ func TestTemplate_State(t *testing.T) {
 			name:  "the Ctx alone",
 			templ: "templ page(lv bennu.Ctx) {\n\t<p>x</p>\n}\n",
 			ctx:   "lv bennu.Ctx",
+			state: "",
 		},
 		{
 			name:  "a value after the Ctx",
 			templ: "templ page(lv bennu.Ctx, title string) {\n\t<p>x</p>\n}\n",
 			ctx:   "lv bennu.Ctx",
+			state: "",
 		},
 		{
 			name:  "a pointer that is not the parameter after the Ctx",
 			templ: "templ page(lv bennu.Ctx, title string, c *Cell) {\n\t<p>x</p>\n}\n",
 			ctx:   "lv bennu.Ctx",
+			state: "",
 		},
 		{
 			name:  "a Ctx without a name",
 			templ: "templ page(_ bennu.Ctx, c *Cell) {\n\t<p>x</p>\n}\n",
+			ctx:   "",
+			state: "",
 		},
 		{
 			name:  "a plain template",
 			templ: "templ page(c *Cell) {\n\t<p>x</p>\n}\n",
+			ctx:   "",
+			state: "",
 		},
 	}
 	for _, c := range cases {

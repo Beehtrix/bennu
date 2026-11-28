@@ -142,7 +142,7 @@ func (s liveTemplateCallSlot) args() (parser.Expression, error) {
 		return parser.Expression{}, generr.NewSyntaxError(e.Range.From, "internal error: the call %s does not start with %s", e.Value, open)
 	}
 	from := e.Range.From
-	from.Col += uint32(len(open))
+	from.Col += uint32(len(open)) //nolint:gosec // open is the short text before the call's arguments.
 	return parser.Expression{Value: args, Range: parser.Range{From: from, To: e.Range.To}}, nil
 }
 

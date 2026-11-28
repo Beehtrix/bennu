@@ -40,7 +40,8 @@ func (h Handler) Method() string {
 // handler that names no declared method, such as a field of a function type.
 func (h Handler) Decl() (FunctionDecl[Func], bool) {
 	if h.decl == nil {
-		return FunctionDecl[Func]{}, false
+		var zero FunctionDecl[Func]
+		return zero, false
 	}
 	return *h.decl, true
 }
@@ -67,19 +68,22 @@ func methodDecl(defs *typecheck.Definitions, a *parser.ExpressionAttribute) *Fun
 func newHandler(expr string, params []Param) (Handler, bool) {
 	parsed, err := goparser.ParseExpr(expr)
 	if err != nil {
-		return Handler{}, false
+		return zeroHandler, false
 	}
 	sel, ok := parsed.(*ast.SelectorExpr)
 	if !ok {
-		return Handler{}, false
+		return zeroHandler, false
 	}
 	name, ok := sel.X.(*ast.Ident)
 	if !ok || len(params) == 0 || params[0].name == "" {
-		return Handler{}, false
+		return zeroHandler, false
 	}
 	i := slices.IndexFunc(params[1:], func(p Param) bool { return p.name == name.Name })
 	if i < 0 {
-		return Handler{}, false
+		return zeroHandler, false
 	}
-	return Handler{ctx: params[0], receiver: params[1:][i], method: sel.Sel.Name}, true
+	return Handler{ctx: params[0], receiver: params[1:][i], method: sel.Sel.Name, decl: nil}, true
 }
+
+// zeroHandler is the result beside false: no attribute names a handler.
+var zeroHandler Handler

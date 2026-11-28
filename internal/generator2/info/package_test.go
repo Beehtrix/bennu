@@ -23,15 +23,22 @@ func TestPackage_LookupTemplate(t *testing.T) {
 		live   bool
 	}{
 		{
-			name:  "a plain template",
-			templ: "templ hello()" + body,
-			tmpl:  "hello",
+			name:   "a plain template",
+			templ:  "templ hello()" + body,
+			tmpl:   "hello",
+			state:  "",
+			files:  nil,
+			params: "",
+			live:   false,
 		},
 		{
 			name:   "a plain template with a parameter",
 			templ:  "templ hello(name string)" + body,
 			tmpl:   "hello",
 			params: "name string",
+			state:  "",
+			files:  nil,
+			live:   false,
 		},
 		{
 			name:   "a live template",
@@ -39,6 +46,8 @@ func TestPackage_LookupTemplate(t *testing.T) {
 			tmpl:   "page",
 			params: "lv bennu.Ctx",
 			live:   true,
+			state:  "",
+			files:  nil,
 		},
 		{
 			name:   "a live template with a second parameter",
@@ -47,6 +56,7 @@ func TestPackage_LookupTemplate(t *testing.T) {
 			tmpl:   "page",
 			params: "lv bennu.Ctx, c *Counter",
 			live:   true,
+			files:  nil,
 		},
 		{
 			name:   "an alias of the Ctx",
@@ -55,6 +65,7 @@ func TestPackage_LookupTemplate(t *testing.T) {
 			tmpl:   "page",
 			params: "lv Ctx",
 			live:   true,
+			files:  nil,
 		},
 		{
 			name:   "the runtime under another import name",
@@ -62,12 +73,17 @@ func TestPackage_LookupTemplate(t *testing.T) {
 			tmpl:   "page",
 			params: "lv b.Ctx",
 			live:   true,
+			state:  "",
+			files:  nil,
 		},
 		{
 			name:   "a pointer to the Ctx as the second parameter",
 			templ:  bennu + "templ page(n int, lv *bennu.Ctx)" + body,
 			tmpl:   "page",
 			params: "n int, lv *bennu.Ctx",
+			state:  "",
+			files:  nil,
+			live:   false,
 		},
 		{
 			name:   "a Ctx type of the package itself",
@@ -75,12 +91,17 @@ func TestPackage_LookupTemplate(t *testing.T) {
 			state:  "type Ctx struct{}\n",
 			tmpl:   "page",
 			params: "lv Ctx",
+			files:  nil,
+			live:   false,
 		},
 		{
 			name:   "another type of the runtime",
 			templ:  bennu + "templ page(a bennu.Attr)" + body,
 			tmpl:   "page",
 			params: "a bennu.Attr",
+			state:  "",
+			files:  nil,
+			live:   false,
 		},
 		{
 			name:   "a Ctx of another package named bennu",
@@ -88,12 +109,17 @@ func TestPackage_LookupTemplate(t *testing.T) {
 			files:  map[string]string{"bennu/ctx.go": "package bennu\n\ntype Ctx struct{}\n"},
 			tmpl:   "page",
 			params: "lv bennu.Ctx",
+			state:  "",
+			live:   false,
 		},
 		{
 			name:   "the Ctx as the second parameter",
 			templ:  bennu + "templ page(n int, lv bennu.Ctx)" + body,
 			tmpl:   "page",
 			params: "n int, lv bennu.Ctx",
+			state:  "",
+			files:  nil,
+			live:   false,
 		},
 	}
 	for _, c := range cases {

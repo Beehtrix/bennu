@@ -71,6 +71,7 @@ func TestPackage_LookupTemplateCall(t *testing.T) {
 			templ:  plain + "templ page(lv bennu.Ctx, b *Board) {\n\t@badge()\n}\n",
 			ok:     true,
 			callee: "badge",
+			live:   false,
 		},
 		{
 			name:   "a live template called from a plain template",
@@ -80,16 +81,25 @@ func TestPackage_LookupTemplateCall(t *testing.T) {
 			live:   true,
 		},
 		{
-			name:  "a function that is no template",
-			templ: "templ page(lv bennu.Ctx, b *Board) {\n\t@other()\n}\n",
+			name:   "a function that is no template",
+			templ:  "templ page(lv bennu.Ctx, b *Board) {\n\t@other()\n}\n",
+			ok:     false,
+			callee: "",
+			live:   false,
 		},
 		{
-			name:  "a function with the name of a template that has a receiver",
-			templ: "templ (b *Board) other(lv bennu.Ctx) {\n\t<p>x</p>\n}\n\ntempl page(lv bennu.Ctx, b *Board) {\n\t@other()\n}\n",
+			name:   "a function with the name of a template that has a receiver",
+			templ:  "templ (b *Board) other(lv bennu.Ctx) {\n\t<p>x</p>\n}\n\ntempl page(lv bennu.Ctx, b *Board) {\n\t@other()\n}\n",
+			ok:     false,
+			callee: "",
+			live:   false,
 		},
 		{
-			name:  "a call by another form than a plain name",
-			templ: "templ page(lv bennu.Ctx, b *Board) {\n\t@b.View()\n}\n",
+			name:   "a call by another form than a plain name",
+			templ:  "templ page(lv bennu.Ctx, b *Board) {\n\t@b.View()\n}\n",
+			ok:     false,
+			callee: "",
+			live:   false,
 		},
 		{
 			name:   "a call in the second live template of a file",
@@ -142,30 +152,37 @@ func TestTemplateCall_Path(t *testing.T) {
 		{
 			name:  "the caller's own state",
 			templ: cell + "templ page(lv bennu.Ctx, c *Cell) {\n\t@cellPanel(lv, c)\n}\n",
+			field: "",
 		},
 		{
 			name:  "a field of a field",
 			templ: cell + "templ page(lv bennu.Ctx, b *Board) {\n\t@cellPanel(lv, &b.Inner.Cell)\n}\n",
+			field: "",
 		},
 		{
 			name:  "a field of a variable that is not the caller's state",
 			templ: cell + "templ page(lv bennu.Ctx, b *Board) {\n\t@cellPanel(lv, &shared.Left)\n}\n",
+			field: "",
 		},
 		{
 			name:  "a state argument behind another operator than &",
 			templ: cell + "templ page(lv bennu.Ctx, b *Board) {\n\t@cellPanel(lv, <-b.Ch)\n}\n",
+			field: "",
 		},
 		{
 			name:  "another Ctx than the caller's own",
 			templ: cell + "templ page(lv bennu.Ctx, b *Board, other bennu.Ctx) {\n\t@cellPanel(other, &b.Left)\n}\n",
+			field: "",
 		},
 		{
 			name:  "a Ctx argument that is not the caller's Ctx alone",
 			templ: cell + "templ page(lv bennu.Ctx, b *Board) {\n\t@cellPanel(lv.WithField(\"x\"), &b.Left)\n}\n",
+			field: "",
 		},
 		{
 			name:  "a plain template",
 			templ: plain + "templ page(lv bennu.Ctx, b *Board) {\n\t@badge()\n}\n",
+			field: "",
 		},
 	}
 	for _, c := range cases {

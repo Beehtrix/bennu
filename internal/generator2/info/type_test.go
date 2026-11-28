@@ -29,10 +29,10 @@ func TestType(t *testing.T) {
 	}{
 		{name: "the runtime's Ctx", templ: page(bennu, "lv bennu.Ctx, c *Counter"), param: 0, text: "bennu.Ctx", kind: "info.NonPointer", ctx: true},
 		{name: "the runtime's Ctx under another import name", templ: page("b "+bennu, "lv b.Ctx, c *Counter"), param: 0, text: "b.Ctx", kind: "info.NonPointer", ctx: true},
-		{name: "a pointer to a type of the package", templ: page(bennu, "lv bennu.Ctx, c *Counter"), param: 1, text: "*Counter", kind: "info.Pointer"},
-		{name: "an alias of a pointer", templ: page(bennu, "lv bennu.Ctx, c Ptr"), param: 1, text: "Ptr", kind: "info.Pointer"},
-		{name: "a basic type", templ: page(bennu, "lv bennu.Ctx, c *Counter, n int"), param: 2, text: "int", kind: "info.NonPointer"},
-		{name: "a slice", templ: page(bennu, "lv bennu.Ctx, c *Counter, n []int"), param: 2, text: "[]int", kind: "info.NonPointer"},
+		{name: "a pointer to a type of the package", templ: page(bennu, "lv bennu.Ctx, c *Counter"), param: 1, text: "*Counter", kind: "info.Pointer", ctx: false},
+		{name: "an alias of a pointer", templ: page(bennu, "lv bennu.Ctx, c Ptr"), param: 1, text: "Ptr", kind: "info.Pointer", ctx: false},
+		{name: "a basic type", templ: page(bennu, "lv bennu.Ctx, c *Counter, n int"), param: 2, text: "int", kind: "info.NonPointer", ctx: false},
+		{name: "a slice", templ: page(bennu, "lv bennu.Ctx, c *Counter, n []int"), param: 2, text: "[]int", kind: "info.NonPointer", ctx: false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -126,12 +126,12 @@ type State struct {
 		{name: "a pointer to it", expr: "s.AtPtr", stringer: true},
 		{name: "a struct with String", expr: "s.Value", stringer: true},
 		{name: "a pointer to a struct with String", expr: "s.ValuePtr", stringer: true},
-		{name: "a struct whose String has a pointer receiver", expr: "s.Ptr"},
+		{name: "a struct whose String has a pointer receiver", expr: "s.Ptr", stringer: false},
 		{name: "a pointer whose String has a pointer receiver", expr: "s.PtrPtr", stringer: true},
 		{name: "a defined number with String", expr: "s.Color", stringer: true},
-		{name: "a String method with another result", expr: "s.Other"},
-		{name: "a basic type", expr: "s.Count"},
-		{name: "a pointer to a basic type", expr: "s.CountPtr"},
+		{name: "a String method with another result", expr: "s.Other", stringer: false},
+		{name: "a basic type", expr: "s.Count", stringer: false},
+		{name: "a pointer to a basic type", expr: "s.CountPtr", stringer: false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -154,13 +154,13 @@ func TestType_Zero(t *testing.T) {
 		text string
 		kind string
 	}{
-		{name: "a zero Param's type", typ: info.Param{}.Type(), kind: "info.NonPointer"},
-		{name: "a zero Expression's type", typ: info.Expression{}.Type(), kind: "info.NonPointer"},
-		{name: "a zero NonPointer", typ: info.NonPointer{}, kind: "info.NonPointer"},
-		{name: "a zero Pointer", typ: info.Pointer{}, kind: "info.Pointer"},
-		{name: "a zero Pointer's element", typ: info.Pointer{}.Elem(), kind: "info.NonPointer"},
+		{name: "a zero Param's type", typ: info.Param{}.Type(), kind: "info.NonPointer", text: ""},
+		{name: "a zero Expression's type", typ: info.Expression{}.Type(), kind: "info.NonPointer", text: ""},
+		{name: "a zero NonPointer", typ: info.NonPointer{}, kind: "info.NonPointer", text: ""},
+		{name: "a zero Pointer", typ: info.Pointer{}, kind: "info.Pointer", text: ""},
+		{name: "a zero Pointer's element", typ: info.Pointer{}.Elem(), kind: "info.NonPointer", text: ""},
 		{name: "a Void", typ: info.Void{}, text: "()", kind: "info.Void"},
-		{name: "a zero Tuple", typ: info.Tuple{}, kind: "info.Tuple"},
+		{name: "a zero Tuple", typ: info.Tuple{}, kind: "info.Tuple", text: ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -224,7 +224,7 @@ func three() (int, error, error) { return 0, nil, nil }
 		kind  string
 		parts []string // each part's variant and text, empty for a type that is no Tuple
 	}{
-		{name: "a call with one result", expr: "title()", text: "string", kind: "info.NonPointer"},
+		{name: "a call with one result", expr: "title()", text: "string", kind: "info.NonPointer", parts: nil},
 		{name: "a value and an error", expr: "titleOrError()", text: "(string, error)", kind: "info.Tuple", parts: []string{"info.NonPointer string", "info.NonPointer error"}},
 		{name: "a pointer and an error", expr: "nameOrError()", text: "(*Name, error)", kind: "info.Tuple", parts: []string{"info.Pointer *Name", "info.NonPointer error"}},
 		{name: "three results", expr: "three()", text: "(int, error, error)", kind: "info.Tuple", parts: []string{"info.NonPointer int", "info.NonPointer error", "info.NonPointer error"}},

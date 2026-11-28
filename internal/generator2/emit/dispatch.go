@@ -25,7 +25,7 @@ func dispatchTables(handlers []info.Handler) []dispatchTable {
 		key := h.Receiver().Type().String()
 		table, ok := byType[key]
 		if !ok {
-			table = dispatchTable{ctx: h.Ctx(), receiver: h.Receiver()}
+			table = dispatchTable{ctx: h.Ctx(), receiver: h.Receiver(), methods: nil}
 		}
 		if !slices.Contains(table.methods, h.Method()) {
 			table.methods = append(table.methods, h.Method())

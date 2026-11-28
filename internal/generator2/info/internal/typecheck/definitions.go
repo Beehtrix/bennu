@@ -34,7 +34,7 @@ func (d *Declarations) ParseDefinitions() (*Definitions, error) {
 	if d.err != nil {
 		return nil, fmt.Errorf("the declarations have compile errors: %w", d.err)
 	}
-	defs := &Definitions{expressions: map[*parser.Expression]Expression{}}
+	defs := &Definitions{expressions: map[*parser.Expression]Expression{}, err: nil}
 	declared := collectDeclared(d.pkgs)
 	var errs []error
 	for _, pkg := range d.pkgs {
@@ -51,7 +51,8 @@ func (d *Declarations) ParseDefinitions() (*Definitions, error) {
 		}
 		errs = append(errs, compileErrors(checked, d.sources)...)
 	}
-	if defs.err = errors.Join(errs...); defs.err != nil {
+	// The caller reads compile errors from Err.
+	if defs.err = errors.Join(errs...); len(errs) > 0 {
 		return defs, nil
 	}
 	for at, t := range d.templates {
@@ -165,7 +166,7 @@ func collectExpressionsInNodes(nodes []parser.Node) ([]bodyExpression, bool) {
 		switch n := n.(type) {
 		case *parser.Text, *parser.Whitespace, *parser.DocType, *parser.HTMLComment, *parser.TemplElementExpression:
 		case *parser.StringExpression:
-			exprs = append(exprs, bodyExpression{expr: &n.Expression})
+			exprs = append(exprs, bodyExpression{expr: &n.Expression, kind: 0})
 		case *parser.Element:
 			exprs = append(exprs, attributeExpressions(n)...)
 			below, flat := collectExpressionsInNodes(n.Children)
@@ -202,6 +203,7 @@ func attributeExpressions(el *parser.Element) []bodyExpression {
 			kind = classExpression
 		case StyleAttribute:
 			kind = styleExpression
+		case ValueAttribute, URLAttribute, ScriptAttribute:
 		}
 		exprs = append(exprs, bodyExpression{expr: &ea.Expression, kind: kind})
 	}
@@ -269,9 +271,9 @@ func (d *Definitions) addExpressions(pkg *packages.Package, declared declaringPa
 		if !ok || checked.Type == nil {
 			continue
 		}
-		typ := typeOf(pkg, checked.Type)
-		if exprs[i].isList() {
-			typ = Type{}
+		var typ Type
+		if !exprs[i].isList() {
+			typ = typeOf(pkg, checked.Type)
 		}
 		e := exprs[i].expr
 		d.expressions[e] = Expression{
@@ -285,7 +287,7 @@ func (d *Definitions) addExpressions(pkg *packages.Package, declared declaringPa
 // typeOf returns the type with its text in the package's own code, and
 // with the parts of a call's results.
 func typeOf(pkg *packages.Package, t types.Type) Type {
-	typ := Type{Type: t, Fragment: types.TypeString(t, types.RelativeTo(pkg.Types))}
+	typ := Type{Type: t, Fragment: types.TypeString(t, types.RelativeTo(pkg.Types)), Results: nil}
 	if results, ok := t.(*types.Tuple); ok {
 		for v := range results.Variables() {
 			typ.Results = append(typ.Results, typeOf(pkg, v.Type()))

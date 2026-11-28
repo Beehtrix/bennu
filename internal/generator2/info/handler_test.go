@@ -61,7 +61,6 @@ func TestHandlerAttribute_Handler(t *testing.T) {
 	cases := []struct {
 		name     string
 		templ    string // page.templ after its package clause and the import of bennu
-		ok       bool
 		receiver string
 		method   string
 		ctx      string
@@ -69,7 +68,6 @@ func TestHandlerAttribute_Handler(t *testing.T) {
 		{
 			name:     "a method of the state on a button",
 			templ:    "templ page(lv bennu.Ctx, c *Counter) {\n\t<button phx-click={ c.Inc }>+</button>\n}\n",
-			ok:       true,
 			receiver: "c *Counter",
 			method:   "Inc",
 			ctx:      "lv bennu.Ctx",
@@ -77,11 +75,15 @@ func TestHandlerAttribute_Handler(t *testing.T) {
 		{
 			name:     "a handler on an element below another",
 			templ:    "templ page(view bennu.Ctx, s *Counter) {\n\t<div><button phx-click={ s.Inc }>+</button></div>\n}\n",
-			ok:       true,
 			receiver: "s *Counter",
 			method:   "Inc",
 			ctx:      "view bennu.Ctx",
 		},
+	}
+	others := []struct {
+		name  string
+		templ string // page.templ after its package clause and the import of bennu
+	}{
 		{
 			name:  "an attribute that is no phx- attribute",
 			templ: "templ page(lv bennu.Ctx, c *Counter) {\n\t<button title={ c.Inc }>+</button>\n}\n",
@@ -108,13 +110,6 @@ func TestHandlerAttribute_Handler(t *testing.T) {
 			p := firstPackage(t, map[string]string{"state.go": state, "page.templ": head + c.templ})
 			attr := firstExpressionAttribute(t, firstTemplate(t, p).Children)
 			written := attr.Expression.Value
-			found, _ := p.LookupAttribute(attr)
-			if _, ok := found.(info.HandlerAttribute); ok != c.ok {
-				t.Fatalf("got a handler: %v, want %v", ok, c.ok)
-			}
-			if !c.ok {
-				return
-			}
 			h := lookupHandler(t, p, attr)
 			if h.Receiver().String() != c.receiver || h.Method() != c.method || h.Ctx().String() != c.ctx {
 				t.Errorf("got the receiver %q, the method %q and the Ctx %q; want %q, %q and %q",
@@ -123,6 +118,16 @@ func TestHandlerAttribute_Handler(t *testing.T) {
 			attr.Expression.Value = "changed"
 			if again := lookupHandler(t, p, attr); again.Method() != c.method {
 				t.Errorf("after a change of the attribute's text %q the handler is %q; want the same handler", written, again.Method())
+			}
+		})
+	}
+	for _, c := range others {
+		t.Run(c.name, func(t *testing.T) {
+			p := firstPackage(t, map[string]string{"state.go": state, "page.templ": head + c.templ})
+			attr := firstExpressionAttribute(t, firstTemplate(t, p).Children)
+			found, _ := p.LookupAttribute(attr)
+			if _, ok := found.(info.HandlerAttribute); ok {
+				t.Fatalf("the attribute %s is a handler attribute, want another kind", attr.Key.String())
 			}
 		})
 	}
@@ -151,10 +156,12 @@ func TestPackage_LookupHandlers(t *testing.T) {
 		{
 			name:  "a template without a handler",
 			templ: "templ page(lv bennu.Ctx, c *Counter) {\n\t<p>Hi</p>\n}\n",
+			want:  nil,
 		},
 		{
 			name:  "a plain template",
 			templ: "templ page(c *Counter) {\n\t<button phx-click={ c.Inc }>+</button>\n}\n",
+			want:  nil,
 		},
 	}
 	for _, c := range cases {
@@ -205,8 +212,11 @@ func TestHandler_Decl(t *testing.T) {
 			params:   []string{"lv bennu.Ctx"},
 		},
 		{
-			name:  "a field of a function type",
-			state: "type Counter struct{ Inc func(bennu.Ctx) }\n",
+			name:     "a field of a function type",
+			state:    "type Counter struct{ Inc func(bennu.Ctx) }\n",
+			ok:       false,
+			receiver: "",
+			params:   nil,
 		},
 	}
 	for _, c := range cases {

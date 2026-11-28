@@ -28,3 +28,6 @@ func (e Expression) Type() Type {
 func (e Expression) Imports() []Import {
 	return slices.Clone(e.imports)
 }
+
+// zeroExpression is the result for an expression that the type check does not hold.
+var zeroExpression Expression

@@ -64,7 +64,7 @@ func chooseFiles(dir string, all []source, paths []string) ([]source, error) {
 	for _, path := range paths {
 		abs, err := filepath.Abs(path)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("resolve %s: %w", path, err)
 		}
 		i := slices.IndexFunc(all, func(s source) bool { return s.file.Path() == abs })
 		if i < 0 {
@@ -92,8 +92,9 @@ func write(sources []source) error {
 		outs = append(outs, generated...)
 	}
 	for _, o := range outs {
+		//nolint:gosec // A generated source file has the mode of a source file.
 		if err := os.WriteFile(o.Path(), o.Text(), 0o644); err != nil {
-			return err
+			return fmt.Errorf("write %s: %w", o.Path(), err)
 		}
 	}
 	return nil

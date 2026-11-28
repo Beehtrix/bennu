@@ -31,7 +31,8 @@ func (c TemplateCall) Callee() Template {
 //	@cellPanel(lv, &b.Left)    the field Left, in a template with lv bennu.Ctx and b *Board
 func (c TemplateCall) Path() (Path, bool) {
 	if c.path == nil {
-		return Path{}, false
+		var zero Path
+		return zero, false
 	}
 	return *c.path, true
 }
@@ -55,12 +56,12 @@ func collectTemplateCalls(files []TemplFile, decls *typecheck.Declarations) map[
 			}
 			decl, ok := decls.LookupFunctionDecl(node)
 			if !ok {
-				callers[dir] = append(callers[dir], caller{node: node})
+				callers[dir] = append(callers[dir], caller{node: node, template: zeroTemplate})
 				continue
 			}
 			templ, ok := newTemplDecl(decl)
 			if !ok {
-				callers[dir] = append(callers[dir], caller{node: node})
+				callers[dir] = append(callers[dir], caller{node: node, template: zeroTemplate})
 				continue
 			}
 			template := newTemplate(templ)

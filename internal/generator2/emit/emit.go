@@ -74,7 +74,7 @@ func templCode(f info.TemplFile) ([]byte, error) {
 // componentCode returns the Go source with a tree function for each live
 // template of a templ file, or nil for a file without one.
 func componentCode(p *info.Package, f info.TemplFile) ([]byte, error) {
-	w := &codeEmitter{templPath: f.Path()}
+	w := newCodeEmitter(f.Path())
 	live := false
 	var handlers []info.Handler
 	for _, n := range f.Tree().Nodes {
@@ -111,7 +111,7 @@ func componentCode(p *info.Package, f info.TemplFile) ([]byte, error) {
 	}
 	formatted, err := format.Source(w.source(f.Tree().Package.Expression.Value))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("internal error: format the live file of %s: %w", f.Path(), err)
 	}
 	return gosrc.PlaceDirectives(formatted, f.ComponentPath()), nil
 }
@@ -133,4 +133,12 @@ func (w *codeEmitter) source(packageClause string) []byte {
 	})
 	head := qudyCapture(func() { w.emitHeader(packageClause, imports) })
 	return append([]byte(head), w.out.Bytes()...)
+}
+
+// newCodeEmitter creates an emitter with no output, for the templ file at
+// templPath.
+func newCodeEmitter(templPath string) *codeEmitter {
+	var w codeEmitter
+	w.templPath = templPath
+	return &w
 }

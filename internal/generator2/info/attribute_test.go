@@ -104,11 +104,11 @@ func (c *Card) Open(lv bennu.Ctx) {}
 
 func TestPackage_LookupAttribute_Unknown(t *testing.T) {
 	p := firstPackage(t, hello)
-	if got, ok := p.LookupAttribute(&parser.ExpressionAttribute{}); ok || got != nil {
+	if got, ok := p.LookupAttribute(new(parser.ExpressionAttribute)); ok || got != nil {
 		t.Errorf("got %v, %v for an attribute of no loaded file; want nil, false", got, ok)
 	}
 	var zero info.Package
-	if got, ok := zero.LookupAttribute(&parser.ExpressionAttribute{}); ok || got != nil {
+	if got, ok := zero.LookupAttribute(new(parser.ExpressionAttribute)); ok || got != nil {
 		t.Errorf("got %v, %v from a zero Package; want nil, false", got, ok)
 	}
 }

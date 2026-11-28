@@ -48,19 +48,22 @@ func TestPackage_LookupExpression(t *testing.T) {
 		imports []string // each as "name path", with an empty name for the package's own
 	}{
 		{
-			name:  "a field of the state",
-			templ: live("", "<p>{ c.Count }</p>"),
-			typ:   "int",
+			name:    "a field of the state",
+			templ:   live("", "<p>{ c.Count }</p>"),
+			typ:     "int",
+			imports: nil,
 		},
 		{
-			name:  "an expression inside nested elements",
-			templ: live("", "<div><p>{ c.Name }</p></div>"),
-			typ:   "string",
+			name:    "an expression inside nested elements",
+			templ:   live("", "<div><p>{ c.Name }</p></div>"),
+			typ:     "string",
+			imports: nil,
 		},
 		{
-			name:  "a pointer to a type of the package",
-			templ: live("", "<p>{ c.Next }</p>"),
-			typ:   "*Counter",
+			name:    "a pointer to a type of the package",
+			templ:   live("", "<p>{ c.Next }</p>"),
+			typ:     "*Counter",
+			imports: nil,
 		},
 		{
 			name:    "a call of a function of an imported package",
@@ -81,9 +84,10 @@ func TestPackage_LookupExpression(t *testing.T) {
 			imports: []string{" time"},
 		},
 		{
-			name:  "an expression of a plain template",
-			templ: "package page\n\ntempl view(c *Counter) {\n\t<p>{ c.Count }</p>\n}\n",
-			typ:   "int",
+			name:    "an expression of a plain template",
+			templ:   "package page\n\ntempl view(c *Counter) {\n\t<p>{ c.Count }</p>\n}\n",
+			typ:     "int",
+			imports: nil,
 		},
 	}
 	for _, c := range cases {
@@ -110,7 +114,7 @@ func TestPackage_LookupExpression_Unknown(t *testing.T) {
 		"state.go":   "package page\n\ntype Counter struct{ Title string }\n",
 		"page.templ": "package page\n\nimport \"github.com/bilus/bennu\"\n\ntempl page(lv bennu.Ctx, c *Counter) {\n\t<p>Hi</p>\n}\n",
 	})
-	if _, ok := p.LookupExpression(&parser.Expression{Value: "c.Count"}); ok {
+	if _, ok := p.LookupExpression(new(parser.Expression)); ok {
 		t.Error("the package knows an expression of no loaded file")
 	}
 }

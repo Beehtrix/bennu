@@ -90,6 +90,8 @@ func ParseDeclarations(sources []Source) (*Declarations, error) {
 		checkFiles: map[string]Source{},
 		templates:  collectTemplates(sources),
 		decls:      map[*parser.HTMLTemplate]FunctionDecl{},
+		pkgs:       nil,
+		err:        nil,
 	}
 	if len(sources) == 0 {
 		return d, nil
@@ -134,7 +136,8 @@ func ParseDeclarations(sources []Source) (*Declarations, error) {
 		}
 		errs = append(errs, compileErrors(pkg, sources)...)
 	}
-	if d.err = errors.Join(errs...); d.err != nil {
+	// The caller reads compile errors from Err.
+	if d.err = errors.Join(errs...); len(errs) > 0 {
 		return d, nil
 	}
 	for at, t := range d.templates {
@@ -195,7 +198,7 @@ func absolute(paths ...string) ([]string, error) {
 	for i, path := range paths {
 		a, err := filepath.Abs(path)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("resolve %s: %w", path, err)
 		}
 		abs[i] = a
 	}
@@ -269,10 +272,12 @@ func templateFuncs(pkg *packages.Package, templates map[location]*parser.HTMLTem
 // text from its syntax, each type from the checker.
 func newFunctionDecl(pkg *packages.Package, fn *ast.FuncDecl, checked *types.Signature, isTempl bool) FunctionDecl {
 	sig := FunctionDecl{
-		Name:    fn.Name.Name,
-		IsTempl: isTempl,
-		Generic: checked.TypeParams().Len() > 0 || checked.RecvTypeParams().Len() > 0,
-		Imports: collectImportsInFuncDecl(pkg, fn),
+		Name:     fn.Name.Name,
+		IsTempl:  isTempl,
+		Generic:  checked.TypeParams().Len() > 0 || checked.RecvTypeParams().Len() > 0,
+		Imports:  collectImportsInFuncDecl(pkg, fn),
+		Receiver: nil,
+		Params:   nil,
 	}
 	if fn.Recv != nil && checked.Recv() != nil {
 		receivers := paramsOf(pkg.Fset, fn.Recv, func(int) types.Type { return checked.Recv().Type() })
@@ -289,7 +294,7 @@ func newFunctionDecl(pkg *packages.Package, fn *ast.FuncDecl, checked *types.Sig
 func paramsOf(fset *token.FileSet, fields *ast.FieldList, checkedType func(i int) types.Type) []Param {
 	var params []Param
 	add := func(name string, field *ast.Field) {
-		params = append(params, Param{Name: name, Type: Type{Type: checkedType(len(params)), Fragment: sourceText(fset, field.Type)}})
+		params = append(params, Param{Name: name, Type: Type{Type: checkedType(len(params)), Fragment: sourceText(fset, field.Type), Results: nil}})
 	}
 	for _, field := range fields.List {
 		if len(field.Names) == 0 {
