@@ -9,16 +9,16 @@ import (
 	"github.com/bilus/bennu/internal/generator2/info"
 )
 
-// lookupHandler returns the handler of an attribute that binds an event to
-// a method. It fails the test for every other attribute.
-func lookupHandler(t *testing.T, p *info.Package, a *parser.ExpressionAttribute) info.Handler {
+// lookupHandlerAttribute returns an attribute that binds an event to a
+// method. It fails the test for every other attribute.
+func lookupHandlerAttribute(t *testing.T, p *info.Package, a *parser.ExpressionAttribute) info.HandlerAttribute {
 	t.Helper()
 	found, _ := p.LookupAttribute(a)
 	handler, ok := found.(info.HandlerAttribute)
 	if !ok {
 		t.Fatalf("the attribute %s is %T, want a handler attribute", a.Key.String(), found)
 	}
-	return handler.Handler()
+	return handler
 }
 
 // firstExpressionAttribute returns the first attribute with an expression
@@ -53,7 +53,7 @@ func findExpressionAttribute(nodes []parser.Node) *parser.ExpressionAttribute {
 	return nil
 }
 
-func TestHandlerAttribute_Handler(t *testing.T) {
+func TestHandlerAttribute(t *testing.T) {
 	const (
 		head  = "package page\n\nimport \"github.com/bilus/bennu\"\n\n"
 		state = head + "type Counter struct{ Count int }\n\nfunc (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }\n\nfunc (c *Counter) Label() string { return \"inc\" }\n\nvar other = &Counter{}\n"
@@ -110,13 +110,13 @@ func TestHandlerAttribute_Handler(t *testing.T) {
 			p := firstPackage(t, map[string]string{"state.go": state, "page.templ": head + c.templ})
 			attr := firstExpressionAttribute(t, firstTemplate(t, p).Children)
 			written := attr.Expression.Value
-			h := lookupHandler(t, p, attr)
+			h := lookupHandlerAttribute(t, p, attr)
 			if h.Receiver().String() != c.receiver || h.Method() != c.method || h.Ctx().String() != c.ctx {
 				t.Errorf("got the receiver %q, the method %q and the Ctx %q; want %q, %q and %q",
 					h.Receiver(), h.Method(), h.Ctx(), c.receiver, c.method, c.ctx)
 			}
 			attr.Expression.Value = "changed"
-			if again := lookupHandler(t, p, attr); again.Method() != c.method {
+			if again := lookupHandlerAttribute(t, p, attr); again.Method() != c.method {
 				t.Errorf("after a change of the attribute's text %q the handler is %q; want the same handler", written, again.Method())
 			}
 		})
@@ -178,7 +178,7 @@ func TestPackage_LookupHandlers(t *testing.T) {
 	}
 }
 
-func TestHandler_Decl(t *testing.T) {
+func TestHandlerAttribute_Decl(t *testing.T) {
 	const (
 		head  = "package page\n\nimport \"github.com/bilus/bennu\"\n\n"
 		templ = head + "templ page(lv bennu.Ctx, c *Counter) {\n\t<button phx-click={ c.Inc }>+</button>\n}\n"
@@ -222,7 +222,7 @@ func TestHandler_Decl(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			p := firstPackage(t, map[string]string{"state.go": head + c.state, "page.templ": templ})
-			h := lookupHandler(t, p, firstExpressionAttribute(t, firstTemplate(t, p).Children))
+			h := lookupHandlerAttribute(t, p, firstExpressionAttribute(t, firstTemplate(t, p).Children))
 			decl, ok := h.Decl()
 			if ok != c.ok {
 				t.Fatalf("got a declaration: %v, want %v", ok, c.ok)

@@ -21,7 +21,7 @@ import (
 //	livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](c.Inc))
 //
 //line call_qudy.go:21
-func emitHandlerCall(h info.Handler, witnessed string) {
+func emitHandlerCall(h info.HandlerAttribute, witnessed string) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { emitOutsideCapture(format, args...) })
 //line call_qudy.go:22
 	qudyOut(`livegen.On(%v, %q, %v)`, h.Ctx().Name(), fmt.Sprint(h.Method()), witnessed)

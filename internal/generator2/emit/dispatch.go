@@ -19,7 +19,7 @@ type dispatchTable struct {
 // sorted by the type as written.
 //
 //	c.Inc and c.Dec of c *Counter    one table of *Counter with Dec and Inc
-func dispatchTables(handlers []info.Handler) []dispatchTable {
+func dispatchTables(handlers []info.HandlerAttribute) []dispatchTable {
 	byType := map[string]dispatchTable{}
 	for _, h := range handlers {
 		key := h.Receiver().Type().String()

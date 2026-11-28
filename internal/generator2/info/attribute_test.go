@@ -19,7 +19,7 @@ func describeAttribute(a info.Attribute) string {
 	variant := fmt.Sprintf("%T", a)
 	switch a := a.(type) {
 	case info.HandlerAttribute:
-		return variant + " " + a.Handler().Method()
+		return variant + " " + a.Method()
 	case info.ValueAttribute:
 		return variant + " " + a.Expression().Type().String()
 	case info.URLAttribute:
@@ -114,8 +114,8 @@ func TestPackage_LookupAttribute_Unknown(t *testing.T) {
 }
 
 func TestAttribute_Zero(t *testing.T) {
-	if h := (info.HandlerAttribute{}).Handler(); h.Method() != "" {
-		t.Errorf("a zero HandlerAttribute has the method %q, want none", h.Method())
+	if m := (info.HandlerAttribute{}).Method(); m != "" {
+		t.Errorf("a zero HandlerAttribute has the method %q, want none", m)
 	}
 	expressions := map[string]info.Expression{
 		"ValueAttribute": info.ValueAttribute{}.Expression(),

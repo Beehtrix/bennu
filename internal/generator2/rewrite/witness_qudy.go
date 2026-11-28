@@ -11,7 +11,7 @@ import "github.com/bilus/bennu/internal/generator2/info"
 // of another signature.
 //
 //	livegen.Method[func(bennu.Ctx)](c.Inc)
-func emitHandlerWitness(h info.Handler, method string) {
+func emitHandlerWitness(h info.HandlerAttribute, method string) {
 	//`livegen.Method[func(~{h.Ctx().Type()})](~method)\
 }
 

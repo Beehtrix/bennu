@@ -1,0 +1,214 @@
+# White space, comments and mistakes in an expression's text.
+
+- name: two spaces before a value
+  state: |
+    var name = "Ann"
+  body: <p>{  name }</p>
+  steps:
+    - want: <p>Ann</p>
+
+- name: a tab before a value
+  state: |
+    var name = "Ann"
+  body: "<p>{\tname }</p>"
+  steps:
+    - want: <p>Ann</p>
+
+- name: a value on a line of its own
+  state: |
+    var name = "Ann"
+  body: |-
+    <p>{
+      name
+    }</p>
+  steps:
+    - want: <p>Ann</p>
+
+- name: a call over several lines
+  state: |
+    var name = "Ann"
+
+    func repeat(s string, n int) string {
+    	out := ""
+    	for range n {
+    		out += s
+    	}
+    	return out
+    }
+  body: |-
+    <p>{
+      repeat(
+        name,
+        2,
+      )
+    }</p>
+  steps:
+    - want: <p>AnnAnn</p>
+
+- name: a comment before a value
+  state: |
+    var name = "Ann"
+  body: <p>{ /* c */ name }</p>
+  steps:
+    - want: <p>Ann</p>
+
+- name: a comment on a line of its own before a value
+  state: |
+    var name = "Ann"
+  body: |-
+    <p>{
+      // a note
+      name
+    }</p>
+  steps:
+    - want: <p>Ann</p>
+
+- name: a comment before an attribute's value
+  state: |
+    var name = "Ann"
+  body: <p title={ /* c */ name }>x</p>
+  steps:
+    - want: <p title="Ann">x</p>
+
+- name: a comment before a handler
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Counter struct{ Count int }
+
+    func (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p id="n">{ c.Count }</p>
+      <button id="inc" phx-click={ /* c */ c.Inc }>+</button>
+    }
+  new: "&Counter{}"
+  steps:
+    - want: "0"
+      in: "#n"
+    - click: "#inc"
+    - want: "1"
+      in: "#n"
+
+- name: an empty text expression
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p>{ }</p>
+    }
+  error: "page.templ:6:8: an expression in braces is empty"
+
+- name: an empty text expression in a plain template
+  templ: |
+    templ view(name string) {
+      <p>{ }</p>
+    }
+  error: "page.templ:4:8: an expression in braces is empty"
+
+- name: a comment alone in a text expression
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p>{ /* nothing */ }</p>
+    }
+  error: "page.templ:6:8: an expression in braces is empty"
+
+- name: an empty attribute value
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p title={ }>x</p>
+    }
+  error: "page.templ:6:14: an expression in braces is empty"
+
+- name: an empty handler
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <button phx-click={ }>+</button>
+    }
+  error: "page.templ:6:23: an expression in braces is empty"
+
+- name: a text expression that is no Go
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p>{ c. }</p>
+    }
+  error: "page.templ:6:11: expected selector or type assertion, found the closing brace"
+
+- name: a line comment after a value
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p>{ c.Count // note }</p>
+    }
+  error: "page.templ:9:1: <p>: close tag not found"
+
+- name: a line comment after a value on a line of its own
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p>{
+        c.Count // note
+      }</p>
+    }
+  error: "page.templ:7:13: a // comment after a value breaks the expression: move it before the value"
+
+- name: a mistake after two spaces
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p>{  c.Missing }</p>
+    }
+  error: "page.templ:6:11: c.Missing undefined (type *Counter has no field or method Missing)"
+
+- name: a mistake after a comment
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p>{ /* c */ c.Missing }</p>
+    }
+  error: "page.templ:6:18: c.Missing undefined (type *Counter has no field or method Missing)"
+
+- name: a mistake on a later line of an expression
+  state: |
+    type Counter struct{ Count int }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p>{
+        c.Missing
+      }</p>
+    }
+  error: "page.templ:7:7: c.Missing undefined (type *Counter has no field or method Missing)"

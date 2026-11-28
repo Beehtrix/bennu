@@ -22,12 +22,11 @@ import (
 
 // Declarations holds type-checked declarations of .templ files.
 type Declarations struct {
-	sources    []Source
-	checkFiles map[string]Source // by the absolute path of the type check file
-	pkgs       []*packages.Package
-	templates  map[location]*parser.HTMLTemplate
-	decls      map[*parser.HTMLTemplate]FunctionDecl
-	err        error
+	sources   []Source
+	pkgs      []*packages.Package
+	templates map[location]*parser.HTMLTemplate
+	decls     map[*parser.HTMLTemplate]FunctionDecl
+	err       error
 }
 
 // Source is one templ file with its AST tree.
@@ -86,12 +85,11 @@ type Import struct {
 // ParseDeclarations type checks the declarations of the templ files.
 func ParseDeclarations(sources []Source) (*Declarations, error) {
 	d := &Declarations{
-		sources:    sources,
-		checkFiles: map[string]Source{},
-		templates:  collectTemplates(sources),
-		decls:      map[*parser.HTMLTemplate]FunctionDecl{},
-		pkgs:       nil,
-		err:        nil,
+		sources:   sources,
+		templates: collectTemplates(sources),
+		decls:     map[*parser.HTMLTemplate]FunctionDecl{},
+		pkgs:      nil,
+		err:       nil,
 	}
 	if len(sources) == 0 {
 		return d, nil
@@ -99,14 +97,21 @@ func ParseDeclarations(sources []Source) (*Declarations, error) {
 	overlay := map[string][]byte{}
 	var dirs []string
 	for _, s := range sources {
-		abs, err := absolute(s.Path, s.TemplGoPath, s.ComponentPath)
+		absSourcePath, err := absolute(s.Path)
 		if err != nil {
 			return nil, err
 		}
-		d.checkFiles[abs[1]] = s
-		overlay[abs[1]] = buildCheckFileSource(s, false)
-		overlay[abs[2]] = []byte(s.Tree.Package.Expression.Value + "\n")
-		if dir := filepath.Dir(abs[0]); !slices.Contains(dirs, dir) {
+		absTemplGoPath, err := absolute(s.TemplGoPath)
+		if err != nil {
+			return nil, err
+		}
+		absComponentPath, err := absolute(s.ComponentPath)
+		if err != nil {
+			return nil, err
+		}
+		overlay[absTemplGoPath] = buildCheckFileSource(s, false /* declarations only */)
+		overlay[absComponentPath] = []byte(s.Tree.Package.Expression.Value + "\n")
+		if dir := filepath.Dir(absSourcePath); !slices.Contains(dirs, dir) {
 			dirs = append(dirs, dir)
 		}
 	}
@@ -192,15 +197,26 @@ func (d *Declarations) Err() error {
 	return d.err
 }
 
-// absolute returns the absolute form of each path.
-func absolute(paths ...string) ([]string, error) {
-	abs := make([]string, len(paths))
-	for i, path := range paths {
-		a, err := filepath.Abs(path)
-		if err != nil {
-			return nil, fmt.Errorf("resolve %s: %w", path, err)
+// findSource returns the templ file whose type check file stands at the
+// absolute path, and false for any other file.
+func (d *Declarations) findSource(absPath string) (Source, bool) {
+	for _, s := range d.sources {
+		// The type check file stands at the path of templ's own Go file.
+		// absolute fails only for a relative path without a working
+		// directory, and that path matches no file.
+		if abs, err := absolute(s.TemplGoPath); err == nil && abs == absPath {
+			return s, true
 		}
-		abs[i] = a
+	}
+	var zero Source
+	return zero, false
+}
+
+// absolute returns an absolute form of the path.
+func absolute(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve %s: %w", path, err)
 	}
 	return abs, nil
 }
@@ -222,6 +238,11 @@ func locationOf(path string, e parser.Expression) location {
 //	/*line page.templ:5:7*/
 func (l location) lineDirective() string {
 	return fmt.Sprintf("/*line %s:%d:%d*/", l.path, l.line, l.col)
+}
+
+// String formats the location as path:line:col.
+func (l location) String() string {
+	return fmt.Sprintf("%s:%d:%d", l.path, l.line, l.col)
 }
 
 // buildCheckFileSource returns the text of a templ file's type check file, for

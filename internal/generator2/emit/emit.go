@@ -76,7 +76,7 @@ func templCode(f info.TemplFile) ([]byte, error) {
 func componentCode(p *info.Package, f info.TemplFile) ([]byte, error) {
 	w := newCodeEmitter(f.Path())
 	live := false
-	var handlers []info.Handler
+	var handlers []info.HandlerAttribute
 	for _, n := range f.Tree().Nodes {
 		node, ok := n.(*parser.HTMLTemplate)
 		if !ok {

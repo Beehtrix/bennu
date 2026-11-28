@@ -11,7 +11,7 @@ import (
 // signature.
 //
 //	c.Inc    livegen.Method[func(bennu.Ctx)](/*line page.templ:6:23*/c.Inc/*line page_templ.go:41:95*/)
-func witnessedHandler(h info.Handler, method parser.Expression, templPath string) string {
+func witnessedHandler(h info.HandlerAttribute, method parser.Expression, templPath string) string {
 	pinned := marked(method, templPath)
 	return qudyCapture(func() { emitHandlerWitness(h, pinned) })
 }

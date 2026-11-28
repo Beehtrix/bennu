@@ -116,9 +116,7 @@ func %v%v {
 	}
 }
 
-// emitCSSDecl writes the function of a css declaration, as templ declares
-// it. With definitions it holds each property's expression as a value, so
-// the compiler checks it and counts its imports as used.
+// emitCSSDecl writes the function of a css declaration.
 //
 //	func /*line page.templ:3:5*/bar(px int) templ.CSSClass {
 //		func(any, ...error) {}(/*line page.templ:4:12*/fmt.Sprintf("%dpx", px))
@@ -126,29 +124,29 @@ func %v%v {
 //	}
 func emitCSSDecl(path string, n *parser.CSSTemplate, definitions bool) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { emitOutsideCapture(format, args...) })
-//line checkfile_qudy.go:91
+//line checkfile_qudy.go:89
 	at := locationOf(path, n.Expression)
-//line checkfile_qudy.go:92
+//line checkfile_qudy.go:90
 	qudyOut(`
 func %v%v templ.CSSClass {
-`, /*line checkfile_qudy.go:93*/ at.lineDirective(), n.Expression.Value)
-//line checkfile_qudy.go:94
+`, /*line checkfile_qudy.go:91*/ at.lineDirective(), n.Expression.Value)
+//line checkfile_qudy.go:92
 	if definitions {
 		for _, p := range n.Properties {
 			if e, ok := p.(*parser.ExpressionCSSProperty); ok && e.Value != nil {
 				at := locationOf(path, e.Value.Expression)
-//line checkfile_qudy.go:97
+//line checkfile_qudy.go:95
 				qudyOut(`	func(any, ...error) {}(%v%v)
 `, at.lineDirective(), e.Value.Expression.Value)
-//line checkfile_qudy.go:99
+//line checkfile_qudy.go:97
 			}
 		}
 	}
-//line checkfile_qudy.go:102
+//line checkfile_qudy.go:100
 	qudyOut(`	return nil
 }
 `)
-//line checkfile_qudy.go:104
+//line checkfile_qudy.go:102
 }
 
 // importsTempl reports whether the templ file imports templ's package under
@@ -169,7 +167,7 @@ func importsTempl(s Source) bool {
 //	func(...any) {}("color:red", m)    a list of styles
 //
 // For a list it returns the expression that holds the items.
-func unwrapExpression(stmt ast.Stmt, e bodyExpression) (ast.Expr, bool) {
+func unwrapExpression(stmt ast.Stmt, e uncheckedExpression) (ast.Expr, bool) {
 	switch stmt := stmt.(type) {
 	case *ast.ExprStmt:
 		if e.kind == handlerExpression || e.kind == styleExpression {

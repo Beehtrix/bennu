@@ -10,40 +10,29 @@ import (
 	"github.com/bilus/bennu/internal/generator2/info/internal/typecheck"
 )
 
-// Handler describes a handler attribute: a method of one of the template's
-// parameters, bound to an event.
-//
-//	<button phx-click={ c.Inc }>+</button>
-type Handler struct {
-	ctx      Param
-	receiver Param
-	method   string
-	decl     *FunctionDecl[Func] // nil when the expression names no declared method
-}
-
 // Ctx returns the template's Ctx parameter.
-func (h Handler) Ctx() Param {
-	return h.ctx
+func (a HandlerAttribute) Ctx() Param {
+	return a.ctx
 }
 
 // Receiver returns the template's parameter whose method handles the event.
-func (h Handler) Receiver() Param {
-	return h.receiver
+func (a HandlerAttribute) Receiver() Param {
+	return a.receiver
 }
 
 // Method returns the name of the handling method.
-func (h Handler) Method() string {
-	return h.method
+func (a HandlerAttribute) Method() string {
+	return a.method
 }
 
 // Decl returns the handling method's declaration. It reports false for a
 // handler that names no declared method, such as a field of a function type.
-func (h Handler) Decl() (FunctionDecl[Func], bool) {
-	if h.decl == nil {
+func (a HandlerAttribute) Decl() (FunctionDecl[Func], bool) {
+	if a.decl == nil {
 		var zero FunctionDecl[Func]
 		return zero, false
 	}
-	return *h.decl, true
+	return *a.decl, true
 }
 
 // methodDecl returns the declaration of the method that a handler
@@ -60,30 +49,31 @@ func methodDecl(defs *typecheck.Definitions, a *parser.ExpressionAttribute) *Fun
 	return &decl
 }
 
-// newHandler describes a handler written as a method of one of a live
-// template's parameters after the Ctx. It reports false for an expression
-// of any other form, and for a template whose Ctx has no name.
+// newHandlerAttribute describes an event binding written as a method of one
+// of a live template's parameters after the Ctx. It reports false for an
+// expression of any other form, and for a template whose Ctx has no name.
 //
 //	c.Inc, with the parameters lv bennu.Ctx and c *Counter
-func newHandler(expr string, params []Param) (Handler, bool) {
-	parsed, err := goparser.ParseExpr(expr)
+func newHandlerAttribute(defs *typecheck.Definitions, a *parser.ExpressionAttribute, params []Param) (HandlerAttribute, bool) {
+	parsed, err := goparser.ParseExpr(a.Expression.Value)
 	if err != nil {
-		return zeroHandler, false
+		return zeroHandlerAttribute, false
 	}
 	sel, ok := parsed.(*ast.SelectorExpr)
 	if !ok {
-		return zeroHandler, false
+		return zeroHandlerAttribute, false
 	}
 	name, ok := sel.X.(*ast.Ident)
 	if !ok || len(params) == 0 || params[0].name == "" {
-		return zeroHandler, false
+		return zeroHandlerAttribute, false
 	}
 	i := slices.IndexFunc(params[1:], func(p Param) bool { return p.name == name.Name })
 	if i < 0 {
-		return zeroHandler, false
+		return zeroHandlerAttribute, false
 	}
-	return Handler{ctx: params[0], receiver: params[1:][i], method: sel.Sel.Name, decl: nil}, true
+	return HandlerAttribute{ctx: params[0], receiver: params[1:][i], method: sel.Sel.Name, decl: methodDecl(defs, a)}, true
 }
 
-// zeroHandler is the result beside false: no attribute names a handler.
-var zeroHandler Handler
+// zeroHandlerAttribute is the result beside false: the attribute names no
+// handler.
+var zeroHandlerAttribute HandlerAttribute

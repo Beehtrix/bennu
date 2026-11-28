@@ -50,9 +50,9 @@ func (p *Package) LookupAttribute(a *parser.ExpressionAttribute) (Attribute, boo
 	return found, ok
 }
 
-// LookupHandlers returns all event handlers found in a template, in the same
-// order they appear in the template's source code.
-func (p *Package) LookupHandlers(t *parser.HTMLTemplate) []Handler {
+// LookupHandlers returns all handler attributes found in a template, in the
+// same order they appear in the template's source code.
+func (p *Package) LookupHandlers(t *parser.HTMLTemplate) []HandlerAttribute {
 	return slices.Clone(p.attributes.handlers[t])
 }
 

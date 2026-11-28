@@ -24,7 +24,10 @@ type ExpressionAttribute interface {
 //
 //	<button phx-click={ c.Inc }>
 type HandlerAttribute struct {
-	handler Handler
+	ctx      Param
+	receiver Param
+	method   string
+	decl     *FunctionDecl[Func] // nil when the expression names no declared method
 }
 
 // ValueAttribute holds a value that templ writes as escaped text.
@@ -56,11 +59,6 @@ type StyleAttribute struct{}
 //	<button onclick={ greet(c.Name) }>
 type ScriptAttribute struct{}
 
-// Handler returns the event's handler.
-func (a HandlerAttribute) Handler() Handler {
-	return a.handler
-}
-
 // Expression returns the checked expression of the value.
 func (a ValueAttribute) Expression() Expression {
 	return a.expr
@@ -82,7 +80,7 @@ func (ScriptAttribute) isAttribute()  {}
 // files.
 type attributes struct {
 	byAttribute map[*parser.ExpressionAttribute]Attribute
-	handlers    map[*parser.HTMLTemplate][]Handler // in the order of the markup
+	handlers    map[*parser.HTMLTemplate][]HandlerAttribute // in the order of the markup
 }
 
 // collectAttributes returns the attributes of the files' templates, and the
@@ -90,7 +88,7 @@ type attributes struct {
 func collectAttributes(files []TemplFile, decls *typecheck.Declarations, defs *typecheck.Definitions) attributes {
 	found := attributes{
 		byAttribute: map[*parser.ExpressionAttribute]Attribute{},
-		handlers:    map[*parser.HTMLTemplate][]Handler{},
+		handlers:    map[*parser.HTMLTemplate][]HandlerAttribute{},
 	}
 	for _, f := range files {
 		for _, n := range f.tree.Nodes {
@@ -103,7 +101,7 @@ func collectAttributes(files []TemplFile, decls *typecheck.Declarations, defs *t
 				a := newAttribute(defs, written, params)
 				found.byAttribute[written.attribute] = a
 				if h, ok := a.(HandlerAttribute); ok {
-					found.handlers[node] = append(found.handlers[node], h.handler)
+					found.handlers[node] = append(found.handlers[node], h)
 				}
 			}
 		}
@@ -139,12 +137,10 @@ func newAttribute(defs *typecheck.Definitions, written elementAttribute, livePar
 	kind, _ := typecheck.KindOfAttribute(written.element, a)
 	switch kind {
 	case typecheck.EventAttribute:
-		h, ok := newHandler(a.Expression.Value, liveParams)
-		if !ok {
-			return ValueAttribute{expr: checkedExpression(defs, a)}
+		if h, ok := newHandlerAttribute(defs, a, liveParams); ok {
+			return h
 		}
-		h.decl = methodDecl(defs, a)
-		return HandlerAttribute{handler: h}
+		return ValueAttribute{expr: checkedExpression(defs, a)}
 	case typecheck.URLAttribute:
 		return URLAttribute{expr: checkedExpression(defs, a)}
 	case typecheck.ClassAttribute:

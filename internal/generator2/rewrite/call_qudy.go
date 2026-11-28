@@ -18,7 +18,7 @@ import (
 // becomes
 //
 //	livegen.On(lv, "Inc", livegen.Method[func(bennu.Ctx)](c.Inc))
-func emitHandlerCall(h info.Handler, witnessed string) {
+func emitHandlerCall(h info.HandlerAttribute, witnessed string) {
 	//`livegen.On(~{h.Ctx().Name()}, ~"{h.Method()}, ~witnessed)\
 }
 

@@ -14,7 +14,7 @@ import "github.com/bilus/bennu/internal/generator2/info"
 //	livegen.Method[func(bennu.Ctx)](c.Inc)
 //
 //line witness_qudy.go:14
-func emitHandlerWitness(h info.Handler, method string) {
+func emitHandlerWitness(h info.HandlerAttribute, method string) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { emitOutsideCapture(format, args...) })
 //line witness_qudy.go:15
 	qudyOut(`livegen.Method[func(%v)](%v)`, h.Ctx().Type(), method)

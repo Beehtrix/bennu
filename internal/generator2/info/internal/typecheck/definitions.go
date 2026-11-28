@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"go/ast"
 	goparser "go/parser"
+	"go/scanner"
+	"go/token"
 	"go/types"
 	"slices"
+	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"golang.org/x/tools/go/packages"
@@ -29,12 +32,18 @@ type Definitions struct {
 	err         error
 }
 
-// ParseDefinitions type checks each template's body.
+// ParseDefinitions checks each template's body: its expressions' text, then their types.
 func (d *Declarations) ParseDefinitions() (*Definitions, error) {
 	if d.err != nil {
 		return nil, fmt.Errorf("the declarations have compile errors: %w", d.err)
 	}
 	defs := &Definitions{expressions: map[*parser.Expression]Expression{}, err: nil}
+	// The check file holds each expression as Go code, so one text that is
+	// no Go breaks the whole file. The caller reads these errors from Err.
+	if errs := textErrors(d.sources); len(errs) > 0 {
+		defs.err = errors.Join(errs...)
+		return defs, nil
+	}
 	declared := collectDeclared(d.pkgs)
 	var errs []error
 	for _, pkg := range d.pkgs {
@@ -71,8 +80,7 @@ func (d *Definitions) LookupExpression(e *parser.Expression) (Expression, bool) 
 	return checked, ok
 }
 
-// Err returns the compile errors of the templates' bodies as one error, in
-// the compiler's order and with the compiler's text, or nil.
+// Err returns the errors in the templates' bodies as one error, or nil.
 func (d *Definitions) Err() error {
 	return d.err
 }
@@ -87,13 +95,14 @@ func (d *Declarations) checkDefinitions(pkg *packages.Package) (*packages.Packag
 	files := slices.Clone(pkg.Syntax)
 	hasTemplates := false
 	for i, path := range pkg.CompiledGoFiles {
-		s, ok := d.checkFiles[path]
+		s, ok := d.findSource(path)
 		if !ok {
 			continue
 		}
 		hasTemplates = true
-		// templ's parser has already parsed each expression as Go.
-		file, err := goparser.ParseFile(pkg.Fset, path, buildCheckFileSource(s, true), goparser.SkipObjectResolution)
+		// ParseDefinitions has reported each expression that is no Go.
+		file, err := goparser.ParseFile(pkg.Fset, path, buildCheckFileSource(s, true /* include definitions */),
+			goparser.SkipObjectResolution)
 		if err != nil {
 			return nil, fmt.Errorf("internal error: the type check file of %s: %w", s.Path, err)
 		}
@@ -102,7 +111,7 @@ func (d *Declarations) checkDefinitions(pkg *packages.Package) (*packages.Packag
 	if !hasTemplates {
 		return nil, nil
 	}
-	checked := &packages.Package{
+	checkedPackage := &packages.Package{
 		PkgPath: pkg.PkgPath,
 		Fset:    pkg.Fset,
 		Syntax:  files,
@@ -117,7 +126,7 @@ func (d *Declarations) checkDefinitions(pkg *packages.Package) (*packages.Packag
 		Sizes:    pkg.TypesSizes,
 		Error: func(err error) {
 			if e, ok := err.(types.Error); ok {
-				checked.TypeErrors = append(checked.TypeErrors, e)
+				checkedPackage.TypeErrors = append(checkedPackage.TypeErrors, e)
 			}
 		},
 	}
@@ -126,8 +135,8 @@ func (d *Declarations) checkDefinitions(pkg *packages.Package) (*packages.Packag
 	}
 	// The errors arrive through conf.Error, and a package with errors
 	// still has the types of its correct parts.
-	checked.Types, _ = conf.Check(pkg.PkgPath, pkg.Fset, files, checked.TypesInfo)
-	return checked, nil
+	checkedPackage.Types, _ = conf.Check(pkg.PkgPath, pkg.Fset, files, checkedPackage.TypesInfo)
+	return checkedPackage, nil
 }
 
 // loadedImporter resolves an import path to the loaded package's types.
@@ -144,13 +153,33 @@ func (l loadedImporter) Import(path string) (*types.Package, error) {
 	return pkg.Types, nil
 }
 
+// textErrors returns an error for each expression of the sources' templates
+// whose text the check file cannot hold, in the order of the markup.
+func textErrors(sources []Source) []error {
+	var errs []error
+	for _, s := range sources {
+		for _, n := range s.Tree.Nodes {
+			t, ok := n.(*parser.HTMLTemplate)
+			if !ok {
+				continue
+			}
+			for _, e := range collectExpressions(t) {
+				if err := e.textError(s.Path); err != nil {
+					errs = append(errs, err)
+				}
+			}
+		}
+	}
+	return errs
+}
+
 // collectExpressions returns the expressions in a template, in the order they appear.
 //
 //	<p>{ c.Count }</p>    c.Count
 //
 // TODO(bilus): Type-check all types of expressions, with a function body that
 // repeats the template's branches, loops and code blocks.
-func collectExpressions(t *parser.HTMLTemplate) []bodyExpression {
+func collectExpressions(t *parser.HTMLTemplate) []uncheckedExpression {
 	exprs, flat := collectExpressionsInNodes(t.Children)
 	if !flat {
 		return nil
@@ -160,13 +189,13 @@ func collectExpressions(t *parser.HTMLTemplate) []bodyExpression {
 
 // collectExpressionsInNodes returns the expression the nodes contain, in the order they
 // appear,
-func collectExpressionsInNodes(nodes []parser.Node) ([]bodyExpression, bool) {
-	var exprs []bodyExpression
+func collectExpressionsInNodes(nodes []parser.Node) ([]uncheckedExpression, bool) {
+	var exprs []uncheckedExpression
 	for _, n := range nodes {
 		switch n := n.(type) {
 		case *parser.Text, *parser.Whitespace, *parser.DocType, *parser.HTMLComment, *parser.TemplElementExpression:
 		case *parser.StringExpression:
-			exprs = append(exprs, bodyExpression{expr: &n.Expression, kind: 0})
+			exprs = append(exprs, uncheckedExpression{expr: &n.Expression, kind: 0})
 		case *parser.Element:
 			exprs = append(exprs, attributeExpressions(n)...)
 			below, flat := collectExpressionsInNodes(n.Children)
@@ -185,8 +214,8 @@ func collectExpressionsInNodes(nodes []parser.Node) ([]bodyExpression, bool) {
 // in the order of the markup.
 //
 //	<button title={ c.Label } phx-click={ c.Inc }>+</button>    c.Label, c.Inc
-func attributeExpressions(el *parser.Element) []bodyExpression {
-	var exprs []bodyExpression
+func attributeExpressions(el *parser.Element) []uncheckedExpression {
+	var exprs []uncheckedExpression
 	for _, a := range el.Attributes {
 		ea, ok := a.(*parser.ExpressionAttribute)
 		if !ok {
@@ -205,14 +234,13 @@ func attributeExpressions(el *parser.Element) []bodyExpression {
 			kind = styleExpression
 		case ValueAttribute, URLAttribute, ScriptAttribute:
 		}
-		exprs = append(exprs, bodyExpression{expr: &ea.Expression, kind: kind})
+		exprs = append(exprs, uncheckedExpression{expr: &ea.Expression, kind: kind})
 	}
 	return exprs
 }
 
-// bodyExpression is an expression that the type check file holds in a
-// template's body.
-type bodyExpression struct {
+// uncheckedExpression is an expression in a template's source, before the type check.
+type uncheckedExpression struct {
 	expr *parser.Expression
 	kind expressionKind
 }
@@ -234,7 +262,7 @@ const (
 
 // isList reports whether the expression is a list, which has no type of
 // its own.
-func (e bodyExpression) isList() bool {
+func (e uncheckedExpression) isList() bool {
 	return e.kind == classExpression || e.kind == styleExpression
 }
 
@@ -244,7 +272,7 @@ func (e bodyExpression) isList() bool {
 //
 //	c.Inc(lv)      c.Inc(lv)
 //	c.Inc          _ = c.Inc
-func (e bodyExpression) isStatement() bool {
+func (e uncheckedExpression) isStatement() bool {
 	if e.kind != handlerExpression {
 		return false
 	}
@@ -254,6 +282,80 @@ func (e bodyExpression) isStatement() bool {
 	}
 	_, call := parsed.(*ast.CallExpr)
 	return call
+}
+
+// textError returns an error for an expression that is empty, that is no
+// Go, or that ends in a // comment, and nil for any other.
+//
+//	{ }                  an expression in braces is empty
+//	{ c. }               expected selector or type assertion, found the closing brace
+//	{ c.Count // note    a // comment after a value breaks the expression
+//	}
+func (e uncheckedExpression) textError(path string) error {
+	// A list of classes or styles holds several items, so it is no single
+	// expression.
+	if e.isList() {
+		return nil
+	}
+	at := locationOf(path, *e.expr)
+	// The line directive gives each position in the templ file's terms, as
+	// the check file does.
+	src := at.lineDirective() + e.expr.Value
+	last, ok := lastToken(src)
+	if !ok {
+		return fmt.Errorf("%s: an expression in braces is empty", at)
+	}
+	// Go ends a // comment at the line's end, so the code that the check
+	// file and templ write after the value becomes part of the comment.
+	if last.tok == token.COMMENT && strings.HasPrefix(last.lit, "//") {
+		return fmt.Errorf("%s: a // comment after a value breaks the expression: move it before the value", last.pos)
+	}
+	_, err := goparser.ParseExprFrom(token.NewFileSet(), "", src, goparser.SkipObjectResolution)
+	if err == nil {
+		return nil
+	}
+	var list scanner.ErrorList
+	if !errors.As(err, &list) || len(list) == 0 {
+		return fmt.Errorf("%s: %w", at, err)
+	}
+	// Go's parser reaches the end of the text where templ's closing brace
+	// stands.
+	first := list[0]
+	return fmt.Errorf("%s: %s", first.Pos, strings.ReplaceAll(first.Msg, "'EOF'", "the closing brace"))
+}
+
+// scannedToken is a token of an expression's text, at its place in the
+// templ file.
+type scannedToken struct {
+	pos token.Position
+	tok token.Token
+	lit string
+}
+
+// lastToken returns the last token of a text that starts with a line
+// directive, and false for a text without a token other than comments.
+func lastToken(src string) (scannedToken, bool) {
+	fset := token.NewFileSet()
+	file := fset.AddFile("", fset.Base(), len(src))
+	var s scanner.Scanner
+	s.Init(file, []byte(src), nil, scanner.ScanComments)
+	var last scannedToken
+	hasValue := false
+	for {
+		pos, tok, lit := s.Scan()
+		switch {
+		case tok == token.EOF:
+			return last, hasValue
+		case pos == file.Pos(0):
+			// The line directive itself.
+			continue
+		case tok == token.SEMICOLON && lit == "\n":
+			// Go adds a semicolon at the end of a line.
+			continue
+		}
+		last = scannedToken{pos: fset.Position(pos), tok: tok, lit: lit}
+		hasValue = hasValue || tok != token.COMMENT
+	}
 }
 
 // addExpressions records an expression in the template.

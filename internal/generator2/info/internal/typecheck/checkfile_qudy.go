@@ -119,7 +119,7 @@ func importsTempl(s Source) bool {
 //	func(...any) {}("color:red", m)    a list of styles
 //
 // For a list it returns the expression that holds the items.
-func unwrapExpression(stmt ast.Stmt, e bodyExpression) (ast.Expr, bool) {
+func unwrapExpression(stmt ast.Stmt, e uncheckedExpression) (ast.Expr, bool) {
 	switch stmt := stmt.(type) {
 	case *ast.ExprStmt:
 		if e.kind == handlerExpression || e.kind == styleExpression {
