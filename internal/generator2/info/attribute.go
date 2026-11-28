@@ -97,7 +97,7 @@ func collectAttributes(files []TemplFile, decls *typecheck.Declarations, defs *t
 				continue
 			}
 			params := liveParams(decls, node)
-			for _, written := range elementAttributes(node.Children) {
+			for _, written := range uncheckedAttributes(node.Children) {
 				a := newAttribute(defs, written, params)
 				found.byAttribute[written.attribute] = a
 				if h, ok := a.(HandlerAttribute); ok {
@@ -131,7 +131,7 @@ func liveParams(decls *typecheck.Declarations, node *parser.HTMLTemplate) []Para
 // parameters of a live template. An event binding is a handler only when
 // it names a member of one of those parameters; it holds a value
 // otherwise, such as phx-click={ c.Label() }.
-func newAttribute(defs *typecheck.Definitions, written elementAttribute, liveParams []Param) Attribute {
+func newAttribute(defs *typecheck.Definitions, written uncheckedAttribute, liveParams []Param) Attribute {
 	a := written.attribute
 	// validateAttributes has reported a name that bennu refuses.
 	kind, _ := typecheck.KindOfAttribute(written.element, a)
@@ -164,16 +164,17 @@ func checkedExpression(defs *typecheck.Definitions, a *parser.ExpressionAttribut
 	return newExpression(checked)
 }
 
-// elementAttribute is an attribute with an expression, and its element.
-type elementAttribute struct {
+// uncheckedAttribute is an attribute with an expression, and its element,
+// before the type check.
+type uncheckedAttribute struct {
 	element   *parser.Element
 	attribute *parser.ExpressionAttribute
 }
 
-// elementAttributes returns the attributes with an expression of the nodes
+// uncheckedAttributes returns the attributes with an expression of the nodes
 // and of the elements below them, in the order of the markup.
-func elementAttributes(nodes []parser.Node) []elementAttribute {
-	var found []elementAttribute
+func uncheckedAttributes(nodes []parser.Node) []uncheckedAttribute {
+	var found []uncheckedAttribute
 	for _, n := range nodes {
 		el, ok := n.(*parser.Element)
 		if !ok {
@@ -181,10 +182,10 @@ func elementAttributes(nodes []parser.Node) []elementAttribute {
 		}
 		for _, a := range el.Attributes {
 			if ea, ok := a.(*parser.ExpressionAttribute); ok {
-				found = append(found, elementAttribute{element: el, attribute: ea})
+				found = append(found, uncheckedAttribute{element: el, attribute: ea})
 			}
 		}
-		found = append(found, elementAttributes(el.Children)...)
+		found = append(found, uncheckedAttributes(el.Children)...)
 	}
 	return found
 }
@@ -199,7 +200,7 @@ func validateAttributes(files []TemplFile) error {
 			if !ok {
 				continue
 			}
-			for _, written := range elementAttributes(node.Children) {
+			for _, written := range uncheckedAttributes(node.Children) {
 				if _, err := typecheck.KindOfAttribute(written.element, written.attribute); err != nil {
 					at := written.attribute.Range.From
 					errs = append(errs, generr.WrapTemplateError(f.path, generr.NewSyntaxError(at, "%w", err)))
