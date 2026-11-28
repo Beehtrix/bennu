@@ -6,12 +6,12 @@ linters:
     - nilerr
     - gosec
     - gochecksumtype
-    - exhaustruct
+    - exhaustruct_v5
     - exhaustive
   settings:
-    exhaustruct:
+    exhaustruct_v5:
       # A field left out of these library types keeps the library's default.
-      exclude:
+      ignore-patterns:
         - ^golang\.org/x/tools/go/packages\.(Config|Package)$
         - ^go/types\.(Config|Info)$
     wrapcheck:
