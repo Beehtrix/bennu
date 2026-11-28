@@ -7,15 +7,13 @@ import "testing"
 // TestLoops checks the loop code the bennu CLI writes for each test case.
 func TestLoops(t *testing.T) {
 	runTestCases(t, "loops", func(t *testing.T, c generatorCase) {
-		out, err := generateWith(t, c.State, c.Template)
-		checkGenerated(t, c, withoutDirectives(out), err)
+		checkGenerated(t, c, withoutDirectives(generateIn(t, stateDir(t, c.State), c.Template)))
 	})
 }
 
 // TestLoopRejects checks that the bennu CLI rejects each loop with the test case's reason.
 func TestLoopRejects(t *testing.T) {
 	runTestCases(t, "loop-rejects", func(t *testing.T, c generatorCase) {
-		_, err := generateWith(t, c.State, c.Template)
-		checkRejected(t, c, err)
+		checkRejected(t, c, rejectionIn(t, stateDir(t, c.State), c.Template))
 	})
 }

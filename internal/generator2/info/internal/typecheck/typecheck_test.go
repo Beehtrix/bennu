@@ -48,3 +48,13 @@ func findTemplate(t *testing.T, tree *parser.TemplateFile, name string) *parser.
 	t.Fatalf("the file has no template %s", name)
 	return nil
 }
+
+// lookupExpression returns the definitions' entry for an expression.
+func lookupExpression(t *testing.T, defs *typecheck.Definitions, e *parser.Expression) typecheck.Expression {
+	t.Helper()
+	checked, ok := defs.LookupExpression(e)
+	if !ok {
+		t.Fatalf("the definitions hold no expression %s", e.Value)
+	}
+	return checked
+}

@@ -52,10 +52,7 @@ func TestTemplate_State(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			p := firstPackage(t, map[string]string{"state.go": state, "page.templ": head + c.templ})
-			tmpl, ok := p.LookupTemplate(firstTemplate(t, p))
-			if !ok {
-				t.Fatal("the package does not know the template")
-			}
+			tmpl := lookupFirstTemplate(t, p)
 			ctx, hasCtx := tmpl.Ctx()
 			if hasCtx != (c.ctx != "") || hasCtx && ctx.String() != c.ctx {
 				t.Errorf("got the Ctx %q, %v; want %q", ctx.String(), hasCtx, c.ctx)

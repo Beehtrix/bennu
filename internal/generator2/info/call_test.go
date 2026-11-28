@@ -5,17 +5,32 @@ import (
 	"testing"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/bennu/internal/generator2/info"
 )
 
-// firstTemplateCall returns the first call among the nodes and the elements below
-// them.
-func firstTemplateCall(nodes []parser.Node) *parser.TemplElementExpression {
+// firstTemplateCall returns the first call in the templates of the package's first file.
+func firstTemplateCall(t *testing.T, p *info.Package) *parser.TemplElementExpression {
+	t.Helper()
+	for _, n := range p.Files()[0].Tree().Nodes {
+		if tmpl, ok := n.(*parser.HTMLTemplate); ok {
+			if call := findTemplateCall(tmpl.Children); call != nil {
+				return call
+			}
+		}
+	}
+	t.Fatal("the file has no call")
+	return nil
+}
+
+// findTemplateCall returns the first call among the nodes and the elements below
+// them, or nil.
+func findTemplateCall(nodes []parser.Node) *parser.TemplElementExpression {
 	for _, n := range nodes {
 		switch n := n.(type) {
 		case *parser.TemplElementExpression:
 			return n
 		case *parser.Element:
-			if c := firstTemplateCall(n.Children); c != nil {
+			if c := findTemplateCall(n.Children); c != nil {
 				return c
 			}
 		}
@@ -87,15 +102,7 @@ func TestPackage_LookupTemplateCall(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			p := firstPackage(t, map[string]string{"state.go": state, "page.templ": head + c.templ})
-			var call *parser.TemplElementExpression
-			for _, n := range p.Files()[0].Tree().Nodes {
-				if tmpl, ok := n.(*parser.HTMLTemplate); ok && call == nil {
-					call = firstTemplateCall(tmpl.Children)
-				}
-			}
-			if call == nil {
-				t.Fatal("the file has no call")
-			}
+			call := firstTemplateCall(t, p)
 			got, ok := p.LookupTemplateCall(call)
 			if ok != c.ok {
 				t.Fatalf("got ok %v, want %v", ok, c.ok)
@@ -164,15 +171,7 @@ func TestTemplateCall_Path(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			p := firstPackage(t, map[string]string{"state.go": state, "page.templ": head + c.templ})
-			var node *parser.TemplElementExpression
-			for _, n := range p.Files()[0].Tree().Nodes {
-				if tmpl, ok := n.(*parser.HTMLTemplate); ok && node == nil {
-					node = firstTemplateCall(tmpl.Children)
-				}
-			}
-			if node == nil {
-				t.Fatal("the file has no call")
-			}
+			node := firstTemplateCall(t, p)
 			call, ok := p.LookupTemplateCall(node)
 			if !ok {
 				t.Fatal("the package does not know the call")

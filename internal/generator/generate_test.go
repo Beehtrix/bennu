@@ -16,9 +16,8 @@ import (
 func TestARejectionWritesNoFile(t *testing.T) {
 	runTestCases(t, "rejection-writes-nothing", func(t *testing.T, c generatorCase) {
 		dir := t.TempDir()
-		writeFile(t, filepath.Join(dir, "state.go"), "package fixture\n\nimport \"github.com/bilus/bennu\"\n\n"+c.State+"\n")
-		_, err := generateIn(t, dir, c.Template)
-		checkRejected(t, c, err)
+		writeState(t, dir, c.State)
+		checkRejected(t, c, rejectionIn(t, dir, c.Template))
 		for _, name := range []string{"p_templ.go", "p_live.go"} {
 			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
 				t.Fatalf("the rejection left %s", name)

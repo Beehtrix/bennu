@@ -21,27 +21,36 @@ import (
 )
 
 // generateIn writes the template into dir, runs the bennu CLI, and returns the output.
-func generateIn(t *testing.T, dir, template string) (string, error) {
+func generateIn(t *testing.T, dir, template string) string {
 	t.Helper()
-	path := filepath.Join(dir, "p.templ")
-	src := "package fixture\n\nimport \"github.com/bilus/bennu\"\n\n" + template + "\n"
-	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
-		t.Fatal(err)
+	if err := generator.Generate(writeTemplate(t, dir, template), transform.Default()...); err != nil {
+		t.Fatalf("bennu rejected the template: %v", err)
 	}
-	if err := generator.Generate(path, transform.Default()...); err != nil {
-		return "", err
-	}
-	out, err := os.ReadFile(filepath.Join(dir, "p_live.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(out), nil
+	return readFile(t, filepath.Join(dir, "p_live.go"))
 }
 
 // generate runs the generator over a template, in a directory of its own.
-func generate(t *testing.T, template string) (string, error) {
+func generate(t *testing.T, template string) string {
 	t.Helper()
 	return generateIn(t, t.TempDir(), template)
+}
+
+// rejectionIn writes the template into dir and returns the bennu CLI's rejection of it.
+func rejectionIn(t *testing.T, dir, template string) error {
+	t.Helper()
+	err := generator.Generate(writeTemplate(t, dir, template), transform.Default()...)
+	if err == nil {
+		t.Fatal("bennu accepted the template, want a rejection")
+	}
+	return err
+}
+
+// writeTemplate writes the template into dir as p.templ and returns its path.
+func writeTemplate(t *testing.T, dir, template string) string {
+	t.Helper()
+	path := filepath.Join(dir, "p.templ")
+	writeFile(t, path, "package fixture\n\nimport \"github.com/bilus/bennu\"\n\n"+template+"\n")
+	return path
 }
 
 // withoutDirectives is the generated source without its line directives.
@@ -72,26 +81,26 @@ type compileCase struct {
 	Want    string
 }
 
-// generateWith writes the state's Go source beside the template, then runs the bennu CLI.
-func generateWith(t *testing.T, state, template string) (string, error) {
+// stateDir is a new directory holding the state's Go source.
+func stateDir(t *testing.T, state string) string {
 	t.Helper()
 	dir := t.TempDir()
-	src := "package fixture\n\nimport \"github.com/bilus/bennu\"\n\n" + state + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "state.go"), []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return generateIn(t, dir, template)
+	writeState(t, dir, state)
+	return dir
 }
 
-// generateWithModule runs the bennu CLI in a fixture module copy holding the state.
-func generateWithModule(t *testing.T, fixture, state, template string) (string, error) {
+// stateModule is a copy of a fixture's module holding the state's Go source.
+func stateModule(t *testing.T, fixture, state string) string {
 	t.Helper()
 	dir := fixtureModule(t, fixture)
-	src := "package fixture\n\nimport \"github.com/bilus/bennu\"\n\n" + state + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "state.go"), []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return generateIn(t, dir, template)
+	writeState(t, dir, state)
+	return dir
+}
+
+// writeState writes the state's Go source into dir as state.go.
+func writeState(t *testing.T, dir, state string) {
+	t.Helper()
+	writeFile(t, filepath.Join(dir, "state.go"), "package fixture\n\nimport \"github.com/bilus/bennu\"\n\n"+state+"\n")
 }
 
 // copyFixture copies a testdata directory, with its subdirectories, into a temporary directory.
@@ -108,12 +117,6 @@ func copyTestdata(t *testing.T, dir, name string) {
 	if err := os.CopyFS(dir, os.DirFS(filepath.Join("testdata", name))); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// generateWithFixture runs the generator over a template beside a fixture's files.
-func generateWithFixture(t *testing.T, fixture, template string) (string, error) {
-	t.Helper()
-	return generateIn(t, copyFixture(t, fixture), template)
 }
 
 // compileFixture generates a fixture in its own module and returns the compiler's output.

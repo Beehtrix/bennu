@@ -106,10 +106,7 @@ func TestPackage_LookupTemplate(t *testing.T) {
 				files[name] = text
 			}
 			p := firstPackage(t, files)
-			got, ok := p.LookupTemplate(firstTemplate(t, p))
-			if !ok {
-				t.Fatal("the package has no entry for its own template")
-			}
+			got := lookupFirstTemplate(t, p)
 			sig := got.Decl()
 			if sig.Name() != c.tmpl || sig.ParamList() != c.params || got.IsLive() != c.live {
 				t.Errorf("got %q, %q, live %v; want %q, %q, live %v",

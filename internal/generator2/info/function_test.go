@@ -128,10 +128,7 @@ func TestFunctionDecl(t *testing.T) {
 				files["state.go"] = "package page\n\n" + c.state
 			}
 			p := firstPackage(t, files)
-			tmpl, ok := p.LookupTemplate(firstTemplate(t, p))
-			if !ok {
-				t.Fatal("the package has no entry for its own template")
-			}
+			tmpl := lookupFirstTemplate(t, p)
 			sig := tmpl.Decl()
 			receiver := ""
 			if r, ok := sig.Receiver(); ok {
@@ -170,10 +167,7 @@ func TestFunctionDecl_IsGeneric(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := firstPackage(t, map[string]string{"state.go": state, "page.templ": "package page\n\n" + c.templ})
-			tmpl, ok := p.LookupTemplate(firstTemplate(t, p))
-			if !ok {
-				t.Fatal("the package does not know the template")
-			}
+			tmpl := lookupFirstTemplate(t, p)
 			if got := tmpl.Decl().IsGeneric(); got != c.generic {
 				t.Errorf("IsGeneric is %v, want %v", got, c.generic)
 			}

@@ -37,10 +37,7 @@ func TestType(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			p := firstPackage(t, map[string]string{"state.go": state, "page.templ": c.templ})
-			tmpl, ok := p.LookupTemplate(firstTemplate(t, p))
-			if !ok {
-				t.Fatal("the package does not know the template")
-			}
+			tmpl := lookupFirstTemplate(t, p)
 			got := tmpl.Decl().Params()[c.param].Type()
 			if got.String() != c.text || kindOf(got) != c.kind || got.IsRuntimeCtx() != c.ctx {
 				t.Errorf("got %q, %s, Ctx %v; want %q, %s, Ctx %v", got.String(), kindOf(got), got.IsRuntimeCtx(), c.text, c.kind, c.ctx)
@@ -54,10 +51,7 @@ func TestType_OfAnExpression(t *testing.T) {
 		"state.go":   "package page\n\ntype Counter struct {\n\tCount int\n\tNext  *Counter\n}\n",
 		"page.templ": "package page\n\ntempl view(c *Counter) {\n\t<p>{ c.Next }</p>\n}\n",
 	})
-	e, ok := p.LookupExpression(firstTextExpression(t, firstTemplate(t, p).Children))
-	if !ok {
-		t.Fatal("the package does not know the expression")
-	}
+	e := lookupExpression(t, p, firstTextExpression(t, firstTemplate(t, p).Children))
 	if got := e.Type(); got.String() != "*Counter" || kindOf(got) != "info.Pointer" || got.IsRuntimeCtx() {
 		t.Errorf("got %q, %s, Ctx %v; want *Counter, info.Pointer, no Ctx", got.String(), kindOf(got), got.IsRuntimeCtx())
 	}
@@ -81,10 +75,7 @@ func TestType_OfAHandler(t *testing.T) {
 				"page.templ": "package page\n\nimport \"github.com/bilus/bennu\"\n\ntempl page(lv bennu.Ctx, c *Counter) {\n\t<button phx-click={ " + c.handler + " }>+</button>\n}\n",
 			})
 			attr := firstExpressionAttribute(t, firstTemplate(t, p).Children)
-			e, ok := p.LookupExpression(&attr.Expression)
-			if !ok {
-				t.Fatal("the package does not know the expression")
-			}
+			e := lookupExpression(t, p, &attr.Expression)
 			if got := e.Type(); got.String() != c.text || kindOf(got) != c.kind {
 				t.Errorf("got %q, %s; want %q, %s", got.String(), kindOf(got), c.text, c.kind)
 			}
@@ -148,10 +139,7 @@ type State struct {
 				"state.go":   state,
 				"page.templ": "package page\n\ntempl view(s *State) {\n\t<p>{ " + c.expr + " }</p>\n}\n",
 			})
-			e, ok := p.LookupExpression(firstTextExpression(t, firstTemplate(t, p).Children))
-			if !ok {
-				t.Fatal("the package does not know the expression")
-			}
+			e := lookupExpression(t, p, firstTextExpression(t, firstTemplate(t, p).Children))
 			if got := e.Type().IsStringer(); got != c.stringer {
 				t.Errorf("IsStringer is %v for %s of the type %s, want %v", got, c.expr, e.Type(), c.stringer)
 			}
@@ -204,10 +192,7 @@ func TestPointer_Elem(t *testing.T) {
 				"state.go":   state,
 				"page.templ": "package page\n\ntempl view(" + c.params + ") {\n\t<p>x</p>\n}\n",
 			})
-			tmpl, ok := p.LookupTemplate(firstTemplate(t, p))
-			if !ok {
-				t.Fatal("the package does not know the template")
-			}
+			tmpl := lookupFirstTemplate(t, p)
 			ptr, ok := tmpl.Decl().Params()[0].Type().(info.Pointer)
 			if !ok {
 				t.Fatalf("the type %s is no Pointer", tmpl.Decl().Params()[0].Type())
@@ -250,10 +235,7 @@ func three() (int, error, error) { return 0, nil, nil }
 				"state.go":   state,
 				"page.templ": "package page\n\ntempl view() {\n\t<p>{ " + c.expr + " }</p>\n}\n",
 			})
-			e, ok := p.LookupExpression(firstTextExpression(t, firstTemplate(t, p).Children))
-			if !ok {
-				t.Fatal("the package does not know the expression")
-			}
+			e := lookupExpression(t, p, firstTextExpression(t, firstTemplate(t, p).Children))
 			got := e.Type()
 			if got.String() != c.text || kindOf(got) != c.kind || got.IsStringer() || got.IsRuntimeCtx() {
 				t.Fatalf("got %q, %s, Stringer %v, Ctx %v; want %q, %s, neither", got.String(), kindOf(got), got.IsStringer(), got.IsRuntimeCtx(), c.text, c.kind)

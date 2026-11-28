@@ -28,10 +28,7 @@ func TestDefinitions_LookupExpression(t *testing.T) {
 			text = el.Children[0].(*parser.StringExpression)
 		}
 	}
-	checked, ok := defs.LookupExpression(&text.Expression)
-	if !ok {
-		t.Fatal("the definitions hold no type for a text expression")
-	}
+	checked := lookupExpression(t, defs, &text.Expression)
 	if checked.Type.Fragment != "int" {
 		t.Errorf("got the type %s, want int", checked.Type.Fragment)
 	}
@@ -120,18 +117,12 @@ func handlerPage(t *testing.T, state, handler string) (defs *typecheck.Definitio
 func TestDefinitions_LookupExpression_Func(t *testing.T) {
 	defs, text, attr := handlerPage(t, "type Counter struct{ Count int }\n\nfunc (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }\n", "c.Inc")
 
-	field, ok := defs.LookupExpression(text)
-	if !ok {
-		t.Fatal("the definitions hold no text expression")
-	}
+	field := lookupExpression(t, defs, text)
 	if field.Func != nil {
 		t.Errorf("a field's expression names the function %s", field.Func.Name)
 	}
 
-	method, ok := defs.LookupExpression(attr)
-	if !ok {
-		t.Fatal("the definitions hold no handler expression")
-	}
+	method := lookupExpression(t, defs, attr)
 	decl := method.Func
 	if decl == nil {
 		t.Fatal("a method's expression names no function")
@@ -157,10 +148,7 @@ func TestDefinitions_LookupExpression_HandlerCall(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			defs, _, attr := handlerPage(t, state, c.handler)
-			checked, ok := defs.LookupExpression(attr)
-			if !ok {
-				t.Fatal("the definitions hold no handler expression")
-			}
+			checked := lookupExpression(t, defs, attr)
 			if checked.Type.Fragment != c.want {
 				t.Errorf("got the type %s, want %s", checked.Type.Fragment, c.want)
 			}

@@ -58,10 +58,7 @@ func TestFunctionDecl_Imports(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			p := firstPackage(t, map[string]string{"page.templ": "package page\n\n" + c.templ})
-			tmpl, ok := p.LookupTemplate(firstTemplate(t, p))
-			if !ok {
-				t.Fatal("the package has no entry for its own template")
-			}
+			tmpl := lookupFirstTemplate(t, p)
 			if got := tmpl.Decl().Imports(); !slices.Equal(got, c.want) {
 				t.Errorf("got the imports %v, want %v", got, c.want)
 			}

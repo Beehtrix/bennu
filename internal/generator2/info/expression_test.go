@@ -90,10 +90,7 @@ func TestPackage_LookupExpression(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			p := firstPackage(t, map[string]string{"state.go": state, "page.templ": c.templ})
 			e := firstTextExpression(t, firstTemplate(t, p).Children)
-			got, ok := p.LookupExpression(e)
-			if !ok {
-				t.Fatal("the package does not know the expression")
-			}
+			got := lookupExpression(t, p, e)
 			if got.Type().String() != c.typ {
 				t.Errorf("got the type %q, want %q", got.Type(), c.typ)
 			}
@@ -134,10 +131,7 @@ func TestPackage_LookupExpression_ListAttribute(t *testing.T) {
 				"page.templ": "package page\n\nimport \"strings\"\n\ntempl view(c *Counter) {\n\t<p " + c.attr + ">x</p>\n}\n",
 			})
 			attr := firstExpressionAttribute(t, firstTemplate(t, p).Children)
-			got, ok := p.LookupExpression(&attr.Expression)
-			if !ok {
-				t.Fatal("the package does not know the attribute's expression")
-			}
+			got := lookupExpression(t, p, &attr.Expression)
 			if got.Type().String() != "" {
 				t.Errorf("got the type %q, want none for a list", got.Type())
 			}
@@ -159,10 +153,7 @@ func TestPackage_LookupExpression_AttributeValue(t *testing.T) {
 		"page.templ": "package page\n\nimport (\n\t\"strings\"\n\n\t\"github.com/bilus/bennu\"\n)\n\ntempl page(lv bennu.Ctx, c *Counter) {\n\t<p title={ strings.ToUpper(c.Name) }>x</p>\n}\n",
 	})
 	attr := firstExpressionAttribute(t, firstTemplate(t, p).Children)
-	got, ok := p.LookupExpression(&attr.Expression)
-	if !ok {
-		t.Fatal("the package does not know the attribute's expression")
-	}
+	got := lookupExpression(t, p, &attr.Expression)
 	if got.Type().String() != "string" {
 		t.Errorf("got the type %q, want string", got.Type())
 	}

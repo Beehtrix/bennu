@@ -19,16 +19,14 @@ func TestMarkupParser(t *testing.T) {
 	type testCase struct{ Name, Body, Statics, Slots, Rejects string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/markup-parser.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
-			out, err := generate(t, "templ p(lv bennu.Ctx, s, a, b string, xs []string) {\n\t"+c.Body+"\n}")
+			template := "templ p(lv bennu.Ctx, s, a, b string, xs []string) {\n\t" + c.Body + "\n}"
 			if c.Rejects != "" {
-				if err == nil || !strings.Contains(err.Error(), c.Rejects) {
+				if err := rejectionIn(t, t.TempDir(), template); !strings.Contains(err.Error(), c.Rejects) {
 					t.Fatalf("bennu answered %v, want a rejection naming %s", err, c.Rejects)
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			out := generate(t, template)
 			var want strings.Builder
 			want.WriteString("\tt_qd1 := livegen.New(pTreeStatics[0])\n")
 			if c.Slots != "" {
@@ -45,11 +43,8 @@ func TestMarkupParser(t *testing.T) {
 }
 
 // checkGenerated matches the bennu CLI's output against the test case's want.
-func checkGenerated(t *testing.T, c generatorCase, out string, err error) {
+func checkGenerated(t *testing.T, c generatorCase, out string) {
 	t.Helper()
-	if err != nil {
-		t.Fatal(err)
-	}
 	if !strings.Contains(out, c.Want) {
 		t.Fatalf("bennu wrote\n%s\nwant %s", out, c.Want)
 	}
@@ -58,7 +53,7 @@ func checkGenerated(t *testing.T, c generatorCase, out string, err error) {
 // checkRejected matches the bennu CLI's error against the test case's rejects.
 func checkRejected(t *testing.T, c generatorCase, err error) {
 	t.Helper()
-	if err == nil || !strings.Contains(err.Error(), c.Rejects) {
+	if !strings.Contains(err.Error(), c.Rejects) {
 		t.Fatalf("bennu answered %v, want a rejection naming %s", err, c.Rejects)
 	}
 }
@@ -66,16 +61,14 @@ func checkRejected(t *testing.T, c generatorCase, err error) {
 // TestGenerate checks the generated file of each test case against its want.
 func TestGenerate(t *testing.T) {
 	runTestCases(t, "generate", func(t *testing.T, c generatorCase) {
-		out, err := generate(t, c.Template)
-		checkGenerated(t, c, withoutDirectives(out), err)
+		checkGenerated(t, c, withoutDirectives(generate(t, c.Template)))
 	})
 }
 
 // TestGenerateRejects checks that the bennu CLI rejects each template with the test case's reason.
 func TestGenerateRejects(t *testing.T) {
 	runTestCases(t, "generate-rejects", func(t *testing.T, c generatorCase) {
-		_, err := generate(t, c.Template)
-		checkRejected(t, c, err)
+		checkRejected(t, c, rejectionIn(t, t.TempDir(), c.Template))
 	})
 }
 
@@ -117,25 +110,20 @@ func TestAClassExpressionErrorPointsAtTheTemplate(t *testing.T) {
 // TestParameters checks what the bennu CLI writes to bind phx-value attributes to handler parameters.
 func TestParameters(t *testing.T) {
 	runTestCases(t, "parameters", func(t *testing.T, c generatorCase) {
-		out, err := generateWith(t, c.State, c.Template)
-		checkGenerated(t, c, out, err)
+		checkGenerated(t, c, generateIn(t, stateDir(t, c.State), c.Template))
 	})
 }
 
 // TestParametersRejects checks that the bennu CLI rejects each binding with the test case's reason.
 func TestParametersRejects(t *testing.T) {
 	runTestCases(t, "parameters-rejects", func(t *testing.T, c generatorCase) {
-		_, err := generateWith(t, c.State, c.Template)
-		checkRejected(t, c, err)
+		checkRejected(t, c, rejectionIn(t, stateDir(t, c.State), c.Template))
 	})
 }
 
 // TestAPlainTemplateGetsNoTreeFunction checks that the bennu CLI leaves a template without bennu.Ctx to templ.
 func TestAPlainTemplateGetsNoTreeFunction(t *testing.T) {
-	out, err := generate(t, "templ badge(n int) {\n\t<i>{ n }</i>\n}\n\ntempl p(lv bennu.Ctx, b *B) {\n\t<div>@badge(3)</div>\n}")
-	if err != nil {
-		t.Fatal(err)
-	}
+	out := generate(t, "templ badge(n int) {\n\t<i>{ n }</i>\n}\n\ntempl p(lv bennu.Ctx, b *B) {\n\t<div>@badge(3)</div>\n}")
 	if strings.Contains(out, "badgeTree") || !strings.Contains(out, "func pTree(") {
 		t.Fatalf("bennu wrote %s, want a tree function for p alone", out)
 	}
@@ -148,18 +136,15 @@ func TestABrokenSiblingFailsThePage(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "broken.templ"), []byte(broken), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := generateIn(t, dir, "templ p(lv bennu.Ctx, b *B) {\n\t<div>x</div>\n}")
-	if err == nil || !strings.Contains(err.Error(), "broken.templ") {
+	err := rejectionIn(t, dir, "templ p(lv bennu.Ctx, b *B) {\n\t<div>x</div>\n}")
+	if !strings.Contains(err.Error(), "broken.templ") {
 		t.Fatalf("bennu answered %v, want a rejection naming broken.templ", err)
 	}
 }
 
 // TestOneTablePerStateType checks that two templates on one state type get one table.
 func TestOneTablePerStateType(t *testing.T) {
-	out, err := generate(t, "templ cell(lv bennu.Ctx, c *C) {\n\t<b phx-click={ c.Inc }>+</b>\n}\n\ntempl view(lv bennu.Ctx, v *C) {\n\t<i phx-click={ v.Dec }>-</i>\n}")
-	if err != nil {
-		t.Fatal(err)
-	}
+	out := generate(t, "templ cell(lv bennu.Ctx, c *C) {\n\t<b phx-click={ c.Inc }>+</b>\n}\n\ntempl view(lv bennu.Ctx, v *C) {\n\t<i phx-click={ v.Dec }>-</i>\n}")
 	if got := strings.Count(out, "DispatchTable() livegen.DispatchTable"); got != 1 {
 		t.Fatalf("bennu wrote %d tables for C, want one:\n%s", got, out)
 	}
@@ -172,10 +157,7 @@ func TestAnotherFileOwnsTheTable(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a.templ"), []byte(first), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := generateIn(t, dir, "templ p(lv bennu.Ctx, c *C) {\n\t<i phx-click={ c.Dec }>-</i>\n}")
-	if err != nil {
-		t.Fatal(err)
-	}
+	out := generateIn(t, dir, "templ p(lv bennu.Ctx, c *C) {\n\t<i phx-click={ c.Dec }>-</i>\n}")
 	if strings.Contains(out, "DispatchTable()") {
 		t.Fatalf("bennu wrote a table into p_live.go, want it in a_live.go:\n%s", out)
 	}
@@ -194,38 +176,33 @@ func TestAnotherFileOwnsTheTable(t *testing.T) {
 // TestFormHandlers checks the bennu CLI's entries for handlers on form fields.
 func TestFormHandlers(t *testing.T) {
 	runTestCases(t, "forms", func(t *testing.T, c generatorCase) {
-		out, err := generateWithFixture(t, "forms", c.Template)
-		checkGenerated(t, c, out, err)
+		checkGenerated(t, c, generateIn(t, copyFixture(t, "forms"), c.Template))
 	})
 }
 
 // TestFormHandlersRejects checks the bennu CLI rejects each form handler with the case's reason.
 func TestFormHandlersRejects(t *testing.T) {
 	runTestCases(t, "forms-rejects", func(t *testing.T, c generatorCase) {
-		_, err := generateWithFixture(t, "forms", c.Template)
-		checkRejected(t, c, err)
+		checkRejected(t, c, rejectionIn(t, copyFixture(t, "forms"), c.Template))
 	})
 }
 
 // TestFormIDs checks which forms with phx-change the bennu CLI rejects for a missing id.
 func TestFormIDs(t *testing.T) {
 	runTestCases(t, "form-ids", func(t *testing.T, c generatorCase) {
-		_, err := generateWithFixture(t, "forms", c.Template)
+		dir := copyFixture(t, "forms")
 		if c.Rejects != "" {
-			checkRejected(t, c, err)
+			checkRejected(t, c, rejectionIn(t, dir, c.Template))
 			return
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		generateIn(t, dir, c.Template)
 	})
 }
 
 // TestFormTargetsRejects checks the bennu CLI rejects each form's for target with the case's reason.
 func TestFormTargetsRejects(t *testing.T) {
 	runTestCases(t, "form-targets-rejects", func(t *testing.T, c generatorCase) {
-		_, err := generateWith(t, c.State, c.Template)
-		checkRejected(t, c, err)
+		checkRejected(t, c, rejectionIn(t, stateDir(t, c.State), c.Template))
 	})
 }
 
@@ -233,28 +210,25 @@ func TestFormTargetsRejects(t *testing.T) {
 func TestFormHandlersReadImportedTypes(t *testing.T) {
 	dir := fixtureModule(t, "forms-imported")
 	runTestCases(t, "forms-imported", func(t *testing.T, c generatorCase) {
-		out, err := generateIn(t, dir, c.Template)
 		if c.Rejects != "" {
-			checkRejected(t, c, err)
+			checkRejected(t, c, rejectionIn(t, dir, c.Template))
 			return
 		}
-		checkGenerated(t, c, out, err)
+		checkGenerated(t, c, generateIn(t, dir, c.Template))
 	})
 }
 
 // TestFormFieldsRejects checks the rejection of each form with a broken field rule.
 func TestFormFieldsRejects(t *testing.T) {
 	runTestCases(t, "forms-fields-rejects", func(t *testing.T, c generatorCase) {
-		_, err := generateWith(t, c.State, c.Template)
-		checkRejected(t, c, err)
+		checkRejected(t, c, rejectionIn(t, stateDir(t, c.State), c.Template))
 	})
 }
 
 // TestFormHandlersRejectImportedTypes checks the rejection of another package's unsupported field types.
 func TestFormHandlersRejectImportedTypes(t *testing.T) {
 	runTestCases(t, "forms-imported-rejects", func(t *testing.T, c generatorCase) {
-		_, err := generateWithModule(t, "forms-imported", c.State, c.Template)
-		checkRejected(t, c, err)
+		checkRejected(t, c, rejectionIn(t, stateModule(t, "forms-imported", c.State), c.Template))
 	})
 }
 

@@ -7,8 +7,7 @@ import "testing"
 // TestGenerateAppliesTheTransforms checks that the tree of each test case has the transformed markup.
 func TestGenerateAppliesTheTransforms(t *testing.T) {
 	runTestCases(t, "transforms", func(t *testing.T, c generatorCase) {
-		out, err := generate(t, c.Template)
-		checkGenerated(t, c, withoutDirectives(out), err)
+		checkGenerated(t, c, withoutDirectives(generate(t, c.Template)))
 	})
 }
 

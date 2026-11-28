@@ -42,3 +42,23 @@ func firstTemplate(t *testing.T, p *info.Package) *parser.HTMLTemplate {
 	t.Fatal("the file has no template")
 	return nil
 }
+
+// lookupFirstTemplate returns the package's entry for its first template.
+func lookupFirstTemplate(t *testing.T, p *info.Package) info.Template {
+	t.Helper()
+	tmpl, ok := p.LookupTemplate(firstTemplate(t, p))
+	if !ok {
+		t.Fatal("the package does not know its own template")
+	}
+	return tmpl
+}
+
+// lookupExpression returns the package's entry for an expression.
+func lookupExpression(t *testing.T, p *info.Package, e *parser.Expression) info.Expression {
+	t.Helper()
+	found, ok := p.LookupExpression(e)
+	if !ok {
+		t.Fatalf("the package does not know the expression %s", e.Value)
+	}
+	return found
+}

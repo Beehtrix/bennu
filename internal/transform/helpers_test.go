@@ -26,9 +26,7 @@ func matchCases(t *testing.T, cases string, rewrites ...transform.RewriteFn) {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
 			pkg, structs := packageOf(t, c.State)
-			if err := apply(tf, pkg, structs, rewrites); err != nil {
-				t.Fatal(err)
-			}
+			apply(t, tf, pkg, structs, rewrites)
 			got := format(t, tf)
 			if _, err := srcmatch.Match(wrap(c.Want), got); err != nil {
 				t.Errorf("%v\ntransformed to\n%s\nwant\n%s", err, got, c.Want)
@@ -43,8 +41,8 @@ func rejectCases(t *testing.T, cases string, rewrites ...transform.RewriteFn) {
 	for _, c := range testcases.Read[transformCase](t, cases) {
 		t.Run(c.Name, func(t *testing.T) {
 			pkg, structs := packageOf(t, c.State)
-			err := apply(parse(t, c.Template), pkg, structs, rewrites)
-			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
+			err := rejection(t, parse(t, c.Template), pkg, structs, rewrites)
+			if !strings.Contains(err.Error(), c.ExpectedError) {
 				t.Fatalf("the transforms answered %v, want a rejection naming %q", err, c.ExpectedError)
 			}
 		})
@@ -52,12 +50,24 @@ func rejectCases(t *testing.T, cases string, rewrites ...transform.RewriteFn) {
 }
 
 // apply runs the rewrites on the file, in order.
-func apply(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Structs, rewrites []transform.RewriteFn) error {
+func apply(t *testing.T, tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Structs, rewrites []transform.RewriteFn) {
+	t.Helper()
+	for _, fn := range rewrites {
+		if err := fn(tf, pkg, structs); err != nil {
+			t.Fatalf("the transforms rejected the template: %v", err)
+		}
+	}
+}
+
+// rejection returns the error of the first rewrite that rejects the file.
+func rejection(t *testing.T, tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Structs, rewrites []transform.RewriteFn) error {
+	t.Helper()
 	for _, fn := range rewrites {
 		if err := fn(tf, pkg, structs); err != nil {
 			return err
 		}
 	}
+	t.Fatal("the transforms accepted the template, want a rejection")
 	return nil
 }
 
