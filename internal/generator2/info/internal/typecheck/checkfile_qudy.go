@@ -39,6 +39,12 @@ func emitCheckFile(s Source, definitions bool) {
 			at := locationOf(s.Path, n.Expression)
 		//`
 		//`~{at.lineDirective()}~{n.Expression.Value}
+		case *parser.CSSTemplate:
+			emitCSSDecl(s.Path, n, definitions)
+		case *parser.ScriptTemplate:
+			at := locationOf(s.Path, n.Name)
+			//`
+			//`func ~{at.lineDirective()}~{n.Name.Value}(~{n.Parameters.Value}) templ.ComponentScript { return templ.ComponentScript{} }
 		case *parser.HTMLTemplate:
 			at := locationOf(s.Path, n.Expression)
 			//`
@@ -71,6 +77,28 @@ func emitCheckFile(s Source, definitions bool) {
 			//`}
 		}
 	}
+}
+
+// emitCSSDecl writes the function of a css declaration.
+//
+//	func /*line page.templ:3:5*/bar(px int) templ.CSSClass {
+//		func(any, ...error) {}(/*line page.templ:4:12*/fmt.Sprintf("%dpx", px))
+//		return nil
+//	}
+func emitCSSDecl(path string, n *parser.CSSTemplate, definitions bool) {
+	at := locationOf(path, n.Expression)
+	//`
+	//`func ~{at.lineDirective()}~{n.Expression.Value} templ.CSSClass {
+	if definitions {
+		for _, p := range n.Properties {
+			if e, ok := p.(*parser.ExpressionCSSProperty); ok && e.Value != nil {
+				at := locationOf(path, e.Value.Expression)
+				//`	func(any, ...error) {}(~{at.lineDirective()}~{e.Value.Expression.Value})
+			}
+		}
+	}
+	//`	return nil
+	//`}
 }
 
 // importsTempl reports whether the templ file imports templ's package under

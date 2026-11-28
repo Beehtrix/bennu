@@ -52,59 +52,103 @@ import "github.com/a-h/templ"
 %v%v
 `, /*line checkfile_qudy.go:41*/ at.lineDirective(), n.Expression.Value)
 //line checkfile_qudy.go:42
+		case *parser.CSSTemplate:
+			emitCSSDecl(s.Path, n, definitions)
+		case *parser.ScriptTemplate:
+			at := locationOf(s.Path, n.Name)
+//line checkfile_qudy.go:46
+			qudyOut(`
+func %v%v(%v) templ.ComponentScript { return templ.ComponentScript{} }
+`, /*line checkfile_qudy.go:47*/ at.lineDirective(), n.Name.Value, n.Parameters.Value)
+//line checkfile_qudy.go:48
 		case *parser.HTMLTemplate:
 			at := locationOf(s.Path, n.Expression)
-//line checkfile_qudy.go:44
+//line checkfile_qudy.go:50
 			qudyOut(`
 func %v%v {
-`, /*line checkfile_qudy.go:45*/ at.lineDirective(), n.Expression.Value)
-//line checkfile_qudy.go:46
+`, /*line checkfile_qudy.go:51*/ at.lineDirective(), n.Expression.Value)
+//line checkfile_qudy.go:52
 			if definitions {
 				for _, e := range collectExpressions(n) {
 					at := locationOf(s.Path, *e.expr)
 					switch {
 					case e.isStatement():
-//line checkfile_qudy.go:50
+//line checkfile_qudy.go:56
 						qudyOut(`	%v%v
 `, at.lineDirective(), e.expr.Value)
-//line checkfile_qudy.go:52
+//line checkfile_qudy.go:58
 					case e.kind == handlerExpression:
-//line checkfile_qudy.go:52
+//line checkfile_qudy.go:58
 						qudyOut(`	_ = %v%v
 `, at.lineDirective(), e.expr.Value)
-//line checkfile_qudy.go:54
+//line checkfile_qudy.go:60
 					case e.kind == classExpression:
 						// templ's own file holds the items in this form.
-//line checkfile_qudy.go:55
+//line checkfile_qudy.go:61
 						qudyOut(`	_ = []any{%v%v}
 `, at.lineDirective(), e.expr.Value)
-//line checkfile_qudy.go:57
+//line checkfile_qudy.go:63
 					case e.kind == styleExpression:
 						// templ passes the values to a function with these
 						// parameters, SanitizeStyleAttributeValues.
-//line checkfile_qudy.go:59
+//line checkfile_qudy.go:65
 						qudyOut(`	func(...any) {}(%v%v)
 `, at.lineDirective(), e.expr.Value)
-//line checkfile_qudy.go:61
+//line checkfile_qudy.go:67
 					default:
 						// A call's arguments may be the results of one call, so
 						// this accepts a value alone and a value with an error.
 						// The parameters repeat those of the witness that the
 						// generated code passes the value to, such as
 						// templ.JoinStringErrs. The two must change together.
-//line checkfile_qudy.go:66
+//line checkfile_qudy.go:72
 						qudyOut(`	func(any, ...error) {}(%v%v)
 `, at.lineDirective(), e.expr.Value)
-//line checkfile_qudy.go:68
+//line checkfile_qudy.go:74
 					}
 				}
 			}
-//line checkfile_qudy.go:70
+//line checkfile_qudy.go:76
 			qudyOut(`}
 `)
-//line checkfile_qudy.go:72
+//line checkfile_qudy.go:78
 		}
 	}
+}
+
+// emitCSSDecl writes the function of a css declaration, as templ declares
+// it. With definitions it holds each property's expression as a value, so
+// the compiler checks it and counts its imports as used.
+//
+//	func /*line page.templ:3:5*/bar(px int) templ.CSSClass {
+//		func(any, ...error) {}(/*line page.templ:4:12*/fmt.Sprintf("%dpx", px))
+//		return nil
+//	}
+func emitCSSDecl(path string, n *parser.CSSTemplate, definitions bool) {
+	qudyOut := qudyDispatch(func(format string, args ...any) { emitOutsideCapture(format, args...) })
+//line checkfile_qudy.go:91
+	at := locationOf(path, n.Expression)
+//line checkfile_qudy.go:92
+	qudyOut(`
+func %v%v templ.CSSClass {
+`, /*line checkfile_qudy.go:93*/ at.lineDirective(), n.Expression.Value)
+//line checkfile_qudy.go:94
+	if definitions {
+		for _, p := range n.Properties {
+			if e, ok := p.(*parser.ExpressionCSSProperty); ok && e.Value != nil {
+				at := locationOf(path, e.Value.Expression)
+//line checkfile_qudy.go:97
+				qudyOut(`	func(any, ...error) {}(%v%v)
+`, at.lineDirective(), e.Value.Expression.Value)
+//line checkfile_qudy.go:99
+			}
+		}
+	}
+//line checkfile_qudy.go:102
+	qudyOut(`	return nil
+}
+`)
+//line checkfile_qudy.go:104
 }
 
 // importsTempl reports whether the templ file imports templ's package under

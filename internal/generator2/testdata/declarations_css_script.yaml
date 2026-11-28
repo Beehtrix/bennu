@@ -1,0 +1,112 @@
+# A templ file with css and script declarations.
+
+- name: a plain template with a class of a css declaration
+  templ: |
+    css card() {
+      color: red;
+    }
+
+    templ view() {
+      <p class={ card() }>x</p>
+    }
+  plain: view()
+  steps:
+    - want: <style type="text/css">.card_050e5e03{color:red;}</style><p class="card_050e5e03">x</p>
+
+- name: a css declaration whose property holds an expression
+  templ: |
+    import "fmt"
+
+    css bar(px int) {
+      width: { fmt.Sprintf("%dpx", px) };
+    }
+
+    templ view() {
+      <p class={ bar(10) }>x</p>
+    }
+  plain: view()
+  steps:
+    - want: <style type="text/css">.bar_c4a39208{width:10px;}</style><p class="bar_c4a39208">x</p>
+
+- name: a plain template with a call of a script declaration
+  templ: |
+    script greet(name string) {
+      console.log(name);
+    }
+
+    templ view() {
+      <button onclick={ greet("Ann") }>hi</button>
+    }
+  plain: view()
+  steps:
+    - want: "<script>function __templ_greet_e9b9(name){console.log(name);\n}</script><button onclick=\"__templ_greet_e9b9(&#34;Ann&#34;)\">hi</button>"
+
+- name: a live page beside a file with css and script declarations
+  state: |
+    import "github.com/bilus/bennu"
+
+    type Counter struct{ Count int }
+
+    func (c *Counter) Inc(lv bennu.Ctx) { c.Count++ }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, c *Counter) {
+      <p id="n">{ c.Count }</p>
+      <button id="inc" phx-click={ c.Inc }>+</button>
+    }
+  files:
+    more.templ: |
+      package main
+
+      css card() {
+        color: red;
+      }
+
+      script greet(name string) {
+        console.log(name);
+      }
+
+      templ extra() {
+        <p class={ card() } onclick={ greet("Ann") }>More</p>
+      }
+  new: "&Counter{}"
+  steps:
+    - want: "0"
+      in: "#n"
+    - click: "#inc"
+    - want: "1"
+      in: "#n"
+
+- name: a css declaration with a parameter of an undeclared type
+  templ: |
+    css bar(px Missing) {
+      width: 1px;
+    }
+
+    templ view() {
+      <p class={ bar(1) }>x</p>
+    }
+  error: "page.templ:3:12: undefined: Missing"
+
+- name: a call of a script declaration with an argument of another type
+  templ: |
+    script greet(name string) {
+      console.log(name);
+    }
+
+    templ view() {
+      <button onclick={ greet(1) }>hi</button>
+    }
+  error: "page.templ:8:27: cannot use 1 (untyped int constant) as string value in argument to greet"
+
+- name: a mistake inside a css property's expression
+  templ: |
+    css bar(px int) {
+      width: { missing };
+    }
+
+    templ view() {
+      <p class={ bar(1) }>x</p>
+    }
+  error: "page.templ:4:12: undefined: missing"
