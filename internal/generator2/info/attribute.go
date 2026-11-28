@@ -14,6 +14,12 @@ type Attribute interface {
 	isAttribute()
 }
 
+// ExpressionAttribute is an attribute whose value is one checked expression.
+type ExpressionAttribute interface {
+	Attribute
+	Expression() Expression
+}
+
 // HandlerAttribute binds an event to a method of a live template's parameter.
 //
 //	<button phx-click={ c.Inc }>

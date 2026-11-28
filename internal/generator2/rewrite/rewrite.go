@@ -53,12 +53,12 @@ func Handlers(p *info.Package, f info.TemplFile) {
 
 // Values gives each value expression of the file its place in the templ
 // file, in place, so the compiler reports a mistake inside it there. It
-// puts a text whose type has a String method into the runtime's call of
-// that method, and adds the runtime's import for it. It changes an
-// expression's text and replaces no node.
+// puts a text or an attribute's value whose type has a String method into
+// the runtime's call of that method, and adds the runtime's import for it.
+// It changes an expression's text and replaces no node.
 //
-//	<p>{ s.At }</p>
-//	<p>{ livegen.String(s.At) }</p>
+//	<p title={ s.At }>{ s.At }</p>
+//	<p title={ livegen.String(s.At) }>{ livegen.String(s.At) }</p>
 func Values(p *info.Package, f info.TemplFile) {
 	tree := f.Tree()
 	usesRuntime := false
@@ -80,6 +80,10 @@ func Values(p *info.Package, f info.TemplFile) {
 				continue // Handlers has marked the handler's method.
 			}
 			a.Expression.Value = marked(a.Expression, f.Path())
+			if valued, ok := found.(info.ExpressionAttribute); ok && valued.Expression().Type().IsStringer() {
+				a.Expression.Value = stringCall(a.Expression.Value)
+				usesRuntime = true
+			}
 		}
 	}
 	if usesRuntime {

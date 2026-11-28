@@ -1,0 +1,87 @@
+# A dynamic value of a type with a String method as an attribute's value.
+
+- name: a time in an attribute
+  state: |
+    import "time"
+
+    var at = time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
+  body: <p title={ at }>x</p>
+  steps:
+    - want: <p title="2026-11-24 10:00:00 +0000 UTC">x</p>
+
+- name: a String method's result with characters that HTML reserves
+  state: |
+    type Rule struct{}
+
+    func (Rule) String() string { return `a < b & "c"` }
+
+    var rule Rule
+  body: <p title={ rule }>x</p>
+  steps:
+    - want: <p title="a &lt; b &amp; &#34;c&#34;">x</p>
+
+- name: a value that changes after a click
+  state: |
+    import (
+    	"fmt"
+
+    	"github.com/bilus/bennu"
+    )
+
+    type Level struct{ N int }
+
+    func (l Level) String() string { return fmt.Sprintf("level %d", l.N) }
+
+    type Meter struct{ Level Level }
+
+    func (m *Meter) Up(lv bennu.Ctx) { m.Level.N++ }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, m *Meter) {
+      <div id="box"><p title={ m.Level }>x</p></div>
+      <button id="up" phx-click={ m.Up }>+</button>
+    }
+  new: "&Meter{}"
+  steps:
+    - want: <p title="level 0">x</p>
+      in: "#box"
+    - click: "#up"
+    - want: <p title="level 1">x</p>
+      in: "#box"
+
+- name: a link from a pointer to a URL
+  state: |
+    import "net/url"
+
+    var link = &url.URL{Scheme: "https", Host: "example.com", Path: "/a"}
+  body: <a href={ link }>x</a>
+  steps:
+    - want: <a href="https://example.com/a">x</a>
+
+- name: a link from a pointer to a URL with a protocol that templ refuses
+  state: |
+    import "net/url"
+
+    var link = &url.URL{Scheme: "javascript", Opaque: "alert(1)"}
+  body: <a href={ link }>x</a>
+  steps:
+    - want: <a href="about:invalid#TemplFailedSanitizationURL">x</a>
+
+- name: a link from a URL value, whose String method has a pointer receiver
+  state: |
+    import "net/url"
+
+    type State struct{ Link url.URL }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, s *State) {
+      <a href={ s.Link }>x</a>
+    }
+  files:
+    main.go: |
+      package main
+
+      func main() {}
+  build_error: "page.templ:6:13: in call to livegen.URL, T (type url.URL) does not satisfy ~string"
