@@ -40,7 +40,7 @@ func Load(dir string) (*Module, error) {
 	if err := validateAttributes(files); err != nil {
 		return nil, err
 	}
-	defs, err := parseDefinitions(decls)
+	defs, err := decls.ParseDefinitions()
 	if err != nil {
 		return nil, err
 	}
@@ -76,27 +76,7 @@ func parseDeclarations(files []TemplFile) (*typecheck.Declarations, error) {
 	for i, f := range files {
 		sources[i] = typecheck.Source{Path: f.path, Tree: f.tree, TemplGoPath: f.TemplGoPath(), ComponentPath: f.ComponentPath()}
 	}
-	decls, err := typecheck.ParseDeclarations(sources)
-	if err != nil {
-		return nil, err
-	}
-	if err := decls.Err(); err != nil {
-		return nil, err
-	}
-	return decls, nil
-}
-
-// parseDefinitions type checks the templates' bodies, and returns them or
-// their compile errors as one error.
-func parseDefinitions(decls *typecheck.Declarations) (*typecheck.Definitions, error) {
-	defs, err := decls.ParseDefinitions()
-	if err != nil {
-		return nil, err
-	}
-	if err := defs.Err(); err != nil {
-		return nil, err
-	}
-	return defs, nil
+	return typecheck.ParseDeclarations(sources)
 }
 
 // validateTemplDecls verifies that every template's declaration is supported by bennu.

@@ -11,8 +11,20 @@ import (
 	"github.com/bilus/bennu/internal/gentest"
 )
 
-// runTypeCheck type checks the declaration of the templ files in the files.
+// runTypeCheck type checks the declarations of the templ files in the
+// files. It fails the test on an error.
 func runTypeCheck(t *testing.T, files map[string]string) (decls *typecheck.Declarations, dir string, trees map[string]*parser.TemplateFile) {
+	t.Helper()
+	decls, dir, trees, err := typeCheck(t, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return decls, dir, trees
+}
+
+// typeCheck type checks the declarations of the templ files in the files,
+// and returns their error.
+func typeCheck(t *testing.T, files map[string]string) (decls *typecheck.Declarations, dir string, trees map[string]*parser.TemplateFile, err error) {
 	t.Helper()
 	dir = gentest.WriteModule(t, "typecheck.test", files)
 	trees = map[string]*parser.TemplateFile{}
@@ -30,11 +42,8 @@ func runTypeCheck(t *testing.T, files map[string]string) (decls *typecheck.Decla
 		base := strings.TrimSuffix(path, ".templ")
 		sources = append(sources, typecheck.Source{Path: path, Tree: tree, TemplGoPath: base + "_templ.go", ComponentPath: base + "_live.go"})
 	}
-	decls, err := typecheck.ParseDeclarations(sources)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return decls, dir, trees
+	decls, err = typecheck.ParseDeclarations(sources)
+	return decls, dir, trees, err
 }
 
 // findTemplate finds template by name.

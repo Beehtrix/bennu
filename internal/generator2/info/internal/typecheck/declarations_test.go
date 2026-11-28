@@ -91,9 +91,6 @@ func TestDeclarations_LookupFunctionDecl(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			decls, _, trees := runTypeCheck(t, c.files)
-			if err := decls.Err(); err != nil {
-				t.Fatalf("the check reports %v", err)
-			}
 			sig, ok := decls.LookupFunctionDecl(findTemplate(t, trees[c.file], c.tmpl))
 			if !ok {
 				t.Fatal("the declarations hold no declaration for a checked template")
@@ -188,9 +185,9 @@ func TestDeclarations_Err(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			decls, dir, _ := runTypeCheck(t, c.files)
+			_, dir, _, err := typeCheck(t, c.files)
 			got := ""
-			if err := decls.Err(); err != nil {
+			if err != nil {
 				got = generr.RelativePaths(dir, err).Error()
 			}
 			if got != c.want {
@@ -205,14 +202,7 @@ func TestParseDeclarations_NoSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := decls.Err(); err != nil {
-		t.Errorf("got the error %v, want none", err)
-	}
-	defs, err := decls.ParseDefinitions()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := defs.Err(); err != nil {
+	if _, err := decls.ParseDefinitions(); err != nil {
 		t.Errorf("got the definitions' error %v, want none", err)
 	}
 }

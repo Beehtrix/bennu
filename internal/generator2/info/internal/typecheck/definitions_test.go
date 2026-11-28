@@ -18,9 +18,6 @@ func TestDefinitions_LookupExpression(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := defs.Err(); err != nil {
-		t.Fatalf("the check reports %v", err)
-	}
 	var text *parser.StringExpression
 	for _, n := range findTemplate(t, trees["page.templ"], "page").Children {
 		if el, ok := n.(*parser.Element); ok {
@@ -54,31 +51,15 @@ func TestDefinitions_Err(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			decls, dir, _ := runTypeCheck(t, map[string]string{"state.go": state, "page.templ": "package main\n\n" + c.templ})
-			if err := decls.Err(); err != nil {
-				t.Fatalf("the declarations report %v", err)
-			}
-			defs, err := decls.ParseDefinitions()
-			if err != nil {
-				t.Fatal(err)
-			}
+			_, err := decls.ParseDefinitions()
 			got := ""
-			if err := defs.Err(); err != nil {
+			if err != nil {
 				got = generr.RelativePaths(dir, err).Error()
 			}
 			if got != c.want {
 				t.Errorf("got the error\n%s\nwant\n%s", got, c.want)
 			}
 		})
-	}
-}
-
-func TestDeclarations_ParseDefinitions_AfterACompileError(t *testing.T) {
-	decls, _, _ := runTypeCheck(t, map[string]string{"page.templ": "package main\n\ntempl page(c *Missing) {\n\t<p>Hi</p>\n}\n"})
-	if decls.Err() == nil {
-		t.Fatal("the declarations report no error for an undefined type")
-	}
-	if _, err := decls.ParseDefinitions(); err == nil {
-		t.Error("the definitions of declarations with a compile error give no error")
 	}
 }
 
@@ -89,15 +70,9 @@ func handlerPage(t *testing.T, state, handler string) (defs *typecheck.Definitio
 	const head = "package main\n\nimport \"github.com/bilus/bennu\"\n\n"
 	templ := head + "templ page(lv bennu.Ctx, c *Counter) {\n\t<p>{ c.Count }</p>\n\t<button phx-click={ " + handler + " }>+</button>\n}\n"
 	decls, _, trees := runTypeCheck(t, map[string]string{"state.go": head + state, "page.templ": templ})
-	if err := decls.Err(); err != nil {
-		t.Fatalf("the declarations report %v", err)
-	}
 	defs, err := decls.ParseDefinitions()
 	if err != nil {
 		t.Fatal(err)
-	}
-	if err := defs.Err(); err != nil {
-		t.Fatalf("the definitions report %v", err)
 	}
 	for _, n := range findTemplate(t, trees["page.templ"], "page").Children {
 		el, ok := n.(*parser.Element)

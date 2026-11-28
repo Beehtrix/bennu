@@ -28,7 +28,6 @@ type Declarations struct {
 	pkgs      []*packages.Package
 	templates map[location]*parser.HTMLTemplate
 	decls     map[*parser.HTMLTemplate]FunctionDecl
-	err       error
 }
 
 // Source is one templ file with its AST tree.
@@ -84,7 +83,7 @@ type Import struct {
 	Path string
 }
 
-// ParseDeclarations type checks the declarations of templ files.
+// ParseDeclarations type checks the declarations of templ files, or returns their compile errors.
 func ParseDeclarations(sources []Source) (*Declarations, error) {
 	if err := checkAbsolute(sources); err != nil {
 		return nil, err
@@ -94,7 +93,6 @@ func ParseDeclarations(sources []Source) (*Declarations, error) {
 		templates: collectTemplates(sources),
 		decls:     map[*parser.HTMLTemplate]FunctionDecl{},
 		pkgs:      nil,
-		err:       nil,
 	}
 	if len(sources) == 0 {
 		return d, nil
@@ -134,9 +132,8 @@ func ParseDeclarations(sources []Source) (*Declarations, error) {
 		}
 		errs = append(errs, compileErrors(pkg, sources)...)
 	}
-	// The caller reads compile errors from Err.
-	if d.err = errors.Join(errs...); len(errs) > 0 {
-		return d, nil
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
 	}
 	for at, t := range d.templates {
 		if _, ok := d.decls[t]; !ok {
@@ -178,16 +175,10 @@ func (s Source) Imports() []Import {
 }
 
 // LookupFunctionDecl returns a template's checked declaration. It reports
-// false for a template that is unknown or failed to compile.
+// false for a template of no source.
 func (d *Declarations) LookupFunctionDecl(t *parser.HTMLTemplate) (FunctionDecl, bool) {
 	sig, ok := d.decls[t]
 	return sig, ok
-}
-
-// Err returns the compile errors of the declarations as one error, in the
-// compiler's order and with the compiler's text, or nil.
-func (d *Declarations) Err() error {
-	return d.err
 }
 
 // findSource returns the templ file whose type check file stands at the

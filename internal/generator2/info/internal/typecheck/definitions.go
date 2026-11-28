@@ -31,21 +31,16 @@ type Expression struct {
 // Definitions holds the checked bodies of templates.
 type Definitions struct {
 	expressions map[*parser.Expression]Expression
-	err         error
 }
 
 // ParseDefinitions checks each template's body: its expressions' text, then their types.
 func (d *Declarations) ParseDefinitions() (*Definitions, error) {
-	if d.err != nil {
-		return nil, fmt.Errorf("the declarations have compile errors: %w", d.err)
-	}
-	defs := &Definitions{expressions: map[*parser.Expression]Expression{}, err: nil}
 	// The check file holds each expression as Go code, so one text that is
-	// no Go breaks the whole file. The caller reads these errors from Err.
-	if errs := textErrors(d.sources); len(errs) > 0 {
-		defs.err = errors.Join(errs...)
-		return defs, nil
+	// no Go breaks the whole file.
+	if errs := validateSyntax(d.sources); len(errs) > 0 {
+		return nil, errors.Join(errs...)
 	}
+	defs := &Definitions{expressions: map[*parser.Expression]Expression{}}
 	declared := collectDeclared(d.pkgs)
 	var errs []error
 	for _, pkg := range d.pkgs {
@@ -62,9 +57,8 @@ func (d *Declarations) ParseDefinitions() (*Definitions, error) {
 		}
 		errs = append(errs, compileErrors(checked, d.sources)...)
 	}
-	// The caller reads compile errors from Err.
-	if defs.err = errors.Join(errs...); len(errs) > 0 {
-		return defs, nil
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
 	}
 	for at, t := range d.templates {
 		for _, e := range collectExpressions(t) {
@@ -80,11 +74,6 @@ func (d *Declarations) ParseDefinitions() (*Definitions, error) {
 func (d *Definitions) LookupExpression(e *parser.Expression) (Expression, bool) {
 	checked, ok := d.expressions[e]
 	return checked, ok
-}
-
-// Err returns the errors in the templates' bodies as one error, or nil.
-func (d *Definitions) Err() error {
-	return d.err
 }
 
 // checkDefinitions type checks a package again, in memory, with the bodies
@@ -155,9 +144,9 @@ func (l loadedImporter) Import(path string) (*types.Package, error) {
 	return pkg.Types, nil
 }
 
-// textErrors returns an error for each expression of the sources' templates
+// validateSyntax returns an error for each expression of the sources' templates
 // whose text the check file cannot hold, in the order of the markup.
-func textErrors(sources []Source) []error {
+func validateSyntax(sources []Source) []error {
 	var errs []error
 	for _, s := range sources {
 		for _, n := range s.Tree.Nodes {
@@ -166,7 +155,7 @@ func textErrors(sources []Source) []error {
 				continue
 			}
 			for _, e := range collectExpressions(t) {
-				if err := e.textError(s.Path); err != nil {
+				if err := e.validateSyntax(s.Path); err != nil {
 					errs = append(errs, err)
 				}
 			}
@@ -286,14 +275,14 @@ func (e uncheckedExpression) isStatement() bool {
 	return call
 }
 
-// textError returns an error for an expression that is empty, that is no
+// validateSyntax returns an error for an expression that is empty, that is no
 // Go, or that ends in a // comment, and nil for any other.
 //
 //	{ }                  an expression in braces is empty
 //	{ c. }               expected selector or type assertion, found the closing brace
 //	{ c.Count // note    a // comment after a value breaks the expression
 //	}
-func (e uncheckedExpression) textError(path string) error {
+func (e uncheckedExpression) validateSyntax(path string) error {
 	// A list of classes or styles holds several items, so it is no single
 	// expression.
 	if e.isList() {
