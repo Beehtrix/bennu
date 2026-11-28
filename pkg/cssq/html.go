@@ -97,7 +97,7 @@ func readStartTag(src string, at int) (startTag, error) {
 	for j < len(src) && isNameByte(src[j]) {
 		j++
 	}
-	t := startTag{name: asciiLower(src[i:j])}
+	t := startTag{name: asciiLower(src[i:j]), attrs: nil, end: 0, selfClosing: false}
 	for i = j; ; {
 		k := skipSpace(src, i)
 		switch {
@@ -131,7 +131,7 @@ func readAttribute(src string, at int) (Attribute, int, error) {
 	if end == at {
 		return Attribute{}, 0, fmt.Errorf("%q in the place of an attribute", src[at])
 	}
-	a := Attribute{Name: asciiLower(src[at:end])}
+	a := Attribute{Name: asciiLower(src[at:end]), Value: ""}
 	eq := skipSpace(src, end)
 	if eq == len(src) || src[eq] != '=' {
 		return a, end, nil

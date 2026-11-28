@@ -274,7 +274,8 @@ func TestElement_ZeroValue(t *testing.T) {
 	if e.Tag() != "" || e.InnerHTML() != "" || len(e.Attributes()) != 0 {
 		t.Errorf("a zero Element has the tag %q, the inner HTML %q and %d attributes", e.Tag(), e.InnerHTML(), len(e.Attributes()))
 	}
-	if e.Outer() != (cssq.Range{}) || e.Inner() != (cssq.Range{}) {
+	var zero cssq.Range
+	if e.Outer() != zero || e.Inner() != zero {
 		t.Errorf("a zero Element has the ranges %v and %v", e.Outer(), e.Inner())
 	}
 	if v, ok := e.Attr("id"); v != "" || ok {

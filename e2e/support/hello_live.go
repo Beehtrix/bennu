@@ -7,9 +7,17 @@ import (
 	"github.com/bilus/bennu/livegen"
 )
 
+// bennu_hello is in hello_templ.go as bennu wrote it. A stock templ generate
+// drops it, so run bennu instead.
+var _ = bennu_hello
+
 func helloPageTree(lv bennu.Ctx) (*livegen.Tree, error) {
-	tree_qd1 := livegen.New(helloPageStatics)
-	return tree_qd1, nil
+	t_qd1 := livegen.New(helloPageTreeStatics[0])
+	return t_qd1, nil
 }
 
-var helloPageStatics = []string{"<h1>Hello, world!</h1>"}
+// helloPageTreeStatics holds the statics of the trees that helloPageTree builds. Every render
+// shares them, and none changes them.
+var helloPageTreeStatics = [][]string{
+	{"<h1>Hello, world!</h1>"},
+}

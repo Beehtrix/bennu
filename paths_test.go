@@ -89,8 +89,8 @@ func testMalformedPath(t *testing.T, option func(path string)) {
 		{path: "/", panics: true},
 		{path: "docs/static", panics: true},
 		{path: "/docs/static/", panics: true},
-		{path: "/static"},
-		{path: "/docs/static"},
+		{path: "/static", panics: false},
+		{path: "/docs/static", panics: false},
 	}
 	for _, c := range cases {
 		t.Run(c.path, func(t *testing.T) {

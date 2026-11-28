@@ -1,3 +1,5 @@
+// Package test runs the steps of a page test on a live template, without a
+// browser.
 package test
 
 import (
@@ -55,7 +57,7 @@ func RunSteps[T any](lv bennu.Ctx, page func(lv bennu.Ctx, state *T) (*livegen.T
 	results := make([]Result, len(steps))
 	fail := func(from int, err error) []Result {
 		for i := from; i < len(results); i++ {
-			results[i] = Result{Err: err.Error()}
+			results[i] = Result{Err: err.Error(), Got: ""}
 		}
 		return results
 	}
@@ -93,7 +95,7 @@ func ComponentSteps(c templ.Component, steps []Step) []Result {
 	results := make([]Result, len(steps))
 	fail := func(from int, err error) []Result {
 		for i := from; i < len(results); i++ {
-			results[i] = Result{Err: err.Error()}
+			results[i] = Result{Err: err.Error(), Got: ""}
 		}
 		return results
 	}
@@ -141,7 +143,7 @@ func (v *View) click(selector string) error {
 	}
 	method, err := event.TargetMethod(name)
 	if err != nil {
-		return err
+		return fmt.Errorf("event %s: %w", name, err)
 	}
 	if err := event.DispatchClientEvent(v.lv, v.state, event.NewClientEvent(method, values)); err != nil {
 		return fmt.Errorf("event %s: %w", name, err)
@@ -170,7 +172,7 @@ func (v *View) find(selector string) (element, error) {
 // HTML as templ writes it, with an end tag for each element.
 func findIn(page, selector string) (element, error) {
 	if selector == "" {
-		return element{inner: page}, nil
+		return element{inner: page, attrs: nil}, nil
 	}
 	sel, err := cssq.ParseSelector(selector)
 	if err != nil {

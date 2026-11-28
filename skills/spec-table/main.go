@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"gopkg.in/yaml.v3"
@@ -41,7 +42,11 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Printf("spec-table: http://127.0.0.1:%d/ from %s", *port, abs)
-	log.Fatal(http.ListenAndServe(fmt.Sprintf("127.0.0.1:%d", *port), server{root: abs}))
+	var srv http.Server
+	srv.Addr = fmt.Sprintf("127.0.0.1:%d", *port)
+	srv.Handler = server{root: abs}
+	srv.ReadHeaderTimeout = 10 * time.Second
+	log.Fatal(srv.ListenAndServe())
 }
 
 // Spec holds test rows and metadata from one YAML file.
@@ -110,7 +115,7 @@ func (s server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if n := len(view.Groups); n == 0 || view.Groups[n-1].Package != spec.Package {
-				view.Groups = append(view.Groups, Group{Package: spec.Package})
+				view.Groups = append(view.Groups, Group{Package: spec.Package, Specs: nil})
 			}
 			last := &view.Groups[len(view.Groups)-1]
 			last.Specs = append(last.Specs, spec)
@@ -151,26 +156,26 @@ func find(root string) ([]string, error) {
 		}
 		rel, err := filepath.Rel(root, p)
 		if err != nil {
-			return err
+			return fmt.Errorf("spec path %s: %w", p, err)
 		}
 		paths = append(paths, filepath.ToSlash(rel))
 		return nil
 	})
 	slices.Sort(paths)
-	return paths, err
+	return paths, err //nolint:wrapcheck // WalkDir returns the error of the function above.
 }
 
 // load reads test rows from a spec file.
 func load(root, rel string) (Spec, error) {
-	src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))) //nolint:gosec // The page serves spec files of the root that the user names.
 	if err != nil {
-		return Spec{}, err
+		return Spec{}, fmt.Errorf("read %s: %w", rel, err)
 	}
 	var doc yaml.Node
 	if err := yaml.Unmarshal(src, &doc); err != nil {
 		return Spec{}, fmt.Errorf("%s: %w", rel, err)
 	}
-	spec := Spec{Path: rel, File: path.Base(rel), Package: path.Dir(path.Dir(path.Dir(rel)))}
+	spec := Spec{Path: rel, File: path.Base(rel), Package: path.Dir(path.Dir(path.Dir(rel))), Columns: nil, Rows: nil, Counts: nil}
 	if doc.Kind == 0 || len(doc.Content) == 0 {
 		return spec, nil
 	}
@@ -197,13 +202,13 @@ func load(root, rel string) (Spec, error) {
 	}
 	title := titleColumn(spec.Columns)
 	for i, raw := range raws {
-		row := Row{N: i + 1, Line: lines[i], Title: raw[title]}
+		row := Row{N: i + 1, Line: lines[i], Title: raw[title], Cells: nil}
 		for _, col := range spec.Columns {
 			text := raw[col]
 			if col == title || text == "" {
 				continue
 			}
-			cell := Cell{Column: col, Text: text, Short: !strings.Contains(text, "\n") && len(text) <= 80}
+			cell := Cell{Column: col, Text: text, Short: !strings.Contains(text, "\n") && len(text) <= 80, Diff: nil}
 			if base, ok := baseColumn(col); ok && raw[base] != "" {
 				cell.Diff = diffLines(formatted(raw[base]), formatted(text))
 			}

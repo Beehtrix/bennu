@@ -43,7 +43,7 @@ func joinStatusAt(t *testing.T, srv *httptest.Server, socketPath, pagePath, id, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
 		id, session, srv.URL+pagePath)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
@@ -119,8 +119,8 @@ func TestWithSessionSecret_Short(t *testing.T) {
 		{name: "nil", secret: nil, panics: true},
 		{name: "empty", secret: []byte{}, panics: true},
 		{name: "31 bytes", secret: bytes.Repeat([]byte("k"), 31), panics: true},
-		{name: "32 bytes", secret: bytes.Repeat([]byte("k"), 32)},
-		{name: "64 bytes", secret: bytes.Repeat([]byte("k"), 64)},
+		{name: "32 bytes", secret: bytes.Repeat([]byte("k"), 32), panics: false},
+		{name: "64 bytes", secret: bytes.Repeat([]byte("k"), 64), panics: false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -71,7 +71,7 @@ import (
 // return the same outer ranges, in document order.
 func TestDocument_Select_AgreesWithModel(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
-		m := &model{}
+		m := new(model)
 		t.Repeat(map[string]func(*rapid.T){
 			"element": m.addElement,
 			"text":    m.addText,
@@ -136,13 +136,13 @@ func (m *model) addElement(t *rapid.T) {
 }
 
 func (m *model) addText(t *rapid.T) {
-	n := &node{text: rapid.SampledFrom(texts).Draw(t, "text")}
+	n := newTextNode(rapid.SampledFrom(texts).Draw(t, "text"), false)
 	m.insert(t, n)
 	m.record(n)
 }
 
 func (m *model) addComment(t *rapid.T) {
-	n := &node{text: rapid.SampledFrom(comments).Draw(t, "comment"), comment: true}
+	n := newTextNode(rapid.SampledFrom(comments).Draw(t, "comment"), true)
 	m.insert(t, n)
 	m.record(n)
 }
@@ -189,13 +189,25 @@ func (m *model) siblingsOf(n *node) *[]*node {
 	return &n.parent.children
 }
 
+// newTextNode creates a text, or a comment, with no parent.
+func newTextNode(text string, comment bool) *node {
+	var n node
+	n.text = text
+	n.comment = comment
+	return &n
+}
+
 // drawElement returns an element of a drawn tag, parts and look.
 func drawElement(t *rapid.T, tags []string) *node {
 	return &node{
-		tag:     rapid.SampledFrom(tags).Draw(t, "tag"),
-		id:      rapid.SampledFrom(append([]string{""}, ids...)).Draw(t, "id"),
-		classes: rapid.SliceOfNDistinct(rapid.SampledFrom(classNames), 0, len(classNames), rapid.ID[string]).Draw(t, "classes"),
-		extra:   rapid.SampledFrom(append([]string{""}, extraValues...)).Draw(t, "extra"),
+		text:     "",
+		comment:  false,
+		parent:   nil,
+		children: nil,
+		tag:      rapid.SampledFrom(tags).Draw(t, "tag"),
+		id:       rapid.SampledFrom(append([]string{""}, ids...)).Draw(t, "id"),
+		classes:  rapid.SliceOfNDistinct(rapid.SampledFrom(classNames), 0, len(classNames), rapid.ID[string]).Draw(t, "classes"),
+		extra:    rapid.SampledFrom(append([]string{""}, extraValues...)).Draw(t, "extra"),
 		look: look{
 			upper:    rapid.Bool().Draw(t, "upper"),
 			endUpper: rapid.Bool().Draw(t, "endUpper"),
@@ -293,7 +305,7 @@ type rendered struct {
 
 // render writes the model as HTML.
 func (m *model) render() rendered {
-	r := rendered{outer: map[*node]cssq.Range{}, inner: map[*node]cssq.Range{}}
+	r := rendered{outer: map[*node]cssq.Range{}, inner: map[*node]cssq.Range{}, src: "", order: nil}
 	var b strings.Builder
 	var write func(n *node)
 	write = func(n *node) {
@@ -459,7 +471,7 @@ func drawPathTo(t *rapid.T, n *node) selector {
 	for p := n.parent; p != nil; p = p.parent {
 		ancestors = append(ancestors, p)
 	}
-	s := selector{compounds: []compound{drawPartsOf(t, n)}}
+	s := selector{compounds: []compound{drawPartsOf(t, n)}, child: nil}
 	parent := 0 // the index in ancestors of the parent of the leftmost compound's element
 	for parent < len(ancestors) && rapid.Bool().Draw(t, "longer") {
 		k := rapid.IntRange(parent, len(ancestors)-1).Draw(t, "ancestor")

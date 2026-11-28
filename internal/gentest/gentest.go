@@ -37,46 +37,46 @@ type Case struct {
 	Name string `yaml:"name"`
 	// State is the source of state.go, containing the Go code of the state
 	// types (the package clause is automatically added).
-	State string `yaml:"state"`
+	State string `yaml:"state"` //exhaustruct:optional
 	// Templ is the source of page.templ (the package clause is automatically added).
-	Templ string `yaml:"templ"`
+	Templ string `yaml:"templ"` //exhaustruct:optional
 	// Files define one or more files of the module, mapping paths to their
 	// contents.
-	Files map[string]string `yaml:"files"`
+	Files map[string]string `yaml:"files"` //exhaustruct:optional
 	// Page defines the live template of the steps. Empty means "page".
-	Page string `yaml:"page"`
+	Page string `yaml:"page"` //exhaustruct:optional
 	// New is the Go expression to create the state of the live template. Empty
 	// means &struct{}{}.
-	New string `yaml:"new"`
+	New string `yaml:"new"` //exhaustruct:optional
 	// Plain is the Go expression of a plain template's component, such as
 	// hello(). A case with it renders that component without a Ctx, instead of
 	// a live page. It only supports "want" steps.
-	Plain string `yaml:"plain"`
+	Plain string `yaml:"plain"` //exhaustruct:optional
 	// Body is a template's body. A case with it runs its steps twice, on a
 	// plain and on a live template with that body, and must not have Plain,
 	// Templ or Page.
-	Body string `yaml:"body"`
+	Body string `yaml:"body"` //exhaustruct:optional
 	// BuildError is a part of go build's output for a module that must not
 	// build. A case with it does not run any steps.
-	BuildError string `yaml:"build_error"`
+	BuildError string `yaml:"build_error"` //exhaustruct:optional
 	// RenderError is a part of the error of the page's first render, which
 	// must fail. A case with it does not run any steps.
-	RenderError string `yaml:"render_error"`
+	RenderError string `yaml:"render_error"` //exhaustruct:optional
 	// Steps run in order on the page.
-	Steps []Step `yaml:"steps"`
+	Steps []Step `yaml:"steps"` //exhaustruct:optional
 	// Error is the generator's whole error message, with path relative to the
 	// module. A case with an Error does not run any steps, and must not have
 	// BuildError.
-	Error string `yaml:"error"`
+	Error string `yaml:"error"` //exhaustruct:optional
 	// Names of files that must not exist after the generator's run, such as a
 	// component file of a templ file that fails to generate.
-	Absent []string `yaml:"absent"`
+	Absent []string `yaml:"absent"` //exhaustruct:optional
 }
 
 // RunFile runs the cases of a YAML file against the generator.
 func RunFile(t *testing.T, generate Generator, path string) {
 	t.Helper()
-	text, err := os.ReadFile(path)
+	text, err := os.ReadFile(path) //nolint:gosec // A test names its own file of cases.
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,10 +106,10 @@ func WriteModule(t *testing.T, module string, files map[string]string) string {
 	}
 	for name, text := range all {
 		path := filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -124,7 +124,7 @@ func (s *Step) UnmarshalYAML(n *yaml.Node) error {
 		Click *string `yaml:"click"`
 	}
 	if err := n.Decode(&fields); err != nil {
-		return err
+		return fmt.Errorf("decode a step: %w", err)
 	}
 	switch {
 	case fields.Want != nil && fields.Click == nil:
@@ -153,7 +153,7 @@ func WantPage(html string) Step { return Want("", html) }
 
 // Click sends the click event of the element with the selector.
 func Click(selector string) Step {
-	return Step{step: test.Step{Op: "click", Sel: selector}}
+	return Step{step: test.Step{Op: "click", Sel: selector}, want: ""}
 }
 
 // Run runs each case as a subtest against the generator.
@@ -341,7 +341,7 @@ func root(t *testing.T) string {
 // output, or fails the test with both outputs.
 func goCommand(t *testing.T, dir string, env []string, args ...string) []byte {
 	t.Helper()
-	cmd := exec.Command("go", args...)
+	cmd := exec.Command("go", args...) //nolint:gosec // The kit's own code passes the arguments.
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
 	var stdout, stderr bytes.Buffer

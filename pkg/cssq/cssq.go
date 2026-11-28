@@ -78,7 +78,7 @@ func (e Element) Attributes() []Attribute {
 // Outer returns the range from the start tag's < to the end tag's >.
 func (e Element) Outer() Range {
 	if e.node == nil {
-		return Range{}
+		return zeroRange
 	}
 	return e.node.outer
 }
@@ -86,7 +86,7 @@ func (e Element) Outer() Range {
 // Inner returns the range between the element's start tag and end tag.
 func (e Element) Inner() Range {
 	if e.node == nil {
-		return Range{}
+		return zeroRange
 	}
 	return e.node.inner
 }
@@ -120,7 +120,7 @@ func newNode(t startTag, start, parent int) node {
 		tag:     t.name,
 		attrs:   t.attrs,
 		id:      id,
-		classes: strings.FieldsFunc(class, func(r rune) bool { return r < 0x80 && isSpace(byte(r)) }),
+		classes: strings.FieldsFunc(class, func(r rune) bool { return strings.ContainsRune(" \t\n\r\f", r) }),
 		outer:   Range{Start: start, End: t.end},
 		inner:   Range{Start: t.end, End: t.end},
 		parent:  parent,
@@ -223,3 +223,6 @@ func isDigit(c byte) bool {
 func isNameByte(c byte) bool {
 	return isLetter(c) || isDigit(c) || c == '-'
 }
+
+// zeroRange is the range of an Element that holds no node.
+var zeroRange Range
