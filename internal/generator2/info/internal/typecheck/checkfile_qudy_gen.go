@@ -28,7 +28,7 @@ import (
 //	}
 //
 //line checkfile_qudy.go:28
-func emitCheckFile(s Source, definitions bool) {
+func emitCheckFile(s TemplFile, definitions bool) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { emitOutsideCapture(format, args...) })
 //line checkfile_qudy.go:28
 	qudyOut(`%v
@@ -149,7 +149,7 @@ func %v%v templ.CSSClass {
 
 // importsTempl reports whether the templ file imports templ's package under
 // the name templ.
-func importsTempl(s Source) bool {
+func importsTempl(s TemplFile) bool {
 	return slices.ContainsFunc(s.Imports(), func(i ImportStatement) bool {
 		return i.Path == "github.com/a-h/templ" && (i.Name == "" || i.Name == "templ")
 	})

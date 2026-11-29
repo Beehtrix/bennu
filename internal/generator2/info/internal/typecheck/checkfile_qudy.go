@@ -25,7 +25,7 @@ import (
 //	func /*line page.templ:5:7*/page(lv bennu.Ctx, c *Counter) {
 //		func(any, ...error) {}(/*line page.templ:6:8*/c.Count)
 //	}
-func emitCheckFile(s Source, definitions bool) {
+func emitCheckFile(s TemplFile, definitions bool) {
 	//`~{s.Tree.Package.Expression.Value}
 	if !importsTempl(s) {
 		// templ always inserts the imports into the generated .go, so a templ file may
@@ -101,7 +101,7 @@ func emitCSSDecl(path string, n *parser.CSSTemplate, definitions bool) {
 
 // importsTempl reports whether the templ file imports templ's package under
 // the name templ.
-func importsTempl(s Source) bool {
+func importsTempl(s TemplFile) bool {
 	return slices.ContainsFunc(s.Imports(), func(i ImportStatement) bool {
 		return i.Path == "github.com/a-h/templ" && (i.Name == "" || i.Name == "templ")
 	})

@@ -43,7 +43,7 @@ func (c TemplateCall) Path() (Path, bool) {
 func collectTemplateCalls(files []TemplFile, decls *typecheck.Declarations, defs *typecheck.Definitions) map[*parser.TemplElementExpression]TemplateCall {
 	found := map[*parser.TemplElementExpression]TemplateCall{}
 	for _, f := range files {
-		for _, n := range f.tree.Nodes {
+		for _, n := range f.file.Tree.Nodes {
 			node, ok := n.(*parser.HTMLTemplate)
 			if !ok {
 				continue

@@ -37,7 +37,7 @@ type Definitions struct {
 func (d *Declarations) ParseDefinitions() (*Definitions, error) {
 	// The check file holds each expression as Go code, so one text that is
 	// no Go breaks the whole file.
-	if errs := validateSyntax(d.sources); len(errs) > 0 {
+	if errs := validateSyntax(d.files); len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
 	defs := &Definitions{expressions: map[*parser.Expression]Expression{}}
@@ -55,7 +55,7 @@ func (d *Declarations) ParseDefinitions() (*Definitions, error) {
 		for fn, t := range templateFuncs(checked, d.templates) {
 			defs.addExpressions(checked, declared, d.templates, fn, t)
 		}
-		errs = append(errs, compileErrors(checked, d.sources)...)
+		errs = append(errs, compileErrors(checked, d.files)...)
 	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
@@ -86,7 +86,7 @@ func (d *Declarations) checkDefinitions(pkg *packages.Package) (*packages.Packag
 	files := slices.Clone(pkg.Syntax)
 	hasTemplates := false
 	for i, path := range pkg.CompiledGoFiles {
-		s, ok := d.findSource(path)
+		s, ok := d.findFile(path)
 		if !ok {
 			continue
 		}
@@ -146,9 +146,9 @@ func (l loadedImporter) Import(path string) (*types.Package, error) {
 
 // validateSyntax validates the syntax of expressions of each .templ source
 // file.
-func validateSyntax(sources []Source) []error {
+func validateSyntax(files []TemplFile) []error {
 	var errs []error
-	for _, s := range sources {
+	for _, s := range files {
 		for _, n := range s.Tree.Nodes {
 			var exprs []uncheckedExpression
 			switch n := n.(type) {

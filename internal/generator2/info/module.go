@@ -13,6 +13,7 @@ import (
 
 	"github.com/bilus/bennu/internal/generator2/info/internal/typecheck"
 	"github.com/bilus/bennu/internal/generator2/internal/generr"
+	xslices "github.com/bilus/bennu/pkg/slices"
 )
 
 // Module holds the packages under a single directory, typically a project root.
@@ -56,14 +57,14 @@ func (m *Module) Packages() []*Package {
 func parseFiles(dir string) ([]TemplFile, error) {
 	var files []TemplFile
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, templSuffix) {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, typecheck.TemplSuffix) {
 			return err
 		}
 		tree, err := parser.Parse(path)
 		if err != nil {
 			return generr.WrapTemplateError(path, err)
 		}
-		files = append(files, TemplFile{path: path, tree: tree})
+		files = append(files, TemplFile{file: typecheck.TemplFile{Path: path, Tree: tree}})
 		return nil
 	})
 	return files, err //nolint:wrapcheck // WalkDir returns the error of the function above.
@@ -72,18 +73,14 @@ func parseFiles(dir string) ([]TemplFile, error) {
 // parseDeclarations type checks the declarations of the templ files, and
 // returns them or their compile errors as one error.
 func parseDeclarations(files []TemplFile) (*typecheck.Declarations, error) {
-	sources := make([]typecheck.Source, len(files))
-	for i, f := range files {
-		sources[i] = typecheck.Source{Path: f.path, Tree: f.tree, TemplGoPath: f.TemplGoPath(), ComponentPath: f.ComponentPath()}
-	}
-	return typecheck.ParseDeclarations(sources)
+	return typecheck.ParseDeclarations(xslices.Map(files, func(f TemplFile) typecheck.TemplFile { return f.file }))
 }
 
 // validateTemplDecls verifies that every template's declaration is supported by bennu.
 func validateTemplDecls(files []TemplFile, decls *typecheck.Declarations) error {
 	var errs []error
 	for _, f := range files {
-		for _, n := range f.tree.Nodes {
+		for _, n := range f.file.Tree.Nodes {
 			t, ok := n.(*parser.HTMLTemplate)
 			if !ok {
 				continue
@@ -97,7 +94,7 @@ func validateTemplDecls(files []TemplFile, decls *typecheck.Declarations) error 
 				continue
 			}
 			if err := validateTemplDecl(decl); err != nil {
-				errs = append(errs, generr.WrapTemplateError(f.path, generr.NewSyntaxError(t.Expression.Range.From, "%w", err)))
+				errs = append(errs, generr.WrapTemplateError(f.file.Path, generr.NewSyntaxError(t.Expression.Range.From, "%w", err)))
 			}
 		}
 	}
@@ -123,13 +120,13 @@ func validateTemplDecl(decl FunctionDecl[Templ]) error {
 func newPackages(files []TemplFile, decls *typecheck.Declarations, defs *typecheck.Definitions, attributes attributes, calls map[*parser.TemplElementExpression]TemplateCall) []*Package {
 	byDir := map[string][]TemplFile{}
 	for _, f := range files {
-		dir := filepath.Dir(f.path)
+		dir := filepath.Dir(f.file.Path)
 		byDir[dir] = append(byDir[dir], f)
 	}
 	var pkgs []*Package
 	for _, dir := range slices.Sorted(maps.Keys(byDir)) {
 		inDir := byDir[dir]
-		slices.SortFunc(inDir, func(a, b TemplFile) int { return strings.Compare(a.path, b.path) })
+		slices.SortFunc(inDir, func(a, b TemplFile) int { return strings.Compare(a.file.Path, b.file.Path) })
 		pkgs = append(pkgs, &Package{dir: dir, files: inDir, decls: decls, defs: defs, attributes: attributes, calls: calls})
 	}
 	return pkgs

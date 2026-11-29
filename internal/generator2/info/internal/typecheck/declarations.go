@@ -24,20 +24,25 @@ import (
 
 // Declarations holds type-checked declarations of .templ files.
 type Declarations struct {
-	sources   []Source
+	files     []TemplFile
 	pkgs      []*packages.Package
 	templates map[location]*parser.HTMLTemplate
 	decls     map[*parser.HTMLTemplate]FunctionDecl
 }
 
-// Source is one templ file with its AST tree.
-type Source struct {
+// TemplSuffix ends the name of a templ file.
+const TemplSuffix = ".templ"
+
+// The suffixes of the two Go files generated for a templ file.
+const (
+	templGoSuffix   = "_templ.go"
+	componentSuffix = "_live.go"
+)
+
+// TemplFile is one templ file with its AST tree, before the type check.
+type TemplFile struct {
 	Path string
 	Tree *parser.TemplateFile
-	// TemplGoPath is the path to the _templ.go file.
-	TemplGoPath string
-	// ComponentPath is the path to the _live.go file.
-	ComponentPath string
 }
 
 // FunctionDecl is a type-checked function declaration (`templ` or `func`),
@@ -95,24 +100,24 @@ type ImportReference struct {
 }
 
 // ParseDeclarations type checks the declarations of templ files, or returns their compile errors.
-func ParseDeclarations(sources []Source) (*Declarations, error) {
-	if err := checkAbsolute(sources); err != nil {
+func ParseDeclarations(files []TemplFile) (*Declarations, error) {
+	if err := checkAbsolute(files); err != nil {
 		return nil, err
 	}
 	d := &Declarations{
-		sources:   sources,
-		templates: collectTemplates(sources),
+		files:     files,
+		templates: collectTemplates(files),
 		decls:     map[*parser.HTMLTemplate]FunctionDecl{},
 		pkgs:      nil,
 	}
-	if len(sources) == 0 {
+	if len(files) == 0 {
 		return d, nil
 	}
 	overlay := map[string][]byte{}
 	var dirs []string
-	for _, s := range sources {
-		overlay[s.TemplGoPath] = buildCheckFileSource(s, false /* declarations only */)
-		overlay[s.ComponentPath] = []byte(s.Tree.Package.Expression.Value + "\n")
+	for _, s := range files {
+		overlay[s.TemplGoPath()] = buildCheckFileSource(s, false /* declarations only */)
+		overlay[s.ComponentPath()] = []byte(s.Tree.Package.Expression.Value + "\n")
 		if dir := filepath.Dir(s.Path); !slices.Contains(dirs, dir) {
 			dirs = append(dirs, dir)
 		}
@@ -141,7 +146,7 @@ func ParseDeclarations(sources []Source) (*Declarations, error) {
 				d.decls[t] = newFunctionDecl(pkg, fn, obj.Signature(), true)
 			}
 		}
-		errs = append(errs, compileErrors(pkg, sources)...)
+		errs = append(errs, compileErrors(pkg, files)...)
 	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
@@ -155,7 +160,7 @@ func ParseDeclarations(sources []Source) (*Declarations, error) {
 }
 
 // Imports returns the imports that the templ file declares, in its order.
-func (s Source) Imports() []ImportStatement {
+func (s TemplFile) Imports() []ImportStatement {
 	if s.Tree == nil {
 		return nil
 	}
@@ -185,6 +190,18 @@ func (s Source) Imports() []ImportStatement {
 	return imports
 }
 
+// TemplGoPath returns the path of the Go file that templ generates for the
+// templ file: X_templ.go beside X.templ.
+func (s TemplFile) TemplGoPath() string {
+	return strings.TrimSuffix(s.Path, TemplSuffix) + templGoSuffix
+}
+
+// ComponentPath returns the path of the templ file's component file:
+// X_live.go beside X.templ.
+func (s TemplFile) ComponentPath() string {
+	return strings.TrimSuffix(s.Path, TemplSuffix) + componentSuffix
+}
+
 // LookupFunctionDecl returns a template's checked declaration. It reports
 // false for a template of no source.
 func (d *Declarations) LookupFunctionDecl(t *parser.HTMLTemplate) (FunctionDecl, bool) {
@@ -192,28 +209,26 @@ func (d *Declarations) LookupFunctionDecl(t *parser.HTMLTemplate) (FunctionDecl,
 	return sig, ok
 }
 
-// findSource returns the templ file whose type check file stands at the
+// findFile returns the templ file whose type check file stands at the
 // absolute path, and false for any other file.
-func (d *Declarations) findSource(absPath string) (Source, bool) {
-	for _, s := range d.sources {
+func (d *Declarations) findFile(absPath string) (TemplFile, bool) {
+	for _, s := range d.files {
 		// The type check file stands at the path of templ's own Go file.
-		if s.TemplGoPath == absPath {
+		if s.TemplGoPath() == absPath {
 			return s, true
 		}
 	}
-	var zero Source
+	var zero TemplFile
 	return zero, false
 }
 
-// checkAbsolute returns an error for the first relative path of the
-// sources. A relative path would depend on the working directory, which
-// can change.
-func checkAbsolute(sources []Source) error {
-	for _, s := range sources {
-		for _, path := range []string{s.Path, s.TemplGoPath, s.ComponentPath} {
-			if !filepath.IsAbs(path) {
-				return fmt.Errorf("internal error: the path %s is not absolute", path)
-			}
+// checkAbsolute returns an error for the first templ file with a relative
+// path. A relative path would depend on the working directory, which can
+// change.
+func checkAbsolute(files []TemplFile) error {
+	for _, f := range files {
+		if !filepath.IsAbs(f.Path) {
+			return fmt.Errorf("internal error: the path %s is not absolute", f.Path)
 		}
 	}
 	return nil
@@ -245,15 +260,15 @@ func (l location) String() string {
 
 // buildCheckFileSource returns the text of a templ file's type check file, for
 // the definitions or for the declarations.
-func buildCheckFileSource(s Source, definitions bool) []byte {
+func buildCheckFileSource(s TemplFile, definitions bool) []byte {
 	return []byte(qudyCapture(func() { emitCheckFile(s, definitions) }))
 }
 
-// collectTemplates returns each template of the sources keyed by the location
+// collectTemplates returns each template of the files keyed by the location
 // of its signature.
-func collectTemplates(sources []Source) map[location]*parser.HTMLTemplate {
+func collectTemplates(files []TemplFile) map[location]*parser.HTMLTemplate {
 	templates := map[location]*parser.HTMLTemplate{}
-	for _, s := range sources {
+	for _, s := range files {
 		for _, n := range s.Tree.Nodes {
 			if t, ok := n.(*parser.HTMLTemplate); ok {
 				templates[locationOf(s.Path, t.Expression)] = t
@@ -406,13 +421,13 @@ func collectImportsInNodes(pkg *packages.Package, nodes ...ast.Node) []ImportRef
 //
 //	page.templ:3:7: page redeclared in this block
 //	page.go:3:6: 	other declaration of page
-func compileErrors(pkg *packages.Package, sources []Source) []error {
-	inSource := func(path string) bool {
-		return slices.ContainsFunc(sources, func(s Source) bool { return s.Path == path })
+func compileErrors(pkg *packages.Package, files []TemplFile) []error {
+	inTemplFile := func(path string) bool {
+		return slices.ContainsFunc(files, func(s TemplFile) bool { return s.Path == path })
 	}
 	var errs []error
 	for _, e := range pkg.Errors {
-		if e.Kind == packages.ParseError && slices.ContainsFunc(sources, func(s Source) bool { return strings.HasPrefix(e.Pos, s.Path+":") }) {
+		if e.Kind == packages.ParseError && slices.ContainsFunc(files, func(s TemplFile) bool { return strings.HasPrefix(e.Pos, s.Path+":") }) {
 			errs = append(errs, packageError(e))
 		}
 	}
@@ -427,7 +442,7 @@ func compileErrors(pkg *packages.Package, sources []Source) []error {
 		if isUnusedImport(group[0].Msg) {
 			continue
 		}
-		if !slices.ContainsFunc(group, func(e types.Error) bool { return inSource(e.Fset.Position(e.Pos).Filename) }) {
+		if !slices.ContainsFunc(group, func(e types.Error) bool { return inTemplFile(e.Fset.Position(e.Pos).Filename) }) {
 			continue
 		}
 		for _, e := range group {

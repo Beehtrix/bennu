@@ -28,7 +28,7 @@ func typeCheck(t *testing.T, files map[string]string) (decls *typecheck.Declarat
 	t.Helper()
 	dir = gentest.WriteModule(t, "typecheck.test", files)
 	trees = map[string]*parser.TemplateFile{}
-	var sources []typecheck.Source
+	var templFiles []typecheck.TemplFile
 	for name := range files {
 		if !strings.HasSuffix(name, ".templ") {
 			continue
@@ -39,10 +39,9 @@ func typeCheck(t *testing.T, files map[string]string) (decls *typecheck.Declarat
 			t.Fatal(err)
 		}
 		trees[name] = tree
-		base := strings.TrimSuffix(path, ".templ")
-		sources = append(sources, typecheck.Source{Path: path, Tree: tree, TemplGoPath: base + "_templ.go", ComponentPath: base + "_live.go"})
+		templFiles = append(templFiles, typecheck.TemplFile{Path: path, Tree: tree})
 	}
-	decls, err = typecheck.ParseDeclarations(sources)
+	decls, err = typecheck.ParseDeclarations(templFiles)
 	return decls, dir, trees, err
 }
 

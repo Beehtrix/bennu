@@ -91,7 +91,7 @@ func collectAttributes(files []TemplFile, decls *typecheck.Declarations, defs *t
 		handlers:    map[*parser.HTMLTemplate][]HandlerAttribute{},
 	}
 	for _, f := range files {
-		for _, n := range f.tree.Nodes {
+		for _, n := range f.file.Tree.Nodes {
 			node, ok := n.(*parser.HTMLTemplate)
 			if !ok {
 				continue
@@ -195,7 +195,7 @@ func uncheckedAttributes(nodes []parser.Node) []uncheckedAttribute {
 func validateAttributes(files []TemplFile) error {
 	var errs []error
 	for _, f := range files {
-		for _, n := range f.tree.Nodes {
+		for _, n := range f.file.Tree.Nodes {
 			node, ok := n.(*parser.HTMLTemplate)
 			if !ok {
 				continue
@@ -203,7 +203,7 @@ func validateAttributes(files []TemplFile) error {
 			for _, written := range uncheckedAttributes(node.Children) {
 				if _, err := typecheck.KindOfAttribute(written.element, written.attribute); err != nil {
 					at := written.attribute.Range.From
-					errs = append(errs, generr.WrapTemplateError(f.path, generr.NewSyntaxError(at, "%w", err)))
+					errs = append(errs, generr.WrapTemplateError(f.file.Path, generr.NewSyntaxError(at, "%w", err)))
 				}
 			}
 		}

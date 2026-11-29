@@ -10,7 +10,6 @@ import (
 
 	"github.com/bilus/bennu/internal/generator2/info/internal/typecheck"
 	"github.com/bilus/bennu/internal/generator2/internal/generr"
-	"github.com/bilus/bennu/internal/gentest"
 )
 
 func TestDeclarations_LookupFunctionDecl(t *testing.T) {
@@ -197,7 +196,7 @@ func TestDeclarations_Err(t *testing.T) {
 	}
 }
 
-func TestParseDeclarations_NoSource(t *testing.T) {
+func TestParseDeclarations_NoFile(t *testing.T) {
 	decls, err := typecheck.ParseDeclarations(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -208,49 +207,31 @@ func TestParseDeclarations_NoSource(t *testing.T) {
 }
 
 func TestParseDeclarations_RelativePath(t *testing.T) {
-	const templ = "package page\n\ntempl page() {\n\t<p>x</p>\n}\n"
-	dir := gentest.WriteModule(t, "typecheck.test", map[string]string{"page.templ": templ})
-	abs := func(name string) string { return filepath.Join(dir, name) }
-	tree, err := parser.Parse(abs("page.templ"))
+	tree, err := parser.ParseString("package page\n\ntempl page() {\n\t<p>x</p>\n}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	cases := []struct {
-		name   string
-		source typecheck.Source
-		path   string // the relative one among the source's paths
-	}{
-		{
-			name:   "the templ file",
-			source: typecheck.Source{Path: "page.templ", Tree: tree, TemplGoPath: abs("page_templ.go"), ComponentPath: abs("page_live.go")},
-			path:   "page.templ",
-		},
-		{
-			name:   "templ's Go file",
-			source: typecheck.Source{Path: abs("page.templ"), Tree: tree, TemplGoPath: "page_templ.go", ComponentPath: abs("page_live.go")},
-			path:   "page_templ.go",
-		},
-		{
-			name:   "the component file",
-			source: typecheck.Source{Path: abs("page.templ"), Tree: tree, TemplGoPath: abs("page_templ.go"), ComponentPath: "page_live.go"},
-			path:   "page_live.go",
-		},
+	const want = "internal error: the path page.templ is not absolute"
+	decls, err := typecheck.ParseDeclarations([]typecheck.TemplFile{{Path: "page.templ", Tree: tree}})
+	if err == nil {
+		t.Fatalf("got no error, want %q", want)
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			want := "internal error: the path " + c.path + " is not absolute"
-			decls, err := typecheck.ParseDeclarations([]typecheck.Source{c.source})
-			if err == nil {
-				t.Fatalf("got no error, want %q", want)
-			}
-			if decls != nil || err.Error() != want {
-				t.Errorf("got the declarations %v and the error %q; want none and %q", decls, err, want)
-			}
-		})
+	if decls != nil || err.Error() != want {
+		t.Errorf("got the declarations %v and the error %q; want none and %q", decls, err, want)
 	}
 }
 
-func TestSource_Imports(t *testing.T) {
+func TestTemplFile_TemplGoPath(t *testing.T) {
+	f := typecheck.TemplFile{Path: filepath.Join("app", "page.templ"), Tree: nil}
+	if got, want := f.TemplGoPath(), filepath.Join("app", "page_templ.go"); got != want {
+		t.Errorf("got templ's Go file %s, want %s", got, want)
+	}
+	if got, want := f.ComponentPath(), filepath.Join("app", "page_live.go"); got != want {
+		t.Errorf("got the component file %s, want %s", got, want)
+	}
+}
+
+func TestTemplFile_Imports(t *testing.T) {
 	const templ = `package page
 
 import "strings"
@@ -271,7 +252,7 @@ templ page(lv b.Ctx) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := typecheck.Source{Path: "page.templ", Tree: tree, TemplGoPath: "", ComponentPath: ""}.Imports()
+	got := typecheck.TemplFile{Path: "page.templ", Tree: tree}.Imports()
 	want := []typecheck.ImportStatement{
 		{Path: "strings", Name: ""},
 		{Name: "b", Path: "github.com/bilus/bennu"},
@@ -281,8 +262,8 @@ templ page(lv b.Ctx) {
 	if !slices.Equal(got, want) {
 		t.Errorf("got the imports %+v, want %+v", got, want)
 	}
-	var zero typecheck.Source
+	var zero typecheck.TemplFile
 	if got := zero.Imports(); got != nil {
-		t.Errorf("a zero Source has the imports %+v, want none", got)
+		t.Errorf("a zero TemplFile has the imports %+v, want none", got)
 	}
 }
