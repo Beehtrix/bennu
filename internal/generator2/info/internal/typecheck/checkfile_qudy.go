@@ -55,7 +55,7 @@ func emitCheckFile(s Source, definitions bool) {
 					switch {
 					case e.isStatement():
 					//`	~{at.lineDirective()}~{e.expr.Value}
-					case e.kind == handlerExpression:
+					case e.kind == handlerExpression, e.kind == elementExpression:
 					//`	_ = ~{at.lineDirective()}~{e.expr.Value}
 					case e.kind == classExpression:
 					// templ's own file holds the items in this form.
@@ -110,8 +110,8 @@ func importsTempl(s Source) bool {
 // unwrapExpression returns the template's expression inside its statement
 // of the check file. emitCheckFile writes one of five forms:
 //
-//	c.Inc(lv)                          a handler that is a call
-//	_ = c.Inc                          any other handler
+//	c.Inc(lv)                          a handler or a template's element that is a call
+//	_ = c.Inc                          any other handler or element
 //	func(any, ...error) {}(c.Count)    a value
 //	_ = []any{"card", c.Class}         a list of classes
 //	func(...any) {}("color:red", m)    a list of styles
@@ -120,7 +120,7 @@ func importsTempl(s Source) bool {
 func unwrapExpression(stmt ast.Stmt, e uncheckedExpression) (ast.Expr, bool) {
 	switch stmt := stmt.(type) {
 	case *ast.ExprStmt:
-		if e.kind == handlerExpression || e.kind == styleExpression {
+		if e.kind == handlerExpression || e.kind == elementExpression || e.kind == styleExpression {
 			return stmt.X, true
 		}
 		call, ok := stmt.X.(*ast.CallExpr)

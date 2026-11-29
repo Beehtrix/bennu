@@ -47,6 +47,8 @@ type Source struct {
 //	templ page(lv bennu.Ctx, at Time) { ...
 type FunctionDecl struct {
 	Name string
+	// PkgPath is the path of the package that declares the function.
+	PkgPath string
 	// IsTempl is true for a function declared with `templ`, not with `func`.
 	IsTempl bool
 	// Receiver is nil for a function without a receiver.
@@ -262,12 +264,7 @@ func templateFuncs(pkg *packages.Package, templates map[location]*parser.HTMLTem
 				if !ok {
 					continue
 				}
-				start := fn.Name.Pos()
-				if fn.Recv != nil {
-					start = fn.Recv.Opening
-				}
-				pos := pkg.Fset.Position(start)
-				t, ok := templates[location{path: pos.Filename, line: pos.Line, col: pos.Column}]
+				t, ok := templates[funcLocation(pkg, fn)]
 				if ok && !yield(fn, t) {
 					return
 				}
@@ -276,11 +273,23 @@ func templateFuncs(pkg *packages.Package, templates map[location]*parser.HTMLTem
 	}
 }
 
+// funcLocation returns the place of a function's declaration in the terms
+// of a template's location: its receiver's parenthesis, or its name.
+func funcLocation(pkg *packages.Package, fn *ast.FuncDecl) location {
+	start := fn.Name.Pos()
+	if fn.Recv != nil {
+		start = fn.Recv.Opening
+	}
+	pos := pkg.Fset.Position(start)
+	return location{path: pos.Filename, line: pos.Line, col: pos.Column}
+}
+
 // newFunctionDecl describes a template's checked function: each piece's
 // text from its syntax, each type from the checker.
 func newFunctionDecl(pkg *packages.Package, fn *ast.FuncDecl, checked *types.Signature, isTempl bool) FunctionDecl {
 	sig := FunctionDecl{
 		Name:     fn.Name.Name,
+		PkgPath:  pkg.PkgPath,
 		IsTempl:  isTempl,
 		Generic:  checked.TypeParams().Len() > 0 || checked.RecvTypeParams().Len() > 0,
 		Imports:  collectImportsInFuncDecl(pkg, fn),

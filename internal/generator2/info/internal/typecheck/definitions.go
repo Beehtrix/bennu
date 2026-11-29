@@ -53,7 +53,7 @@ func (d *Declarations) ParseDefinitions() (*Definitions, error) {
 		}
 		declared[checked.Types] = checked
 		for fn, t := range templateFuncs(checked, d.templates) {
-			defs.addExpressions(checked, declared, fn, t)
+			defs.addExpressions(checked, declared, d.templates, fn, t)
 		}
 		errs = append(errs, compileErrors(checked, d.sources)...)
 	}
@@ -187,7 +187,9 @@ func collectExpressionsInNodes(nodes []parser.Node) ([]uncheckedExpression, bool
 	var exprs []uncheckedExpression
 	for _, n := range nodes {
 		switch n := n.(type) {
-		case *parser.Text, *parser.Whitespace, *parser.DocType, *parser.HTMLComment, *parser.TemplElementExpression:
+		case *parser.Text, *parser.Whitespace, *parser.DocType, *parser.HTMLComment:
+		case *parser.TemplElementExpression:
+			exprs = append(exprs, uncheckedExpression{expr: &n.Expression, kind: elementExpression})
 		case *parser.StringExpression:
 			exprs = append(exprs, uncheckedExpression{expr: &n.Expression, kind: 0})
 		case *parser.Element:
@@ -266,6 +268,9 @@ const (
 	classExpression
 	// styleExpression is a style attribute's list of values.
 	styleExpression
+	// elementExpression is the expression of a template element, a call such as
+	// @cellPanel(lv, &b.Left) or a component value such as @comp.
+	elementExpression
 )
 
 // isList reports whether the expression is a list, which has no type of
@@ -275,13 +280,15 @@ func (e uncheckedExpression) isList() bool {
 }
 
 // isStatement reports whether the body holds the expression as a statement
-// of its own. A handler may be a call without a value, which Go accepts as
-// a statement alone; every other expression must have a value.
+// of its own. A handler or a template's call may be a call without a value,
+// which Go accepts as a statement alone; every other expression must have a
+// value. The check file declares a template without a result.
 //
-//	c.Inc(lv)      c.Inc(lv)
-//	c.Inc          _ = c.Inc
+//	c.Inc(lv)                 c.Inc(lv)
+//	c.Inc                     _ = c.Inc
+//	cellPanel(lv, &b.Left)    cellPanel(lv, &b.Left)
 func (e uncheckedExpression) isStatement() bool {
-	if e.kind != handlerExpression {
+	if e.kind != handlerExpression && e.kind != elementExpression {
 		return false
 	}
 	parsed, err := goparser.ParseExpr(e.expr.Value)
@@ -368,7 +375,7 @@ func lastToken(src string) (scannedToken, bool) {
 }
 
 // addExpressions records an expression in the template.
-func (d *Definitions) addExpressions(pkg *packages.Package, declared declaringPackages, fn *ast.FuncDecl, t *parser.HTMLTemplate) {
+func (d *Definitions) addExpressions(pkg *packages.Package, declared declaringPackages, templates map[location]*parser.HTMLTemplate, fn *ast.FuncDecl, t *parser.HTMLTemplate) {
 	exprs := collectExpressions(t)
 	if fn.Body == nil || len(fn.Body.List) != len(exprs) {
 		return
@@ -386,11 +393,16 @@ func (d *Definitions) addExpressions(pkg *packages.Package, declared declaringPa
 		if !exprs[i].isList() {
 			typ = typeOf(pkg, checked.Type)
 		}
+		named := expr
+		// A template call names its callee in the function it calls.
+		if call, ok := expr.(*ast.CallExpr); ok && exprs[i].kind == elementExpression {
+			named = call.Fun
+		}
 		e := exprs[i].expr
 		d.expressions[e] = Expression{
 			Type:    typ,
 			Imports: collectImportsInNodes(pkg, expr),
-			Func:    declared.lookupNamed(pkg, expr),
+			Func:    declared.lookupNamed(pkg, named, templates),
 		}
 	}
 }
@@ -428,7 +440,7 @@ func collectDeclared(pkgs []*packages.Package) declaringPackages {
 // for a method of an interface, which has no declaration with a body.
 //
 //	c.Inc    func (c *Counter) Inc(lv bennu.Ctx)
-func (d declaringPackages) lookupNamed(pkg *packages.Package, e ast.Expr) *FunctionDecl {
+func (d declaringPackages) lookupNamed(pkg *packages.Package, e ast.Expr, templates map[location]*parser.HTMLTemplate) *FunctionDecl {
 	var name *ast.Ident
 	switch e := ast.Unparen(e).(type) {
 	case *ast.Ident:
@@ -454,7 +466,8 @@ func (d declaringPackages) lookupNamed(pkg *packages.Package, e ast.Expr) *Funct
 		}
 		for _, decl := range file.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Pos() == obj.Pos() {
-				found := newFunctionDecl(declaring, fn, obj.Signature(), false)
+				_, isTempl := templates[funcLocation(declaring, fn)]
+				found := newFunctionDecl(declaring, fn, obj.Signature(), isTempl)
 				return &found
 			}
 		}

@@ -402,12 +402,35 @@
     templ page(lv bennu.Ctx, b *Board) {
       @cellPanel(lv, missing)
     }
-  files:
-    main.go: |
-      package main
+  error: "page.templ:10:18: undefined: missing"
 
-      func main() {}
-  build_error: "page.templ:10:18: undefined: missing"
+- name: a wrong argument type in a call is an error at the templ file
+  state: |
+    type Cell struct{ Count int }
+
+    type Board struct{ Left Cell }
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ cellPanel(lv bennu.Ctx, c *Cell) {
+      <span>{ c.Count }</span>
+    }
+
+    templ page(lv bennu.Ctx, b *Board) {
+      @cellPanel(lv, &b.Left.Count)
+    }
+  error: "page.templ:10:18: cannot use &b.Left.Count (value of type *int) as *Cell value in argument to cellPanel"
+
+- name: a call of a name that is no template is an error at the templ file
+  state: |
+    type Board struct{}
+  templ: |
+    import "github.com/bilus/bennu"
+
+    templ page(lv bennu.Ctx, b *Board) {
+      @missing(lv)
+    }
+  error: "page.templ:6:4: undefined: missing"
 
 - name: a component between inline elements, as templ renders it
   state: |

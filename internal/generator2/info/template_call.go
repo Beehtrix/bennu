@@ -4,7 +4,6 @@ import (
 	"go/ast"
 	goparser "go/parser"
 	"go/token"
-	"path/filepath"
 
 	parser "github.com/a-h/templ/parser/v2"
 
@@ -37,18 +36,13 @@ func (c TemplateCall) Path() (Path, bool) {
 	return *c.path, true
 }
 
-// collectTemplateCalls returns the calls to templates, example:
+// collectTemplateCalls returns the calls to templates of the caller's own
+// package, with the callee that the type check resolves, example:
 //
 //	@cellPanel(lv, &b.Left)
-func collectTemplateCalls(files []TemplFile, decls *typecheck.Declarations) map[*parser.TemplElementExpression]TemplateCall {
-	type caller struct {
-		node     *parser.HTMLTemplate
-		template Template // zero for a template without a declaration
-	}
-	callers := map[string][]caller{}            // by directory
-	callees := map[string]map[string]Template{} // by directory, then by name
+func collectTemplateCalls(files []TemplFile, decls *typecheck.Declarations, defs *typecheck.Definitions) map[*parser.TemplElementExpression]TemplateCall {
+	found := map[*parser.TemplElementExpression]TemplateCall{}
 	for _, f := range files {
-		dir := filepath.Dir(f.path)
 		for _, n := range f.tree.Nodes {
 			node, ok := n.(*parser.HTMLTemplate)
 			if !ok {
@@ -56,40 +50,43 @@ func collectTemplateCalls(files []TemplFile, decls *typecheck.Declarations) map[
 			}
 			decl, ok := decls.LookupFunctionDecl(node)
 			if !ok {
-				callers[dir] = append(callers[dir], caller{node: node, template: zeroTemplate})
 				continue
 			}
-			templ, ok := newTemplDecl(decl)
-			if !ok {
-				callers[dir] = append(callers[dir], caller{node: node, template: zeroTemplate})
-				continue
+			caller := zeroTemplate
+			if templ, ok := newTemplDecl(decl); ok {
+				caller = newTemplate(templ)
 			}
-			template := newTemplate(templ)
-			callers[dir] = append(callers[dir], caller{node: node, template: template})
-			if decl.Receiver != nil {
-				continue
-			}
-			if callees[dir] == nil {
-				callees[dir] = map[string]Template{}
-			}
-			callees[dir][decl.Name] = template
-		}
-	}
-	found := map[*parser.TemplElementExpression]TemplateCall{}
-	for dir, inDir := range callers {
-		for _, from := range inDir {
-			for _, c := range templateCallNodes(from.node.Children) {
-				name, call, ok := parseTemplateCall(c.Expression.Value)
+			for _, c := range templateCallNodes(node.Children) {
+				callee, ok := calledTemplate(defs, c, decl.PkgPath)
 				if !ok {
 					continue
 				}
-				if callee, ok := callees[dir][name]; ok {
-					found[c] = TemplateCall{callee: callee, path: statePath(call, from.template, callee)}
+				call, ok := parseTemplateCall(c.Expression.Value)
+				if !ok {
+					continue
 				}
+				found[c] = TemplateCall{callee: callee, path: statePath(call, caller, callee)}
 			}
 		}
 	}
 	return found
+}
+
+// calledTemplate returns the template that a call names, as the type check
+// resolves it. It reports false for a function that is no template of the
+// package pkgPath, and for a template with a receiver.
+//
+//	@cellPanel(lv, &b.Left)    the template cellPanel, not a parameter of that name
+func calledTemplate(defs *typecheck.Definitions, c *parser.TemplElementExpression, pkgPath string) (Template, bool) {
+	checked, ok := defs.LookupExpression(&c.Expression)
+	if !ok || checked.Func == nil || checked.Func.PkgPath != pkgPath || checked.Func.Receiver != nil {
+		return zeroTemplate, false
+	}
+	templ, ok := newTemplDecl(*checked.Func)
+	if !ok {
+		return zeroTemplate, false
+	}
+	return newTemplate(templ), true
 }
 
 func templateCallNodes(nodes []parser.Node) []*parser.TemplElementExpression {
@@ -105,25 +102,17 @@ func templateCallNodes(nodes []parser.Node) []*parser.TemplElementExpression {
 	return found
 }
 
-// parseTemplateCall returns the function's name and the call of an
-// expression that calls a function by a plain name. It reports false for
-// an expression of any other form.
+// parseTemplateCall returns the call of an expression that calls a
+// function. It reports false for an expression of any other form.
 //
-//	cellPanel(lv, &b.Left)    cellPanel
-func parseTemplateCall(expr string) (string, *ast.CallExpr, bool) {
+//	cellPanel(lv, &b.Left)
+func parseTemplateCall(expr string) (*ast.CallExpr, bool) {
 	parsed, err := goparser.ParseExpr(expr)
 	if err != nil {
-		return "", nil, false
+		return nil, false
 	}
 	call, ok := parsed.(*ast.CallExpr)
-	if !ok {
-		return "", nil, false
-	}
-	name, ok := call.Fun.(*ast.Ident)
-	if !ok {
-		return "", nil, false
-	}
-	return name.Name, call, true
+	return call, ok
 }
 
 // statePath returns the way from the caller's state to the part that a

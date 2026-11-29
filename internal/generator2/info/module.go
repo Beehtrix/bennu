@@ -44,7 +44,7 @@ func Load(dir string) (*Module, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Module{pkgs: newPackages(files, decls, defs, collectAttributes(files, decls, defs), collectTemplateCalls(files, decls))}, nil
+	return &Module{pkgs: newPackages(files, decls, defs, collectAttributes(files, decls, defs), collectTemplateCalls(files, decls, defs))}, nil
 }
 
 // Packages returns the module's packages.

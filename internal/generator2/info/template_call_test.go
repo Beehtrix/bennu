@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	parser "github.com/a-h/templ/parser/v2"
+
 	"github.com/bilus/bennu/internal/generator2/info"
+	"github.com/bilus/bennu/internal/gentest"
 )
 
 // firstTemplateCall returns the first call in the templates of the package's first file.
@@ -102,6 +104,13 @@ func TestPackage_LookupTemplateCall(t *testing.T) {
 			live:   false,
 		},
 		{
+			name:   "a parameter with the name of a template",
+			templ:  cell + "templ page(lv bennu.Ctx, b *Board, cellPanel func(bennu.Ctx, *Cell) templ.Component) {\n\t@cellPanel(lv, &b.Left)\n}\n",
+			ok:     false,
+			callee: "",
+			live:   false,
+		},
+		{
 			name:   "a call in the second live template of a file",
 			templ:  cell + "templ page(lv bennu.Ctx, b *Board) {\n\t<p>x</p>\n}\n\ntempl outer(lv bennu.Ctx, b *Board) {\n\t@cellPanel(lv, &b.Left)\n}\n",
 			ok:     true,
@@ -124,6 +133,25 @@ func TestPackage_LookupTemplateCall(t *testing.T) {
 				t.Fatalf("got the callee %q, live %v; want %q, live %v", name, live, c.callee, c.live)
 			}
 		})
+	}
+}
+
+func TestPackage_LookupTemplateCall_OtherPackage(t *testing.T) {
+	dir := gentest.WriteModule(t, "info.test", map[string]string{
+		"ui/card.templ": "package ui\n\nimport \"github.com/bilus/bennu\"\n\ntempl Card(lv bennu.Ctx) {\n\t<p>card</p>\n}\n",
+		"page.templ":    "package page\n\nimport (\n\t\"github.com/bilus/bennu\"\n\n\t\"info.test/ui\"\n)\n\ntempl page(lv bennu.Ctx) {\n\t@ui.Card(lv)\n}\n",
+	})
+	m, err := info.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(m.Packages(), func(p *info.Package) bool { return p.Dir() == dir })
+	if i < 0 {
+		t.Fatalf("the module has no package in %s", dir)
+	}
+	p := m.Packages()[i]
+	if got, ok := p.LookupTemplateCall(firstTemplateCall(t, p)); ok {
+		t.Errorf("got a call of %s, want none for a template of another package", got.Callee().Decl().Name())
 	}
 }
 
