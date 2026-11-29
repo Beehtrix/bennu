@@ -56,7 +56,7 @@ type FunctionDecl struct {
 	Params   []Param
 	Generic  bool
 	// Imports are the imports that the declaration uses.
-	Imports []Import
+	Imports []ImportReference
 }
 
 // Param is a parameter or receiver.
@@ -75,10 +75,19 @@ type Type struct {
 	Results []Type
 }
 
-// Import is an import declaration in a templ file. The type check file copies
-// the templ file's imports, so they resolve to the right packages in any Go
-// file generated from that templ file.
-type Import struct {
+// ImportStatement is an import that a templ file declares. The type check
+// file copies the templ file's imports, so they resolve to the right packages
+// in any Go file generated from that templ file.
+type ImportStatement struct {
+	// Name is empty for the package's own name, an alias, or "." for a dot
+	// import.
+	Name string
+	Path string
+}
+
+// ImportReference is an import that checked code uses, by a package's name or
+// through a dot import.
+type ImportReference struct {
 	// Name is empty for the package's own name, an alias, or "." for a dot
 	// import.
 	Name string
@@ -146,11 +155,11 @@ func ParseDeclarations(sources []Source) (*Declarations, error) {
 }
 
 // Imports returns the imports that the templ file declares, in its order.
-func (s Source) Imports() []Import {
+func (s Source) Imports() []ImportStatement {
 	if s.Tree == nil {
 		return nil
 	}
-	var imports []Import
+	var imports []ImportStatement
 	for _, n := range s.Tree.Nodes {
 		block, ok := n.(*parser.TemplateFileGoExpression)
 		if !ok {
@@ -170,7 +179,7 @@ func (s Source) Imports() []Import {
 			if spec.Name != nil {
 				name = spec.Name.Name
 			}
-			imports = append(imports, Import{Name: name, Path: path})
+			imports = append(imports, ImportStatement{Name: name, Path: path})
 		}
 	}
 	return imports
@@ -341,7 +350,7 @@ func sourceText(fset *token.FileSet, e ast.Expr) string {
 //	func page(lv bennu.Ctx, at Time)
 //	             ^^^^^         ^^^^
 //	             the import of bennu, and the dot import of time
-func collectImportsInFuncDecl(pkg *packages.Package, fn *ast.FuncDecl) []Import {
+func collectImportsInFuncDecl(pkg *packages.Package, fn *ast.FuncDecl) []ImportReference {
 	nodes := []ast.Node{fn.Type}
 	if fn.Recv != nil {
 		nodes = append(nodes, fn.Recv)
@@ -352,8 +361,8 @@ func collectImportsInFuncDecl(pkg *packages.Package, fn *ast.FuncDecl) []Import 
 // collectImportsInNodes returns the imports that the nodes name, sorted by path, then
 // name. A name of another package without a package before it comes from a
 // dot import.
-func collectImportsInNodes(pkg *packages.Package, nodes ...ast.Node) []Import {
-	seen := map[Import]bool{}
+func collectImportsInNodes(pkg *packages.Package, nodes ...ast.Node) []ImportReference {
+	seen := map[ImportReference]bool{}
 	var visit func(ast.Node) bool
 	visit = func(n ast.Node) bool {
 		switch n := n.(type) {
@@ -369,10 +378,10 @@ func collectImportsInNodes(pkg *packages.Package, nodes ...ast.Node) []Import {
 				if name == obj.Imported().Name() {
 					name = ""
 				}
-				seen[Import{Name: name, Path: obj.Imported().Path()}] = true
+				seen[ImportReference{Name: name, Path: obj.Imported().Path()}] = true
 			default:
 				if from := obj.Pkg(); from != nil && from != pkg.Types {
-					seen[Import{Name: ".", Path: from.Path()}] = true
+					seen[ImportReference{Name: ".", Path: from.Path()}] = true
 				}
 			}
 		}
@@ -382,7 +391,7 @@ func collectImportsInNodes(pkg *packages.Package, nodes ...ast.Node) []Import {
 		ast.Inspect(n, visit)
 	}
 	imports := slices.Collect(maps.Keys(seen))
-	slices.SortFunc(imports, func(a, b Import) int {
+	slices.SortFunc(imports, func(a, b ImportReference) int {
 		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Name, b.Name))
 	})
 	return imports

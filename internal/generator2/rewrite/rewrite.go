@@ -205,7 +205,7 @@ func addImport(f info.TemplFile, path string) {
 
 // hasImport reports whether the templ file imports path, under any name.
 func hasImport(f info.TemplFile, path string) bool {
-	return slices.ContainsFunc(f.Imports(), func(i info.Import) bool { return i.Path() == path })
+	return slices.ContainsFunc(f.Imports(), func(i info.ImportStatement) bool { return i.Path() == path })
 }
 
 // newExpression creates an expression with the text and no place in a file.

@@ -272,7 +272,7 @@ templ page(lv b.Ctx) {
 		t.Fatal(err)
 	}
 	got := typecheck.Source{Path: "page.templ", Tree: tree, TemplGoPath: "", ComponentPath: ""}.Imports()
-	want := []typecheck.Import{
+	want := []typecheck.ImportStatement{
 		{Path: "strings", Name: ""},
 		{Name: "b", Path: "github.com/bilus/bennu"},
 		{Name: ".", Path: "fmt"},

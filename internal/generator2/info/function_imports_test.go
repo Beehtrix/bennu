@@ -14,8 +14,8 @@ func TestFunctionDecl_Imports(t *testing.T) {
 	)
 	cases := []struct {
 		name  string
-		templ string // page.templ after its package clause
-		want  []info.Import
+		templ string                 // page.templ after its package clause
+		want  []info.ImportStatement // the statement of each reference
 	}{
 		{
 			name:  "no parameter",
@@ -35,42 +35,46 @@ func TestFunctionDecl_Imports(t *testing.T) {
 		{
 			name:  "the runtime",
 			templ: "import \"" + runtime + "\"\n\ntempl page(lv bennu.Ctx)" + body,
-			want:  []info.Import{info.NewImport("", runtime)},
+			want:  []info.ImportStatement{info.NewImportStatement("", runtime)},
 		},
 		{
 			name:  "an import under another name",
 			templ: "import b \"" + runtime + "\"\n\ntempl page(lv b.Ctx)" + body,
-			want:  []info.Import{info.NewImport("b", runtime)},
+			want:  []info.ImportStatement{info.NewImportStatement("b", runtime)},
 		},
 		{
 			name:  "a dot import",
 			templ: "import . \"time\"\n\ntempl hello(at Time)" + body,
-			want:  []info.Import{info.NewImport(".", "time")},
+			want:  []info.ImportStatement{info.NewImportStatement(".", "time")},
 		},
 		{
 			name:  "two packages in one parameter, sorted by path",
 			templ: "import (\n\t\"time\"\n\t\"net/url\"\n)\n\ntempl hello(f func(url.Values) map[string][]time.Duration)" + body,
-			want:  []info.Import{info.NewImport("", "net/url"), info.NewImport("", "time")},
+			want:  []info.ImportStatement{info.NewImportStatement("", "net/url"), info.NewImportStatement("", "time")},
 		},
 		{
 			name:  "one package in two parameters",
 			templ: "import \"time\"\n\ntempl hello(at time.Time, d time.Duration)" + body,
-			want:  []info.Import{info.NewImport("", "time")},
+			want:  []info.ImportStatement{info.NewImportStatement("", "time")},
 		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			p := firstPackage(t, map[string]string{"page.templ": "package page\n\n" + c.templ})
 			tmpl := lookupFirstTemplate(t, p)
-			if got := tmpl.Decl().Imports(); !slices.Equal(got, c.want) {
+			var got []info.ImportStatement
+			for _, r := range tmpl.Decl().Imports() {
+				got = append(got, r.Statement())
+			}
+			if !slices.Equal(got, c.want) {
 				t.Errorf("got the imports %v, want %v", got, c.want)
 			}
 		})
 	}
 }
 
-func TestImport(t *testing.T) {
-	i := info.NewImport("b", "github.com/bilus/bennu")
+func TestImportStatement(t *testing.T) {
+	i := info.NewImportStatement("b", "github.com/bilus/bennu")
 	if i.Name() != "b" || i.Path() != "github.com/bilus/bennu" {
 		t.Errorf("got the name %q and the path %q", i.Name(), i.Path())
 	}

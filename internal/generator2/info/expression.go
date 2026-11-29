@@ -12,11 +12,11 @@ import (
 //	<p>{ strings.ToUpper(c.Name) }</p>
 type Expression struct {
 	typ     Type
-	imports []Import
+	imports []ImportReference
 }
 
 func newExpression(e typecheck.Expression) Expression {
-	return Expression{typ: newType(e.Type), imports: xslices.Map(e.Imports, newImport)}
+	return Expression{typ: newType(e.Type), imports: xslices.Map(e.Imports, newImportReference)}
 }
 
 // Type returns the expression's inferred type.
@@ -25,7 +25,7 @@ func (e Expression) Type() Type {
 }
 
 // Imports returns the imports that the expression uses, sorted by path.
-func (e Expression) Imports() []Import {
+func (e Expression) Imports() []ImportReference {
 	return slices.Clone(e.imports)
 }
 

@@ -26,10 +26,10 @@ type Output struct {
 }
 
 // livegenImport is the import of the runtime's package for generated code.
-var livegenImport = info.NewImport("", "github.com/bilus/bennu/livegen")
+var livegenImport = info.NewImportStatement("", "github.com/bilus/bennu/livegen")
 
 // templImport is the import of templ's runtime for generated code.
-var templImport = info.NewImport("", "github.com/a-h/templ")
+var templImport = info.NewImportStatement("", "github.com/a-h/templ")
 
 // Emit returns the Go files generated based on a .templ file.
 func Emit(p *info.Package, f info.TemplFile) ([]Output, error) {
@@ -117,18 +117,26 @@ func componentCode(p *info.Package, f info.TemplFile) ([]byte, error) {
 }
 
 // useImport records imports that the emitted code names.
-func (w *codeEmitter) useImport(imports ...info.Import) {
+func (w *codeEmitter) useImport(imports ...info.ImportStatement) {
 	if w.imports == nil {
-		w.imports = map[info.Import]bool{}
+		w.imports = map[info.ImportStatement]bool{}
 	}
 	for _, i := range imports {
 		w.imports[i] = true
 	}
 }
 
+// useReferencedImports records the import that the file needs for each reference
+// of code copied from the templ file.
+func (w *codeEmitter) useReferencedImports(refs []info.ImportReference) {
+	for _, r := range refs {
+		w.useImport(r.Statement())
+	}
+}
+
 func (w *codeEmitter) source(packageClause string) []byte {
 	imports := slices.Collect(maps.Keys(w.imports))
-	slices.SortFunc(imports, func(a, b info.Import) int {
+	slices.SortFunc(imports, func(a, b info.ImportStatement) int {
 		return cmp.Or(cmp.Compare(a.Path(), b.Path()), cmp.Compare(a.Name(), b.Name()))
 	})
 	head := qudyCapture(func() { w.emitHeader(packageClause, imports) })

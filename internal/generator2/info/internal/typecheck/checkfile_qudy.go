@@ -102,7 +102,7 @@ func emitCSSDecl(path string, n *parser.CSSTemplate, definitions bool) {
 // importsTempl reports whether the templ file imports templ's package under
 // the name templ.
 func importsTempl(s Source) bool {
-	return slices.ContainsFunc(s.Imports(), func(i Import) bool {
+	return slices.ContainsFunc(s.Imports(), func(i ImportStatement) bool {
 		return i.Path == "github.com/a-h/templ" && (i.Name == "" || i.Name == "templ")
 	})
 }

@@ -21,7 +21,7 @@ type FunctionDecl[Kind Templ | Func] struct {
 	receiver *Param // nil for a function without a receiver
 	params   []Param
 	generic  bool
-	imports  []Import
+	imports  []ImportReference
 }
 
 // newTemplDecl returns type-safe FunctionDecl for a template declaration (false
@@ -50,7 +50,7 @@ func newDecl[Kind Templ | Func](d typecheck.FunctionDecl) FunctionDecl[Kind] {
 		receiver: newParamPtr(d.Receiver),
 		params:   xslices.Map(d.Params, newParam),
 		generic:  d.Generic,
-		imports:  xslices.Map(d.Imports, newImport),
+		imports:  xslices.Map(d.Imports, newImportReference),
 	}
 }
 
@@ -89,7 +89,7 @@ func (d FunctionDecl[Kind]) ParamList() string {
 }
 
 // Imports returns the imports that the declaration names, sorted by path.
-func (d FunctionDecl[Kind]) Imports() []Import {
+func (d FunctionDecl[Kind]) Imports() []ImportReference {
 	return slices.Clone(d.imports)
 }
 

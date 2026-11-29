@@ -22,7 +22,7 @@ type Expression struct {
 	// Type is zero for a class or style attribute, which holds a list.
 	Type Type
 	// Imports are the imports that the expression uses, sorted by path, name.
-	Imports []Import
+	Imports []ImportReference
 	// Func is the declaration of the function or method that the
 	// expression names, nil for any other expression.
 	Func *FunctionDecl
