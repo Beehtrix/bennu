@@ -17,8 +17,14 @@ type Param struct {
 
 func newParam(name string, typ TypeRef) Param { return Param{Name: name, Type: typ} }
 
-// String is the parameter as a signature writes it: the name, a space and the type.
-func (p Param) String() string { return fmt.Sprintf("%s %s", p.Name, p.Type.Text) }
+// String is the parameter as a signature writes it: the name, a space and
+// the type, or the type alone when the parameter has no name.
+func (p Param) String() string {
+	if p.Name == "" {
+		return p.Type.Text
+	}
+	return fmt.Sprintf("%s %s", p.Name, p.Type.Text)
+}
 
 // Signature contains information about a function's signature.
 type Signature struct {
@@ -40,12 +46,17 @@ func ParseParams(list string) ([]Param, error) {
 	return paramsOf(parsed.(*goast.FuncLit).Type, newScope(nil, PackageIndex{}, "")), nil
 }
 
-// paramsOf lists a function type's parameters, one entry per name, with
-// the type printed the way the source writes it.
+// paramsOf lists a function type's parameters, one entry per name, or one
+// per field without a name, with the type printed the way the source writes
+// it. An unnamed parameter keeps an empty name, so a handler declared as
+// Inc(bennu.Ctx) still leads with Ctx for the generator.
 func paramsOf(fn *goast.FuncType, s scope) []Param {
 	var params []Param
 	for _, field := range fn.Params.List {
 		typ := s.typeRef(field.Type)
+		if len(field.Names) == 0 {
+			params = append(params, newParam("", typ))
+		}
 		for _, name := range field.Names {
 			params = append(params, newParam(name.Name, typ))
 		}

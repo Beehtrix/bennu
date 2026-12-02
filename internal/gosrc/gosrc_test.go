@@ -77,6 +77,13 @@ func TestParamString(t *testing.T) {
 	if got := params[1].String(); got != "c *counter" {
 		t.Fatalf("String = %q, want c *counter", got)
 	}
+	unnamed, err := gosrc.ParseParams("Ctx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := unnamed[0].String(); got != "Ctx" {
+		t.Fatalf("String = %q, want Ctx", got)
+	}
 }
 
 // TestParseParams checks the parameters of each list, and a parameter without a type.
@@ -90,7 +97,7 @@ func TestParseParams(t *testing.T) {
 			}
 			got := make([]string, len(params))
 			for i, p := range params {
-				got[i] = p.Name + " " + p.Type.Text
+				got[i] = p.String()
 			}
 			if joined := strings.Join(got, "; "); joined != c.ExpectedParams {
 				t.Errorf("ParseParams(%s) reads %q, want %q", c.List, joined, c.ExpectedParams)

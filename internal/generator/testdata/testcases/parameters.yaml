@@ -49,6 +49,22 @@
   want: |-
     "Inc": func(lv bennu.Ctx, _ livegen.Event) error {
 - name: |-
+    an unnamed Ctx still receives lv
+  state: |-
+    type C struct{}; func (c *C) Inc(bennu.Ctx) {}
+  template: |-
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }
+  want: |-
+    c.Inc(lv)
+- name: |-
+    a blank Ctx name still receives lv
+  state: |-
+    type C struct{}; func (c *C) Inc(_ bennu.Ctx) {}
+  template: |-
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }
+  want: |-
+    c.Inc(lv)
+- name: |-
     a handler without lv
   state: |-
     type C struct{}; func (c *C) Tick() {}

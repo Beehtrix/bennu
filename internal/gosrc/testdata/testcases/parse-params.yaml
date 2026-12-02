@@ -13,6 +13,18 @@
   expectedParams: |-
     a int; b int
 - description: |-
+    an unnamed parameter
+  list: |-
+    Ctx
+  expectedParams: |-
+    Ctx
+- description: |-
+    a blank parameter name
+  list: |-
+    _ Ctx
+  expectedParams: |-
+    _ Ctx
+- description: |-
     an empty list
   list: |-
 

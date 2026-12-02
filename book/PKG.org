@@ -420,14 +420,21 @@ type Param struct {
 func newParam(name string, typ TypeRef) Param { return Param{Name: name, Type: typ} }
 #+end_src
 
-String is the parameter as a signature writes it: the name, a space and the type.
+String is the parameter as a signature writes it: the name, a space and
+the type, or the type alone when the parameter has no name.
 
 #+name: gosrc-param-string
 #+begin_src go :tangle internal/gosrc/signature.go :comments org
-func (p Param) String() string { return fmt.Sprintf("%s %s", p.Name, p.Type.Text) }
+func (p Param) String() string {
+	if p.Name == "" {
+		return p.Type.Text
+	}
+	return fmt.Sprintf("%s %s", p.Name, p.Type.Text)
+}
 #+end_src
 
-TestParamString parses a parameter and writes it back.
+TestParamString parses a parameter and writes it back. An unnamed
+parameter writes only its type.
 
 #+name: TestParamString
 #+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
@@ -438,6 +445,13 @@ func TestParamString(t *testing.T) {
 	}
 	if got := params[1].String(); got != "c *counter" {
 		t.Fatalf("String = %q, want c *counter", got)
+	}
+	unnamed, err := gosrc.ParseParams("Ctx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := unnamed[0].String(); got != "Ctx" {
+		t.Fatalf("String = %q, want Ctx", got)
 	}
 }
 #+end_src
@@ -483,6 +497,8 @@ name and type, joined by a semicolon. A parameter without a type fails.
 |-------------------------+----------------------+----------------------|
 | two parameters          | ~lv Ctx, c *counter~ | ~lv Ctx; c *counter~ |
 | two names with one type | ~a, b int~           | ~a int; b int~       |
+| an unnamed parameter    | ~Ctx~                | ~Ctx~                |
+| a blank parameter name  | ~_ Ctx~              | ~_ Ctx~              |
 | an empty list           |                      |                      |
 
 #+name: TestParseParams
@@ -498,7 +514,7 @@ func TestParseParams(t *testing.T) {
 			}
 			got := make([]string, len(params))
 			for i, p := range params {
-				got[i] = p.Name + " " + p.Type.Text
+				got[i] = p.String()
 			}
 			if joined := strings.Join(got, "; "); joined != c.ExpectedParams {
 				t.Errorf("ParseParams(%s) reads %q, want %q", c.List, joined, c.ExpectedParams)
@@ -511,8 +527,10 @@ func TestParseParams(t *testing.T) {
 }
 #+end_src
 
-paramsOf lists a function type's parameters, one entry per name, with
-the type printed the way the source writes it.
+paramsOf lists a function type's parameters, one entry per name, or one
+per field without a name, with the type printed the way the source writes
+it. An unnamed parameter keeps an empty name, so a handler declared as
+=Inc(bennu.Ctx)= still leads with =Ctx= for the generator.
 
 #+name: gosrc-params-of
 #+begin_src go :tangle internal/gosrc/signature.go :comments org
@@ -520,6 +538,9 @@ func paramsOf(fn *goast.FuncType, s scope) []Param {
 	var params []Param
 	for _, field := range fn.Params.List {
 		typ := s.typeRef(field.Type)
+		if len(field.Names) == 0 {
+			params = append(params, newParam("", typ))
+		}
 		for _, name := range field.Names {
 			params = append(params, newParam(name.Name, typ))
 		}
